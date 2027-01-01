@@ -1,0 +1,17 @@
+# packs/marketing/graphs/creator-partnerships.toml
+#
+# B2B thought-leader vetting and newsletter sponsorship planning with 30-day UTC cooldowns.
+# The skill is Tier.CORE and oss = "public".
+
+pack = "marketing"
+variant = "creator-partnerships"
+title = "B2B Creator & Newsletter Partnerships"
+description = "Vet B2B creators and plan newsletter sponsorships with tracked ROI and 30-day UTC cooldowns."
+
+[[nodes]]
+id = "plan"
+model_role = "brain_plan"
+skill = "creator-partnerships"
+gate = false
+mcp_servers = ["firecrawl", "web_extract"]
+prompt = "Run the creator-partnerships skill in unattended mode for the requested topic or segment. Vet B2B LinkedIn/YouTube/podcast creators and B2B newsletters, check 30-day UTC angle cooldowns, build a tracked-link ROI table and native copy brief, and save under content/<active>/partnerships/."

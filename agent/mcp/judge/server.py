@@ -32,7 +32,10 @@ from mcp.server.fastmcp import FastMCP
 from gtm_core.adjudication import Adjudication, write_records
 from gtm_core.eval_calibration import is_calibrated
 
-from .drafts import score_document
+try:
+    from .drafts import score_document as _score_document
+except ImportError:
+    _score_document = None
 from .render import render
 from .scoring import (
     _HTTP_TIMEOUT_S,
@@ -179,13 +182,12 @@ async def _score_api(
                 "model": JUDGE_MODEL,
                 "max_tokens": _MAX_OUTPUT_TOKENS,
                 "system": _SYSTEM,
-                # A grader must be reproducible: re-scoring the same row must give the same
-                # verdict, or the confusion matrix and Cohen's κ are measuring sampling noise
-                # rather than judgement. Measured 2026-08-22 on 12 rows scored twice each:
-                # API default (1.0) 11/12 stable, temperature 0 12/12. This also fixes the
-                # PRD §3.2 flip-rate control, which cannot attribute a flip to rubric order
-                # while plain re-runs already flip on their own.
-                "temperature": 0,
+                # Haiku 5.5 thinks unless told not to, and thinking spends max_tokens.
+                "thinking": {"type": "disabled"},
+                # No "temperature": Haiku 5.5 rejects sampling parameters with a 400. On Haiku 4.5,
+                # temperature 0 held 12/12 re-scored rows against 11/12 at the default (2026-08-22),
+                # so re-measure plain re-run stability on this model before reading a PRD §3.2
+                # flip rate as an effect of rubric order.
                 "messages": [
                     {
                         "role": "user",
@@ -341,7 +343,7 @@ async def score_emails(
 ) -> str:
     """Score EVERY row of a staged sequence and write one adjudication record per row.
 
-    Runs the rendered email past a cheap pinned model (``claude-haiku-4-5``) asking
+    Runs the rendered email past a cheap pinned model (``claude-haiku-5-5``) asking
     whether the operator would send it. Writes JSONL that
     ``gtm_core.adjudication rank`` / ``check-complete`` / ``write-verdicts`` read.
 
@@ -478,18 +480,21 @@ async def score_emails(
     return json.dumps(payload)
 
 
-@mcp.tool()
-async def score_drafts(kind: str, path: str, profile: str = "") -> str:
-    """Read ONE creative document with fresh context and return craft NOTES on named axes.
+if _score_document is not None:
 
-    Notes mode only: it never ranks, never selects and never gates. A reader that ranks owes a
-    measured agreement with what a human would have picked, and none has been measured here yet, so
-    "what I would look at again" is the honest output. Its result is diagnostic — act on a note or
-    do not; nothing downstream reads it as a verdict.
+    @mcp.tool()
+    async def score_drafts(kind: str, path: str, profile: str = "") -> str:
+        """Read ONE creative document with fresh context and return craft NOTES on named axes.
 
-    ``kind="brief"`` reads a creator brief on five named craft axes, which is the cheapest point in
-    the video lane to be wrong. ``draft`` and ``frame`` are reserved and refuse rather than falling
-    through. Without an API key it returns ``unavailable`` and makes NO network call, so a caller can
-    say the brief went unread instead of implying it was read.
-    """
-    return json.dumps(await score_document(kind, path, profile=profile))
+        Notes mode only: it never ranks, never selects and never gates. A reader that ranks owes a
+        measured agreement with what a human would have picked, and none has been measured here yet, so
+        "what I would look at again" is the honest output. Its result is diagnostic — act on a note or
+        do not; nothing downstream reads it as a verdict.
+
+        ``kind="brief"`` reads a creator brief on five named craft axes, which is the cheapest point in
+        the video lane to be wrong. ``draft`` and ``frame`` are reserved and refuse rather than falling
+        through. Without an API key it returns ``unavailable`` and makes NO network call, so a caller can
+        say the brief went unread instead of implying it was read.
+        """
+        assert _score_document is not None  # registered only when the import succeeded
+        return json.dumps(await _score_document(kind, path, profile=profile))

@@ -21,7 +21,7 @@ SKILL = GTMSkill(
     capability_tier=Tier.CORE,
     version="0.2.0",
     description=(
-        'Analyze community social-listening feeds from Syften to track share-of-voice, signal momentum, and render an HTML dashboard. Trigger when the user says "community signal", "social listening", "run the Syften analysis", "what is the community saying", "check the listening feed", or "tune my Syften filters".'
+        'Analyze Syften community-listening feeds for share-of-voice, momentum, and HTML dashboards. Trigger when the user says "community signal", "social listening", "run the Syften analysis".'
     ),
     fallback_note=(
         "If the Syften connector is not configured (no `SYFTEN_API_KEY` — the `mcp__syften__*` "
@@ -33,4 +33,5 @@ SKILL = GTMSkill(
         "scoring still works as long as the export carries Syften's AI accept/reject verdict "
         "column; filter suggestions remain recommend-only regardless of connector state."
     ),
+    recommended_effort="low",
 )

@@ -11,6 +11,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from gtm_core import append_only
 from gtm_core.account_folder import AmbiguousFolder
 from gtm_core.account_folder import resolve as resolve_account_folder
 from gtm_core.knowledge_staging import live_path, stage, staged_path
@@ -28,8 +29,8 @@ _TOKEN_WHITELIST = re.compile(r"^[a-zA-Z0-9_\-\.\s]{1,50}$")
 
 def _log_invalid(signals_dir: Path, data: dict[str, Any]) -> None:
     try:
-        with (signals_dir / "invalid_events.jsonl").open("a", encoding="utf-8") as f:
-            f.write(json.dumps(data) + "\n")
+        path = signals_dir / "invalid_events.jsonl"
+        append_only.append(path, json.dumps(data) + "\n", torn="terminate", fsync=False)
     except OSError:
         pass
 
@@ -217,6 +218,40 @@ def _load_existing_hashes(path: Path) -> set[str]:
     return hashes
 
 
+def _write_sweep_events(
+    events: list[BusinessEvent], prof: str, c_root: Path, signals_dir: Path
+) -> None:
+    ledger_path = signals_dir / f"events-{datetime.date.today().strftime('%Y-%m')}.jsonl"
+    unresolved_path = signals_dir / "unresolved_events.jsonl"
+    by_target: dict[Path, list[BusinessEvent]] = {}
+    for ev in events:
+        try:
+            _, rung = resolve_account_folder(
+                company=ev.company_name,
+                profile=prof,
+                domain=ev.company_domain or "",
+                content_root=c_root,
+            )
+            target = ledger_path if rung != "new" else unresolved_path
+        except (AmbiguousFolder, ValueError):
+            target = unresolved_path
+        by_target.setdefault(target, []).append(ev)
+
+    for target_path in (ledger_path, unresolved_path):
+        batch = by_target.get(target_path)
+        if not batch:
+            continue
+        with append_only.held(target_path) as writer:
+            hashes = _load_existing_hashes(target_path)
+            lines = [
+                json.dumps(ev.__dict__) + "\n"
+                for ev in batch
+                if (h := event_dedup_hash(ev)) not in hashes and not hashes.add(h)
+            ]
+            if lines:
+                writer.append("".join(lines), torn="terminate", fsync=False)
+
+
 def execute_sweep(
     profile: str,
     max_queries: int = 10,
@@ -237,10 +272,6 @@ def execute_sweep(
     signals_dir.mkdir(parents=True, exist_ok=True)
     accounts_dir = c_root / prof / "accounts"
     accounts_dir.mkdir(parents=True, exist_ok=True)
-
-    today = datetime.date.today()
-    ledger_path = signals_dir / f"events-{today.strftime('%Y-%m')}.jsonl"
-    unresolved_path = signals_dir / "unresolved_events.jsonl"
 
     provider = ZeroCostATSSweep() if hits is not None else get_provider(kind)
     logger.info(f"[SWEEP] Active signal provider: {provider.__class__.__name__}")
@@ -292,32 +323,7 @@ def execute_sweep(
     if not events:
         logger.warning("[SWEEP] Sweep produced 0 events. Check search provider or input terms.")
 
-    existing_ledger_hashes = _load_existing_hashes(ledger_path)
-    existing_unresolved_hashes = _load_existing_hashes(unresolved_path)
-
-    for ev in events[:max_events]:
-        try:
-            _, rung = resolve_account_folder(
-                company=ev.company_name,
-                profile=prof,
-                domain=ev.company_domain or "",
-                content_root=c_root,
-            )
-            is_known = rung != "new"
-        except (AmbiguousFolder, ValueError):
-            is_known = False
-
-        ev_hash = event_dedup_hash(ev)
-        target_path, hashes = (
-            (ledger_path, existing_ledger_hashes)
-            if is_known
-            else (unresolved_path, existing_unresolved_hashes)
-        )
-        if ev_hash not in hashes:
-            hashes.add(ev_hash)
-            with target_path.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(ev.__dict__) + "\n")
-
+    _write_sweep_events(events[:max_events], prof, c_root, signals_dir)
     return 0
 
 
@@ -395,8 +401,8 @@ def execute_probe(
         "yield": yield_count,
         "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
     }
-    with (signals_dir / "probe_results.jsonl").open("a", encoding="utf-8") as f:
-        f.write(json.dumps(payload) + "\n")
+    probe_path = signals_dir / "probe_results.jsonl"
+    append_only.append(probe_path, json.dumps(payload) + "\n", torn="terminate", fsync=False)
 
     if precision >= 0.70 and auto_yes:
         staged_p = _stage_token_safely(c_root, p_root, prof, token)

@@ -6,7 +6,7 @@ research → the cheap brain_radar role = Haiku; plan/studio/publish → Claude 
 assert the publish stage can never smuggle an external action onto a worker model —
 it short-circuits to SKIPPED before any model is selected.
 
-NOTE: brain_radar resolves to claude-haiku-4-5, not DeepSeek — the Claude Code CLI
+NOTE: brain_radar resolves to claude-haiku-5-5, not DeepSeek — the Claude Code CLI
 rejects non-Claude model ids before the API call fires (2026-06-22 live-smoke fix).
 DeepSeek cost savings flow through the httpx-based worker_draft MCP role instead.
 
@@ -36,13 +36,13 @@ _REGISTRY = Path(__file__).resolve().parents[2] / "gtm_core" / "models.toml"
 
 
 def test_mechanical_stages_route_to_brain_radar():
-    """radar/research run on the cheap brain_radar role (claude-haiku-4-5, Anthropic path)."""
+    """radar/research run on the cheap brain_radar role (claude-haiku-5-5, Anthropic path)."""
     for stage in ("radar", "research"):
         role = pe._STAGE_ROLES[stage]
         assert role == "brain_radar"
         spec = resolve_model(role, registry_path=_REGISTRY)
         assert spec.provider == "anthropic"
-        assert spec.model == "claude-haiku-4-5"
+        assert spec.model == "claude-haiku-5-5"
 
 
 def test_gate_and_pii_stages_stay_on_claude():

@@ -16,6 +16,6 @@ SKILL = GTMSkill(
     phase="5",
     requires_capability=("technical-discovery",),
     description=(
-        'Profile an account\'s engineering stack and requirements to produce a discovery brief and decision-mapped question bank for deep-dives. Trigger when the user says "prep me for the technical deep-dive with [company]", "solution discovery for [company]", "what technical questions should I ask [company]", "profile [company]\'s stack", or "surface requirements for [company]".'
+        'Profile an account\'s engineering stack and requirements into a discovery brief and question bank. Trigger when the user says "solution discovery for [company]", "profile [company]\'s stack".'
     ),
 )

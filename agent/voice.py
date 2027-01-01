@@ -14,13 +14,16 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from gtm_core.models import resolve_model
+
 if TYPE_CHECKING:  # type hints only — avoid importing Config at module load
     from agent.config import Config
 
+_TTS_SPEC = resolve_model("tts_realtime")
 _STT_URL = "https://api.elevenlabs.io/v1/speech-to-text"
 _STT_MODEL = "scribe_v1"
-_TTS_BASE = "https://api.elevenlabs.io/v1/text-to-speech"
-_TTS_MODEL = "eleven_turbo_v2_5"
+_TTS_BASE = f"{_TTS_SPEC.base_url.rstrip('/')}/v1/text-to-speech"
+_TTS_MODEL = _TTS_SPEC.model
 _VOICE_SETTINGS = {"stability": 0.5, "similarity_boost": 0.75}
 _VOICE_ID_RE = re.compile(r"^[A-Za-z0-9]{16,40}$")
 

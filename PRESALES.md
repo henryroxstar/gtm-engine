@@ -49,7 +49,7 @@ add CEB (Challenger commercial insight), JOLT (customer indecision framework), a
 The design is deliberately **not** restructured into arc42 — that is an internal architecture-document
 spine, and a customer-facing overview wants the three-tier read. arc42 is used to ask *"does our shape
 answer this question?"*, nothing more. The graded canon lives in
-[`docs/sales-questions-by-deal-phase.md`](docs/sales-questions-by-deal-phase.md), which says out loud
+[`docs/playbooks/sales-questions-by-deal-phase.md`](docs/playbooks/sales-questions-by-deal-phase.md), which says out loud
 where popular advice contradicts the data.
 
 ---
@@ -175,7 +175,7 @@ trimmable phrase on the page, and deleting it turns an accurate sentence into an
 | [`solution-discovery`](plugin/skills/solution-discovery/SKILL.md) | the question bank. Every question carries the decision it unlocks and the design slot it fills — one that does neither gets cut |
 | [`solution-design`](plugin/skills/solution-design/SKILL.md) | the three-tier document, the diagrams, and the technical appendix |
 | [`airq-scan`](plugin/skills/airq-scan/SKILL.md) | the risk and assurance read on an agentic design, scored against a rubric rather than sensed |
-| [`gateway-runbook`](plugin/skills/gateway-runbook/SKILL.md) | the implementation runbook the design is promising |
+| [`implementation-runbook`](plugin/skills/implementation-runbook/SKILL.md) | the implementation runbook the design is promising |
 | [`diagram-design`](plugin/skills/diagram-design/SKILL.md) | the renderer behind every picture above |
 | [`solution-scope-check`](plugin/skills/solution-scope-check/SKILL.md) | the two-page worksheet the buyer marks up |
 | [`security-review`](plugin/skills/security-review/SKILL.md) | answers their questionnaire from your evidence pack — and queues every question it cannot back |

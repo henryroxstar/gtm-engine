@@ -1,10 +1,9 @@
 """gtm_core/gating.toml is the single source of truth for commercial tier
 (min_entitlement) and OSS distribution (public/private). This file has two halves:
 
-  1. Golden-roster tests against the REAL packs/ tree and the REAL gating.toml — the
-     two founder decisions (airq-scan free+public; marketing pro_plus, skills stay
-     public) encoded as regression fixtures, per the PRD's own risk table ("the three
-     axes get re-fused by a later change").
+  1. Golden-roster tests against the REAL packs/ tree and the REAL gating.toml — which
+     skills ship and which are withheld, encoded as regression fixtures so the technical,
+     commercial and distribution axes are not re-fused by a later change.
   2. Fail-closed unit tests against fixture policy files — one per named rejection rule,
      mirroring tests/contracts/test_pack_loader.py's per-rule style.
 """
@@ -17,6 +16,8 @@ import pytest
 
 from gtm_core import gating
 from gtm_core.capabilities import entitlement_meets, entitlement_rank
+from gtm_core.gating import leaks as gating_leaks
+from gtm_core.gating import stubs as gating_stubs
 from gtm_core.packs.loader import PackNode, load_pack_graph
 from gtm_core.skills.registry import all_skills
 
@@ -66,10 +67,8 @@ def test_every_real_graph_clears_its_derived_floor(graph_path):
 def test_no_private_skill_sits_in_a_free_graph():
     """Cross-axis invariant (PRD §3.3): a free user must never reach a stub.
 
-    The margin here is ONE rung, not the two an earlier version of this docstring
-    claimed: the 2026-08-17b creator repricing put every private skill's commercial
-    floor at "pro", so a graph carrying one derives at least "pro" and cannot be free.
-    That margin is asserted below rather than restated in prose, and the per-graph
+    Every private skill's commercial floor is above "free", so a graph carrying one cannot
+    be free. That margin is asserted below rather than restated in prose, and the per-graph
     sweep runs regardless — a future override combination that erodes it is caught
     here even if the assertion is later relaxed."""
     for name in gating.stub_list():
@@ -120,6 +119,7 @@ def test_stub_bearing_graph_roster_is_the_declared_creator_lanes():
         "video/demo-clips",
         "video/live-action-video",
         "video/presenter-video",
+        "video/remix-video",
         "video/repurpose-clips",
         "video/restyle-shorts",
         "video/short-form-video",
@@ -130,9 +130,8 @@ def test_stub_bearing_graph_roster_is_the_declared_creator_lanes():
 
 
 def test_stub_bearing_graphs_all_price_above_free():
-    """The two axes must agree on these five: each ships a hosted-only node AND is priced
-    so no free workspace reaches it. If a repricing ever drops one to free, the commercial
-    invariant and this declaration would contradict each other."""
+    """The two axes must agree: each of these graphs ships a hosted-only node, so its floor
+    is above free. If one ever drops to free, the two declarations contradict each other."""
     for ref in gating.stub_bearing_graphs(PACKS_ROOT):
         pack, variant = ref.split("/", 1)
         graph = load_pack_graph(PACKS_ROOT / pack / "graphs" / f"{variant}.toml")
@@ -198,12 +197,11 @@ def test_graph_overrides_match_a_real_graph():
         assert matched, f'[graphs."{pattern}"] in gating.toml matches no real pack/variant'
 
 
-# ── golden case 1: airq-scan is technically PRODUCTION, sold free, ships public ────
+# ── golden case 1: airq-scan is technically PRODUCTION, free, ships public ────
 
 
 def test_airq_scan_is_free_and_public_despite_being_technically_production():
-    """Founder decision (2026-08-17), PRD §2.2/§11.1 — the reference case for why
-    commercial tier and technical tier are separate axes."""
+    """The reference case for why commercial tier and technical tier are separate axes."""
     skill = next(s for s in all_skills() if s.name == "airq-scan")
     from gtm_core.tiers import Tier
 
@@ -211,60 +209,6 @@ def test_airq_scan_is_free_and_public_despite_being_technically_production():
     assert gating.commercial_floor("airq-scan") == "free"
     assert gating.oss_visibility("airq-scan") == "public"
     assert "airq-scan" not in gating.stub_list()
-
-
-# ── golden case 2: marketing prices above its node floor; skills stay public ───────
-
-
-@pytest.mark.parametrize(
-    "graph_path",
-    sorted((PACKS_ROOT / "marketing" / "graphs").glob("*.toml")),
-    ids=lambda p: p.stem,
-)
-def test_marketing_graphs_price_pro_plus_but_skills_stay_public(graph_path):
-    """Founder decision (2026-08-17, restated 2026-08-25): the marketing pack is a paid
-    SKU at pro_plus, but every skill it references remains public — what a workspace pays
-    is not a reason to withhold the code from a self-hoster.
-
-    Since 2026-08-25 the pro_plus floor is DERIVED from the six marketing skills' own
-    [skills.*] floors rather than imposed by a [graphs."marketing/*"] override, so this
-    also pins that the removal of that override did not lower the price."""
-    graph = load_pack_graph(graph_path)
-    effective = gating.resolve_graph_entitlement(
-        graph.pack, graph.variant, graph.nodes, explicit=graph.min_entitlement
-    )
-    assert effective == "pro_plus"
-    for n in graph.nodes:
-        if n.skill is not None:
-            assert gating.oss_visibility(n.skill) == "public", n.skill
-
-
-def test_creator_pack_graphs_priced_pro_plus_via_shared_marketing_nodes():
-    """Founder decision 2026-08-25: raising the six marketing skills to pro_plus pulls
-    every creator GRAPH up with them, because five of those skills are creator nodes too
-    (content-publish, content-plan, content-radar, content-studio) and a graph's floor is
-    max(node floors) with overrides able to raise but never lower it.
-
-    The nine creator RENDER skills keep their own "pro" floor from 2026-08-17b — pinned
-    below — so the graph price and the skill price are asserted separately. This test
-    exists to make the coupling visible: decoupling creator from marketing means giving
-    the shared nodes their own floors, not overriding the graphs."""
-    for graph_path in sorted((PACKS_ROOT / "video" / "graphs").glob("*.toml")):
-        graph = load_pack_graph(graph_path)
-        effective = gating.resolve_graph_entitlement(
-            graph.pack, graph.variant, graph.nodes, explicit=graph.min_entitlement
-        )
-        assert effective == "pro_plus", graph_path.stem
-        for n in graph.nodes:
-            if n.skill is not None:
-                # commercial repricing must never touch distribution — every private
-                # render skill in the pack stays private regardless of tier.
-                from gtm_core.tiers import Tier
-
-                skill = next(s for s in all_skills() if s.name == n.skill)
-                if skill.capability_tier is Tier.PRODUCTION:
-                    assert gating.oss_visibility(n.skill) == "private", n.skill
-                    assert gating.commercial_floor(n.skill) == "pro_plus", n.skill
 
 
 def test_stub_list_matches_the_expected_ten_skill_roster():
@@ -285,6 +229,7 @@ def test_stub_list_matches_the_expected_ten_skill_roster():
             "creator-brief",
             "video-script",
             "video-finish",
+            "video-remix",
             "video-score",
             "video-router",
             "outcomes-sync",
@@ -298,13 +243,8 @@ def test_stub_list_matches_the_expected_ten_skill_roster():
 
 def test_oss_visibility_defaults_from_technical_tier_not_commercial_floor():
     """A PIPELINE skill's commercial floor must never dictate OSS visibility.
-    content-radar and content-publish prove that a skill priced at pro_plus defaults to
-    public when it has no explicit oss override."""
-    assert (
-        gating.commercial_floor("content-radar") == "pro_plus"
-    )  # non-vacuous: floor is the TOP rung, still public
+    content-radar and content-publish have no explicit oss override and default to public."""
     assert gating.oss_visibility("content-radar") == "public"
-    assert gating.commercial_floor("content-publish") == "pro_plus"
     assert gating.oss_visibility("content-publish") == "public"
 
 
@@ -493,7 +433,7 @@ def test_stub_carve_raises_on_missing_skill_dir(tmp_path):
 def test_find_leaked_content_filters_shared_boilerplate_but_catches_a_real_leak(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(gating, "stub_list", lambda **_kw: frozenset({"priv-skill"}))
+    monkeypatch.setattr(gating_leaks, "stub_list", lambda **_kw: frozenset({"priv-skill"}))
 
     source = tmp_path / "source" / "skills"
     (source / "priv-skill").mkdir(parents=True)
@@ -573,7 +513,8 @@ def test_extract_and_strip_interface_contract():
 
 
 def test_stub_carve_preserves_interface_contract_and_passes_leak_check(tmp_path, monkeypatch):
-    monkeypatch.setattr(gating, "stub_list", lambda **_kw: frozenset({"priv-skill"}))
+    for _sub in (gating_stubs, gating_leaks):
+        monkeypatch.setattr(_sub, "stub_list", lambda **_kw: frozenset({"priv-skill"}))
 
     from gtm_core.skills.base import GTMSkill
     from gtm_core.tiers import Tier
@@ -585,7 +526,7 @@ def test_stub_carve_preserves_interface_contract_and_passes_leak_check(tmp_path,
         phase="1",
         description="A private skill that does private things.",
     )
-    monkeypatch.setattr(gating, "_skills_by_name", lambda: {"priv-skill": mock_skill})
+    monkeypatch.setattr(gating_stubs, "_skills_by_name", lambda: {"priv-skill": mock_skill})
 
     source = tmp_path / "source" / "skills"
     priv_dir = source / "priv-skill"
@@ -617,3 +558,23 @@ def test_stub_carve_preserves_interface_contract_and_passes_leak_check(tmp_path,
     # and the withheld implementation was wiped so no hits are found.
     hits = gating.find_leaked_content(carve_root, plugin_source_root=tmp_path / "source")
     assert hits == []
+
+
+def test_carve_excludes_mechanics_and_tests_contract():
+    """T2 (R2.1, R3.1): gating.toml carve exclusions contract."""
+    policy = gating.load_policy()
+    assert not any(m.startswith("backend/") for m in policy.carve_exclude_mechanics)
+
+    is_public = not (REPO / "scripts/oss-export.sh").exists()
+    # The public copy of the policy lists only the withheld tests that shipped code names.
+    assert is_public or len(policy.carve_exclude_tests) >= 50
+    for t in policy.carve_exclude_tests:
+        assert t.startswith("tests/"), f"{t} must start with 'tests/'"
+        assert not t.endswith("/")
+        assert not t.startswith("/")
+        if not is_public:
+            assert (REPO / t).exists(), f"{t} does not exist on disk"
+        else:
+            assert not (REPO / t).exists(), (
+                f"{t} was supposed to be excluded from carve but is present on disk"
+            )

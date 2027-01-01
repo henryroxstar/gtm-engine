@@ -15,6 +15,6 @@ SKILL = GTMSkill(
     version="0.6.0",
     phase="1",
     description=(
-        'Draft personalized cold emails, LinkedIn DMs, and follow-ups in the company voice using signals, hook matrices, and case studies. Trigger when the user says "draft outreach to [person/company]", "write a cold email to [prospect]", "write a LinkedIn DM to [name]", "reach out to [name] at [company]", or "refine this outreach".'
+        'Draft personalized one-off cold emails, LinkedIn DMs, and follow-ups. Not for multi-step sequences. Trigger when the user says "draft outreach to [person/company]", "write a cold email".'
     ),
 )

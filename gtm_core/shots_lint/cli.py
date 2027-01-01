@@ -12,6 +12,20 @@ from .result import lint_shotlist_detailed, load_craft_hook
 from .schema import SCHEMA_PATH, schema_errors
 
 
+def _load_known_elements(shotlist_path: Path) -> set[str] | None:
+    try:
+        rel = shotlist_path.resolve().relative_to(resolve_content_root().resolve())
+        from ..elements import list_slugs
+
+        return set(list_slugs(rel.parts[0]))
+    except ModuleNotFoundError as exc:
+        if exc.name and not exc.name.startswith("gtm_core.elements"):
+            raise
+        return None
+    except (ValueError, IndexError, OSError):
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="uv run python -m gtm_core.shots_lint",
@@ -113,11 +127,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         doc = json.loads(args.path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        print(json.dumps({"path": str(args.path), "error": f"unreadable: {exc}"}))
-        return 2
-    except json.JSONDecodeError as exc:
-        print(json.dumps({"path": str(args.path), "error": f"invalid JSON: {exc}"}))
+    except (OSError, json.JSONDecodeError) as exc:
+        kind = "invalid JSON" if isinstance(exc, json.JSONDecodeError) else "unreadable"
+        print(json.dumps({"path": str(args.path), "error": f"{kind}: {exc}"}))
         return 2
 
     storyboard = None
@@ -139,15 +151,6 @@ def main(argv: list[str] | None = None) -> int:
     # root (tests, tripwire goldens) stays inert rather than being judged against the wrong
     # tenant. Before this, no production caller supplied `known_elements` and the rule was a
     # declared contract nobody ran. Found in review.
-    known_elements: set[str] | None = None
-    try:
-        rel = args.path.resolve().relative_to(resolve_content_root().resolve())
-        from ..elements import list_slugs
-
-        known_elements = set(list_slugs(rel.parts[0]))
-    except (ValueError, IndexError, OSError):
-        known_elements = None
-
     result = lint_shotlist_detailed(
         doc,
         require_craft=craft and args.require_craft,
@@ -156,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         voice_id=args.voice_id,
         disclosure_line=args.disclosure_line,
         storyboard=storyboard,
-        known_elements=known_elements,
+        known_elements=_load_known_elements(args.path),
     )
     errors, warnings = result.errors, result.warnings
     # Reported under its OWN key rather than merged into `errors`. Schema conformance and the
@@ -167,16 +170,11 @@ def main(argv: list[str] | None = None) -> int:
     # A failed twin write must not swallow the lint result: the findings were already computed,
     # and an operator who sees only a confinement error may retry without the flag and read the
     # file as clean. Report both, and still exit non-zero.
-    shotlist_md = None
-    shotlist_error = None
+    shotlist_md, shotlist_error = None, None
     if args.render_shotlist:
         try:
-            shotlist_md = str(
-                write_shotlist_markdown(
-                    doc,
-                    confined_output_path(args.path, content_root=resolve_content_root()),
-                )
-            )
+            out_p = confined_output_path(args.path, content_root=resolve_content_root())
+            shotlist_md = str(write_shotlist_markdown(doc, out_p))
         except (ConfinementError, OSError) as exc:
             shotlist_error = f"--render-shotlist: {exc}"
 
@@ -188,12 +186,8 @@ def main(argv: list[str] | None = None) -> int:
         **({"not_checked": result.not_checked} if craft else {}),
         "schema": SCHEMA_PATH.name if args.schema else None,
         "schema_errors": violations,
+        **({"shotlist_md": shotlist_md} if shotlist_md is not None else {}),
+        **({"shotlist_error": shotlist_error} if shotlist_error is not None else {}),
     }
-    if shotlist_md is not None:
-        payload["shotlist_md"] = shotlist_md
-    if shotlist_error is not None:
-        payload["shotlist_error"] = shotlist_error
     print(json.dumps(payload, indent=2))
-    if shotlist_error is not None:
-        return 2
-    return 1 if (errors or violations) else 0
+    return 2 if shotlist_error is not None else (1 if (errors or violations) else 0)

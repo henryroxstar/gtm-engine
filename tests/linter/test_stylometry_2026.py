@@ -1,4 +1,4 @@
-from content_linter import lint_prose_quality
+from gtm_core.linters.content_linter import lint_prose_quality
 
 
 def test_vocabulary_density_scoring():

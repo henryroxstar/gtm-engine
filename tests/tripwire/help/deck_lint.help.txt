@@ -1,6 +1,6 @@
 usage: deck-lint [-h] [--theme THEME] [--dossier DOSSIER] [--inputs INPUTS]
                  [--minutes MINUTES] [--template TEMPLATE] [--allow-appendix]
-                 [--strict] [--json]
+                 [--profile PROFILE] [--strict] [--json]
                  [paths ...]
 
 positional arguments:
@@ -19,5 +19,7 @@ options:
   --minutes MINUTES
   --template TEMPLATE  A1–A10 · sets D7 severity
   --allow-appendix
+  --profile PROFILE    active profile slug (enforces D12 claims.toml & D13
+                       links)
   --strict             warnings fail too
   --json

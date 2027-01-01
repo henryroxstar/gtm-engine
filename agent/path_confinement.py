@@ -11,12 +11,14 @@ decides by where a path RESOLVES — symlinks followed, ``..`` collapsed, ``~`` 
 is spelled. :func:`refusal` is pure; ``None`` confinement (the single-tenant VPS, the cockpit) changes
 nothing, which ``tests/agent/test_permissions_golden.py`` pins against a recorded decision set.
 
-**What this is not.** The shell is a denylist: a run that WRITES a script into its own tree and runs
-``python script.py`` is not stopped by reading its command line, because the script can open any path the
-container user can. Path parsing cannot confine that. This layer closes the built-in file tools and the
-shell's plain read/redirect/copy forms; an OS-level second layer (a per-run operating-system user, so the
-kernel — not a path parser — refuses the open) is what would close the rest, and until it exists
-SECURITY-SELF-ASSESSMENT §6 item 20 says "partially confined", not closed.
+**What this is not.** The shell is a denylist: ``agent/shell_paths.py`` refuses executing or sourcing
+scripts that resolve inside the tenant's own ``content/`` or ``profiles/`` trees (``WRITABLE_SCRIPT_EXEC``),
+refuses inline interpreter evaluation (``perl -e``, ``ruby -e``, ``node -e``/``-p``, ``awk`` ``system(``/``getline``),
+and refuses loader/interpreter env injections (``PYTHONPATH``, ``NODE_OPTIONS``, ``BASH_ENV``, ``LD_PRELOAD``).
+However, an unmodelled compiled binary that opens a bare filename itself cannot be stopped by path parsing
+alone — an OS-level second layer (``GTM_TENANT_LAUNCHER=1``, a per-run operating-system user so the kernel
+refuses the open) closes the rest, and until it is enabled on the host SECURITY-SELF-ASSESSMENT §6 item 20
+says "partially confined", not closed.
 
 ``WebFetch`` is not path-confined; the exfiltration leg is closed by never letting another workspace's
 bytes into the run's context in the first place.
@@ -27,26 +29,106 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from gtm_core.confine import within_any_root
+
+from . import ledger_guard
+
+if TYPE_CHECKING:
+    from .denial_log import ConfineDenial
 
 __all__ = [
     "Confinement",
     "check_read",
     "check_write",
+    "check_write_tree",
     "denial_record",
+    "names_a_link",
     "refusal",
     "resolve",
     "OUTSIDE",
+    "prepare_workspace_cwd",
     "UNRESOLVABLE",
+    "WRITABLE_SCRIPT_EXEC",
+    "RESOURCE_EXHAUSTION",
+    "ROLE_PATH_DENIED",
+    "ROLE_WRITE_SUBTREES",
 ]
 
 OUTSIDE = "path_outside_workspace"
 UNRESOLVABLE = "path_unresolvable"
+WRITABLE_SCRIPT_EXEC = "writable_script_exec_refused"
+RESOURCE_EXHAUSTION = "resource_exhaustion_refused"
+ROLE_PATH_DENIED = "role_path_denied"
+
+ROLE_WRITE_SUBTREES: dict[str, tuple[str, ...]] = {
+    "sales_prospecting": ("accounts", "prospects", "leads", "dossiers", "knowledge-staging"),
+    "solution_design": (
+        "solutions",
+        "architecture",
+        "plans",
+        "poc",
+        "launches",
+        "offers",
+        "knowledge-staging",
+    ),
+    "marketing_content": (
+        "campaigns",
+        "social",
+        "editorial",
+        "carousels",
+        "seo",
+        "web-copy",
+        "cro",
+        "comparisons",
+        "teardowns",
+        "partnerships",
+        "knowledge-staging",
+    ),
+}
+
+#: PI-R3.2: the only dotfile subtree a role may write under its profile. The former blanket dotfile
+#: allowance let a role plant ``.git`` / ``.ssh`` / ``.env`` under its own tree; run artifacts (.runs)
+#: are the one legitimate dotfile tree, so it is named explicitly rather than opening all dotfiles.
+_ROLE_ALLOWED_DOTFILE_SUBTREES: frozenset[str] = frozenset({".runs"})
 
 #: The repo directories a skill legitimately reads. Strict first: anything else in the checkout is the
 #: platform's own code and every other tenant's tree, and is refused until a staging run proves a need.
 REPO_READ_DIRS = ("plugin", "packs", "schemas")
+
+# Until 2026-11-15 `.claude` and `CLAUDE.md` were linked here too; a tenant run loads no project settings
+# from its tree since PRD-078 TI-R22 (agent/session.py build_agent_options), so nothing read them.
+
+
+def prepare_workspace_cwd(workspace_id: str, repo_root: Path) -> Path:
+    """Make ``data/workspaces/<id>/`` a place a run can WORK IN, and return it.
+
+    A skill's paths are repo-relative (``content/<p>/…``, ``profiles/<p>/…``, ``plugin/…``). Run
+    from the repo root they land in the shared checkout, which the confinement refuses — a tenant
+    run that could not save a single file (client issue #415). Run from the workspace tree they
+    land in that workspace's own content/profiles, and the repo's read-only dirs are reached
+    through links that resolve INTO those dirs (the policy follows symlinks, so the read roots do
+    not change). Idempotent; never re-points an existing link.
+    """
+    from gtm_core.paths import workspace_tree
+
+    tree = workspace_tree(workspace_id, repo_root)
+    tree.mkdir(parents=True, exist_ok=True)
+    repo = Path(repo_root).resolve()
+    for name in REPO_READ_DIRS:
+        if not (repo / name).exists():
+            continue
+        target, link = repo / name, tree / name
+        try:
+            if link.is_symlink() and Path(os.readlink(link)) != target:
+                link.unlink()  # a link left by an earlier checkout location: re-point it
+            if not link.exists() and not link.is_symlink():
+                os.symlink(target, link)
+        except (FileExistsError, FileNotFoundError):
+            pass  # another run starting in this workspace made (or re-pointed) the link first
+    return tree
+
 
 _READ_TOOLS = frozenset({"Read", "Grep", "Glob", "LS", "NotebookRead"})
 _WRITE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
@@ -59,27 +141,45 @@ _GLOB_CHARS = "*?[{"
 LEDGER = "ledger_write_refused"
 # dispatch-intents.jsonl (F4): a tenant that could edit it could forge "never sent" over a real send and
 # re-enable a duplicate, or forge "sent" over a failure and silence a legitimate one.
-_LEDGER_NAMES = frozenset(
-    {"denials.jsonl", "history.jsonl", "costs.jsonl", "dispatch-intents.jsonl"}
-)
+# suppression.csv (PRD-075 A1-R13.9): a tenant that could edit it could erase an opt-out and be sent
+# to a person who asked to be left alone; only gtm_core.suppression.record writes it.
+# The whole class (the file names, ``_system``/``_workspace``, the fold's siblings) and the questions a
+# glob or a folder raise live in ``agent/ledger_guard.py``; PRD-075 A1 Cut 3 (D9) extended them to the
+# shell, where ``sed -i`` on a glob, ``mv`` of the folder or ``find -delete`` change a ledger unnamed.
+_LEDGER_NAMES = ledger_guard.LEDGER_FILE_NAMES
+_RESERVED_PARTS = ledger_guard.RESERVED_DIRS
 NOT_FOR_TENANTS = "tool_not_available_to_tenants"
 _TENANT_BLOCKED_TOOLS = frozenset({"Monitor"})  # runs a shell command; not parsed, so not offered
 
 
 @dataclass(frozen=True)
 class Confinement:
-    """Where one workspace's run may read and write, and the directory relative paths resolve from."""
+    """Where one workspace's run may read and write, and the directory relative paths resolve from
+    (its own workspace tree, see :func:`prepare_workspace_cwd`)."""
 
     read_roots: tuple[Path, ...]
     write_roots: tuple[Path, ...]
     cwd: Path
     workspace_id: str | None = None
+    role_bundle: str | None = None
+    profile_name: str | None = None
 
     @classmethod
-    def for_workspace(cls, workspace_id: str, repo_root: Path) -> Confinement:
+    def for_workspace(
+        cls,
+        workspace_id: str,
+        repo_root: Path,
+        *,
+        role_bundle: str | None = None,
+        profile_name: str | None = None,
+    ) -> Confinement:
         """The roots for ``workspace_id``: its own content and profiles trees, the repo's read-only
         directories, and write access to its content tree only."""
-        from gtm_core.paths import workspace_content_root, workspace_profiles_root
+        from gtm_core.paths import (
+            workspace_content_root,
+            workspace_profiles_root,
+            workspace_tree,
+        )
 
         content = workspace_content_root(workspace_id, repo_root).resolve()
         profiles = workspace_profiles_root(workspace_id, repo_root).resolve()
@@ -88,8 +188,10 @@ class Confinement:
         return cls(
             read_roots=(content, profiles, *repo_dirs),
             write_roots=(content,),
-            cwd=repo,
+            cwd=workspace_tree(workspace_id, repo_root).resolve(),
             workspace_id=workspace_id,
+            role_bundle=role_bundle,
+            profile_name=profile_name,
         )
 
 
@@ -117,6 +219,15 @@ def resolve(token: str, cwd: Path) -> Path | None:
         return None
 
 
+def names_a_link(token: str, cwd: Path) -> bool:
+    """Whether a bare word names a link that already exists (PRD-086 audit RT-F1): a program opens it
+    and the kernel follows it, so the shell layer resolves it like any written path."""
+    try:
+        return bool(token) and not token.startswith("-") and (cwd / token).is_symlink()
+    except (OSError, ValueError):
+        return False
+
+
 def _check(token: str, roots: tuple[Path, ...], cwd: Path) -> tuple[str, str] | None:
     target = resolve(token, cwd)
     if target is None:
@@ -134,13 +245,48 @@ def check_write(token: str, c: Confinement, cwd: Path) -> tuple[str, str] | None
     if bad := _check(token, c.write_roots, cwd):
         return bad
     target = resolve(token, cwd)
-    if target is not None and (target.name in _LEDGER_NAMES or "_system" in target.parts):
+    if target is not None and ledger_guard.touches_ledger(token, target, cwd):
+        return (LEDGER, token)
+    if c.role_bundle and c.role_bundle in ROLE_WRITE_SUBTREES and target is not None:
+        allowed_subtrees = ROLE_WRITE_SUBTREES[c.role_bundle]
+        for root in c.write_roots:
+            if within_any_root(target, (root,)):
+                try:
+                    rel = target.relative_to(root)
+                    parts = rel.parts
+                    if parts:
+                        # PI-R3.2: a role writes only under its OWN profile tree — never another
+                        # top-level directory (another tenant's profile, or a stray dotfile tree).
+                        if not c.profile_name or parts[0] != c.profile_name or len(parts) < 2:
+                            return (ROLE_PATH_DENIED, token)
+                        sub = parts[1]
+                        # PI-R3.2: dotfile writes are denied except the named run-artifact tree.
+                        if sub in allowed_subtrees or sub in _ROLE_ALLOWED_DOTFILE_SUBTREES:
+                            break
+                        return (ROLE_PATH_DENIED, token)
+                except ValueError:
+                    pass
+    return None
+
+
+def check_write_tree(
+    token: str, c: Confinement, cwd: Path, only: tuple[str, ...] | None = None
+) -> tuple[str, str] | None:
+    """A place a whole-folder operation (``mv``, ``ln``, ``find -delete``, an archive extraction, a
+    recursive copy) may act on: writable like :func:`check_write`, and not a folder that HOLDS a ledger.
+
+    ``only`` is a ``find``'s ``-name`` patterns: a ledger that cannot match them cannot be reached.
+    """
+    if bad := _check(token, c.write_roots, cwd):
+        return bad
+    target = resolve(token, cwd)
+    if target is not None and ledger_guard.touches_ledger(token, target, cwd, tree=True, only=only):
         return (LEDGER, token)
     return None
 
 
 def refusal(
-    tool_name: str, tool_input: dict | None, confine: Confinement
+    tool_name: str, tool_input: dict[str, object] | None, confine: Confinement
 ) -> tuple[str, str] | None:
     """``(reason, offending path)`` when this call leaves the workspace, else ``None``. Pure."""
     inp = tool_input if isinstance(tool_input, dict) else {}
@@ -157,7 +303,13 @@ def refusal(
     if tool_name == "Bash":
         from .shell_paths import bash_refusal
 
-        return bash_refusal(str(inp.get("command", "")), confine)
+        command = str(inp.get("command", ""))
+        if confine.workspace_id:  # PRD-086 HS-R2/HS-R3: the hosted rules first, workspace runs only
+            from .hosted_shell import hosted_refusal
+
+            if (found := hosted_refusal(command, confine)) is not None:
+                return (found.reason, found.construct)
+        return bash_refusal(command, confine)
     if tool_name in _TENANT_BLOCKED_TOOLS or _foreign_mcp_server(tool_name):
         return (NOT_FOR_TENANTS, tool_name)
     return None
@@ -182,7 +334,12 @@ def _foreign_mcp_server(tool_name: str) -> bool:
     return server not in known_servers()
 
 
-def denial_record(tool_name, tool_input, confine, allowed_skills=None):
+def denial_record(
+    tool_name: str,
+    tool_input: dict[str, object] | None,
+    confine: Confinement | None,
+    allowed_skills: frozenset[str] | None = None,
+) -> ConfineDenial | None:
     """A ``ConfineDenial`` when ``confine`` — not the base policy — is what refused this call, else None.
 
     The record the permission callback hands its ``on_deny`` sink so ``denials.jsonl`` says WHY: the
@@ -207,7 +364,7 @@ def _read_tool(tool: str, inp: dict, c: Confinement) -> tuple[str, str] | None:
     if not targets:
         if tool in ("Read", "NotebookRead"):
             return None  # nothing to read: the tool itself will refuse
-        targets = ["."]  # Grep/Glob/LS with no path search the run's cwd: the whole shared checkout
+        targets = ["."]  # Grep/Glob/LS with no path search the run's cwd: the whole workspace tree
     for t in targets:
         if bad := check_read(t, c, c.cwd):
             return bad

@@ -21,6 +21,7 @@ id = "plan"
 model_role = "brain_plan"
 skill = "content-plan"
 gate = true
+mcp_servers = []
 prompt = "Run the content-plan skill for the restyle lane, planning from the operator's OWN footage and stated intent — not from a radar digest, which this variant does not run. Confirm at this gate: which footage (the operator will upload it interactively in the next stage), the target platform, and the caption angle. Present for approval."
 
 [[nodes]]
@@ -28,6 +29,7 @@ id = "restyle"
 depends_on = ["plan"]
 model_role = "brain_plan"
 skill = "video-restyle"
+mcp_servers = ["higgsfield_video", "vision"]
 prompt = "Run the video-restyle skill on the approved footage using the brand kit's restyle_preset_id. This node holds the spend decision (cap precheck, exact get_cost + duration_seconds preflight) — stay on brain_plan. Interactive-first: if this session is headless, stop and report that the footage upload needs an interactive session rather than proceeding."
 
 [[nodes]]
@@ -35,6 +37,7 @@ id = "score"
 depends_on = ["restyle"]
 model_role = "brain_radar"
 skill = "video-score"
+mcp_servers = ["vision", "judge"]
 prompt = "Run the video-score skill on the restyled asset. Run the virality predictor where its id resolves, score retention-rubric Part B for the target platform, and note the 720p-only output constraint in the recommendation rather than treating it as a defect. Never re-render."
 
 [[nodes]]

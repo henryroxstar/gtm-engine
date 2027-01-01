@@ -25,9 +25,8 @@ import asyncio
 import re
 from typing import Any
 
-from telegram.ext import BaseUpdateProcessor
-
 from telegram import Update
+from telegram.ext import BaseUpdateProcessor
 
 _STOP_RE = re.compile(r"^/stop(?:@\w+)?\s*$")
 
@@ -104,9 +103,10 @@ class PerChatProcessor(BaseUpdateProcessor):
         if chat_id is None or kind in ("button", "stop"):
             await coroutine  # never waits behind the chat's running turn
             return
-        if kind == "text" and self._queue.is_busy(chat_id):
-            text = update.effective_message.text  # type: ignore[union-attr]
-            self._queue.buffer_text(chat_id, text)
+        msg = update.effective_message
+        # classify() returns "text" only for a message with non-empty text.
+        if kind == "text" and msg is not None and msg.text and self._queue.is_busy(chat_id):
+            self._queue.buffer_text(chat_id, msg.text)
             getattr(coroutine, "close", lambda: None)()  # not run: the follow-up turn carries it
             return
         async with self._queue.lock(chat_id):

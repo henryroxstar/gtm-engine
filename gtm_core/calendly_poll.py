@@ -28,7 +28,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .outcomes import append_outcome, outcomes_path, read_outcomes
+from .outcomes import append_outcome, read_outcomes
 
 # VERIFY: Calendly API v2 base + list-events path taken from the public docs
 # (GET https://api.calendly.com/scheduled_events?user=<uri>&min_start_time=<iso>).
@@ -86,7 +86,8 @@ def event_to_outcome(event: dict) -> dict | None:
         return None
     status = event.get("status")
     outcome = "meeting" if status != "canceled" else "meeting_canceled"
-    tracking = event.get("tracking") if isinstance(event.get("tracking"), dict) else {}
+    tracking_raw = event.get("tracking")
+    tracking = tracking_raw if isinstance(tracking_raw, dict) else {}
     return {
         "channel": "calendly",
         "outcome": outcome,
@@ -161,8 +162,3 @@ async def poll(
         seen.add(record["ref"])
         appended += 1
     return appended
-
-
-def outcomes_file(content_root: Path, profile: str) -> Path:
-    """Where meeting outcomes land — the same ledger the reply path writes to."""
-    return outcomes_path(content_root, profile)

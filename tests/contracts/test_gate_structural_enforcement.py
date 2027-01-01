@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import tomllib
+from collections.abc import Coroutine
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ import pytest
 pytest.importorskip("claude_agent_sdk", reason="SDK not installed")
 
 from agent import pipeline_executor as pe  # noqa: E402
+from agent.config import Config  # noqa: E402
 from agent.packs import make_executor_from_pack  # noqa: E402
 from agent.pipeline import AWAITING_APPROVAL, OK  # noqa: E402
 from gtm_core.packs.loader import load_pack_graph  # noqa: E402
@@ -32,9 +34,16 @@ REPO = Path(__file__).resolve().parents[2]
 PROFILE = "example"
 
 
-class _Cfg:
-    repo_root = REPO
-    content_root = None  # set per-test to a tmp_path
+def _cfg(content_root: Path) -> Config:
+    """A real Config rooted at the checkout, with the per-test content root.
+    execute_stage reads only content_root; the remaining paths mirror from_env."""
+    return Config(
+        repo_root=REPO,
+        plugin_path=REPO / "plugin",
+        profiles_root=REPO / "profiles",
+        content_root=content_root,
+        default_profile=PROFILE,
+    )
 
 
 def _mock_empty_turn(monkeypatch):
@@ -67,8 +76,7 @@ def test_gate_true_pauses_even_with_no_marker_in_the_output(monkeypatch, tmp_pat
     """The exact shape of the reported bug: a node declares gate=true, its skill's
     turn contains no ⟦GATE:...⟧ of any kind, and the stage must still pause."""
     _mock_empty_turn(monkeypatch)
-    cfg = _Cfg()
-    cfg.content_root = tmp_path
+    cfg = _cfg(tmp_path)
 
     outcome = asyncio.run(
         pe.execute_stage(
@@ -87,8 +95,7 @@ def test_gate_false_does_not_pause_with_no_marker(monkeypatch, tmp_path):
     """A node NOT declared gate=true must be unaffected — proves the fix is additive,
     not a blanket "always pause" regression."""
     _mock_empty_turn(monkeypatch)
-    cfg = _Cfg()
-    cfg.content_root = tmp_path
+    cfg = _cfg(tmp_path)
 
     outcome = asyncio.run(
         pe.execute_stage(
@@ -107,8 +114,7 @@ def test_gates_none_preserves_marker_only_behavior(monkeypatch, tmp_path):
     """The non-pack VPS news/journey path never passes `gates` — `gates=None` must be
     byte-identical to pre-A11 behavior: no marker, no pause, regardless of node id."""
     _mock_empty_turn(monkeypatch)
-    cfg = _Cfg()
-    cfg.content_root = tmp_path
+    cfg = _cfg(tmp_path)
 
     outcome = asyncio.run(
         pe.execute_stage(
@@ -138,8 +144,7 @@ def test_only_an_enrollment_gate_is_told_its_run_id(monkeypatch, tmp_path):
 
         return _stream
 
-    cfg = _Cfg()
-    cfg.content_root = tmp_path
+    cfg = _cfg(tmp_path)
     manifest = {"run_id": "r-20260915-0900-prospecting-prospect-outreach"}
     cases = (("sequence", manifest), ("plan", manifest), ("dossier", manifest), ("x", {}))
     for stage, manifest_for_stage in cases:
@@ -164,19 +169,20 @@ def test_only_an_enrollment_gate_is_told_its_run_id(monkeypatch, tmp_path):
 
 def test_the_prospecting_sequence_node_is_the_run_id_stage():
     """The pack wiring, not just execute_stage: the node whose approval enrolls is the one
-    told its run id, and no marketing gate is."""
+    told its run id, and no marketing gate is. A node that declares `outputs` is told it too:
+    the prospect step keys `prospects/run_summary.json` by it (client issue #415)."""
     from unittest.mock import patch
 
     from agent.config import Config
 
     cfg = Config.from_env(repo_root=REPO)
-    captured: dict[str, frozenset] = {}
+    captured: dict[str, frozenset[str] | None] = {}
 
-    async def _fake_execute_stage(*args, run_id_stages=None, **kwargs):
+    async def _fake_execute_stage(*args, run_id_stages: frozenset[str] | None = None, **kwargs):
         captured["run_id_stages"] = run_id_stages
 
     for variant, expected in (
-        ("prospecting/graphs/prospect-outreach.toml", {"sequence"}),
+        ("prospecting/graphs/prospect-outreach.toml", {"sequence", "prospect", "quality"}),
         # SC9: the DNC draft is run-named too. Missing until 2026-09-24, so the review
         # node never learned its run id and every approval refused with "found none".
         ("inbound/graphs/optout-suppress.toml", {"review"}),
@@ -184,7 +190,9 @@ def test_the_prospecting_sequence_node_is_the_run_id_stage():
     ):
         executor = make_executor_from_pack(cfg, PROFILE, load_pack_graph(REPO / "packs" / variant))
         with patch("agent.packs.execute_stage", _fake_execute_stage):
-            asyncio.run(executor("any", {}))
+            coro = executor("any", {})
+            assert isinstance(coro, Coroutine)  # the pack executor is an async def
+            asyncio.run(coro)
         assert captured["run_id_stages"] == expected, variant
 
 

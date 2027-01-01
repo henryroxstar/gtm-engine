@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from agent import inflight
 from agent.permissions import publish_context
@@ -92,6 +92,7 @@ async def dispatch_approved_publish(
     identity_used: tuple[str, ...] = (),
     disclosure_lines: tuple[str, ...] | list[str] = (),
     intents: Any = None,
+    approved_by: str | None = None,
 ) -> DispatchOutcome:
     """Publish exactly the approved bytes, or refuse. Never raises.
 
@@ -100,6 +101,11 @@ async def dispatch_approved_publish(
     and ``disclosure_lines`` default to empty, so a caller that never resolved them
     (there was none until this was added) is byte-identical to before: an empty
     ``identity_used`` always clears :func:`agent.publish.validate_disclosure`.
+
+    ``approved_by`` is the ``users.id`` of the person who approved a backend durable gate;
+    it goes onto the ``published`` / ``scheduled`` / ``publish_failed`` history row. A
+    caller with no approver (the operator's Telegram path) passes nothing and the row has
+    no ``approved_by`` key at all — never a null or a sentinel (GD-R4).
     """
     media = tuple(media_urls)
 
@@ -182,15 +188,17 @@ async def dispatch_approved_publish(
         result = None
         sent_state = "unknown"
     intent_state = {"ok": "dispatched", "not_sent": "failed", "unknown": "unknown"}[sent_state]
+    # claim.ok was checked above: a successful claim always carries its batch id.
+    batch_id = cast("str", claim.batch_id)
     try:
-        await store.record_outcome(claim.batch_id, intent_state)
+        await store.record_outcome(batch_id, intent_state)
     except Exception:  # noqa: BLE001 — an unrecorded outcome stays an open intent, which is the safe reading
         log.exception(
             "Could not record the publish outcome; the intent stays open (reads as unknown)"
         )
 
     if result is None:
-        _audit_failure(ledgers, post, media, staged_hash, claim.batch_id, intent_state)
+        _audit_failure(ledgers, post, media, staged_hash, batch_id, intent_state, approved_by)
         return DispatchOutcome(
             ok=False,
             status="publish_failed",
@@ -240,6 +248,7 @@ async def dispatch_approved_publish(
                 # F4: the intent ledger's verdict for this dispatch, so the two surfaces can be compared.
                 "intent_outcome": intent_state,
                 "batch_id": claim.batch_id,
+                **_approver_field(approved_by),
             }
         )
     except Exception:  # noqa: BLE001 — a ledger write must never break the reply
@@ -261,6 +270,7 @@ def _audit_failure(
     staged_hash: str,
     batch_id: str,
     intent_state: str,
+    approved_by: str | None = None,
 ) -> None:
     """History row for a publish that raised after its intent was written (never raises)."""
     try:
@@ -276,7 +286,14 @@ def _audit_failure(
                 "media_count": len(media),
                 "intent_outcome": intent_state,
                 "batch_id": batch_id,
+                **_approver_field(approved_by),
             }
         )
     except Exception:  # noqa: BLE001
         log.exception("Failed to write publish history")
+
+
+def _approver_field(approved_by: str | None) -> dict:
+    """``{"approved_by": ...}`` when the caller named an approver, else nothing (GD-R4): a row
+    from a path that records no approver keeps exactly its old shape, with no null key."""
+    return {} if approved_by is None else {"approved_by": approved_by}

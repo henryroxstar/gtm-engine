@@ -16,6 +16,7 @@ SKILL = GTMSkill(
     phase="5",
     requires_capability=("solution-architecture",),
     description=(
-        'Turn technical requirements into an executive solution overview and architecture specification across Markdown and HTML deliverables. Trigger when the user says "design the solution for [company]", "draft an architecture for [company]", "build a solution design / SAD for [company]", "create architecture diagrams for [company]", or "bespoke build plan for [company]".'
+        'Turn technical requirements into an executive solution architecture spec in Markdown and HTML. Trigger when the user says "design the solution for [company]", "build a solution design".'
     ),
+    latency_class="marathon",
 )

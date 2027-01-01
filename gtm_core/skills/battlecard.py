@@ -17,6 +17,6 @@ SKILL = GTMSkill(
     version="0.1.0",
     phase="6",
     description=(
-        'Build a competitor battlecard from the profile\'s competitive-positioning pack: where we win, where they win, and the trap questions. Trigger when the user says "battlecard for [competitor]", "how do we compete with [X]", or "competitive positioning against [vendor]".'
+        'Build a battlecard: where we win, where they win, trap questions. Open before any answer on handling a rival in a deal, even general advice. Trigger when the user says "battlecard for [competitor]".'
     ),
 )

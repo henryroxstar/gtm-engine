@@ -9,6 +9,7 @@ metadata:
   version: "0.3.0"
   phase: "1"
   capability_tier: pipeline
+  local_visibility: pack_stage
 ---
 # Email quality — the loop that makes the next batch better than this one
 
@@ -85,7 +86,7 @@ powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
 then, in a **new** shell from the repo root, `uv sync` and re-run the probe as `uv run python -m
-gtm_core.paths`. `uv` provisions its own Python 3.11+, so the alias never gets a vote.
+gtm_core.paths`. `uv` provisions its own pinned Python, so the alias never gets a vote.
 `scripts/bootstrap.ps1` does all of this in one step. Everywhere else: `bash scripts/bootstrap.sh`.
 
 ---
@@ -222,11 +223,15 @@ Like `grounding`, it **ranks and never gates**: it never moves the verdict or th
 nothing refuses a row on it. It is advisory until the operator has looked at about 20 flagged rows
 and agreed with most of them. Never drop or re-angle a row because of `staged` alone.
 
-**Then write the verdicts and let the deterministic gate use them:**
+**Then write the verdicts, refresh lane routing, and let the deterministic gate use them:**
 
 ```bash
 uv run python -m gtm_core.prospects adjudication write-verdicts \
   --csv <list.csv> --records <records.jsonl> --out <list-judged.csv> --profile <active>
+
+uv run python -m gtm_core.prospects lanes route --profile <active> [--product <slug>] \
+  --csv content/<active>/prospects/sequences/ready-to-load.csv \
+  --records <records.jsonl> [--unattended]
 
 uv run python -m gtm_core.prospects adjudication rank --records <records.jsonl> --top 30
 
@@ -239,11 +244,10 @@ half-judged list written as a judged one is worse than an unjudged one, because 
 confidence it does not have.
 
 **It writes `judge_verdict`, never `verdict`.** `verdict` belongs to the researcher — the
-`prospect` skill writes it once, from evidence. Until 2026-08-27 this command wrote into that
-same column, so a judge `send` silently erased a research `re-angle` or `drop` and the enrollment
-gate then admitted the row: "the judge ranks and never blocks" was true in three documents and
-false of the artifact. Pass `--profile` so the run also stamps `judge_calibrated` from this
-profile's NEWEST sealed holdout — `true` only when `eval_calibration score` recorded a PASS against
+`prospect` skill writes it once, from evidence. A judge `send` written into `verdict` would
+silently erase a research `re-angle` or `drop`, and the enrollment gate would then admit the row,
+breaking "the judge ranks and never blocks" in the artifact itself. Pass `--profile` so the run
+also stamps `judge_calibrated` from this profile's NEWEST sealed holdout — `true` only when `eval_calibration score` recorded a PASS against
 it (`<holdout>-score.json`, bound to the holdout's bytes); **without a recorded pass the judge's
 `drop` is advisory and the gate keeps the row**, reporting it. That is the whole point — an unmeasured judge has not earned a veto.
 Multiple touches on one row collapse to the **worst** verdict, since a defect found on touch 3 is
@@ -270,13 +274,13 @@ It reports two things prose alone could not enforce:
   mis-aimed argument. Per [`PENDING.md`](PENDING.md) these route to the `prospect` skill to
   **re-target**, never to the copy gate — *"without this the loop polishes emails while the
   lever sits upstream."* (`fact_earns_its_place` merged three prior fields on 2026-09-02;
-  `TARGETING_DEFECTS` in `gtm_core/adjudication.py` still honours the pre-merge
+  `TARGETING_DEFECTS` in `gtm_core/adjudication/disposal.py` still honours the pre-merge
   `fact_creates_problem` string on records the judge wrote before that date.)
 
 **An uncalibrated verdict ranks; it does not decide.** `score_emails` stamps every record with
 `calibrated` and returns an `UNCALIBRATED` banner when no PASSING score record exists for the
-profile — never measured, or measured and failed (the 2026-09-01 state: a holdout existed, the
-judge FAILED it, and until 2026-09-03 that read as calibrated).
+profile — never measured, or measured and failed (a holdout that exists but was failed is not
+calibration).
 Until `report` mode clears the bar, do not retire an account on a judge verdict and do not
 report rejected rows as "failed" — a bare rejection usually means the copy is wrong, and reading
 it as "bad account" will disqualify most of a healthy list.
@@ -290,28 +294,32 @@ body — regeneration from feedback, not paraphrase.
 ```bash
 # 1. the feedback: per-source defect classes with evidence, novel vs covered classes, and the
 #    operator's own guidance from the hold sheet (notes + salvage chips outrank the judge)
-uv run python tests/linter/outreach_linter.py --list-rules content/<active>/prospects/evals/rules.txt
+uv run python -m gtm_core.outreach_lint --list-rules content/<active>/prospects/evals/rules.txt
 uv run python -m gtm_core.prospects adjudication defect-report \
   --records content/<active>/prospects/evals/judge/<records>.jsonl \
   --known-file content/<active>/prospects/evals/rules.txt \
   --feedback content/<active>/prospects/evals/operator-feedback.jsonl \
-  --out content/<active>/prospects/evals/defect-report-$(date -u +%F).md
+  --out content/<active>/prospects/evals/defect-report-<YYYY-MM-DD>.md
 
 # 2. the cap lives in code: refuses the fourth regeneration of one spec lineage
-uv run python -m gtm_core.prospects adjudication regen-count --spec <old spec>
+uv run python -m gtm_core.prospects adjudication regen-count --spec content/<active>/prospects/sequences/<old spec>
 
 # 3. ONE fresh one-shot session per spec (role brain_plan; never the DeepSeek worker — rows carry
 #    PII). It receives ONLY: the report section for this spec, the fact registry (claims/proof/
 #    angles + voice-rules), and the old spec's FRONT BLOCK — not the old body, not this transcript.
-uv run python -m agent --profile <active> "Regenerate <old spec> as spec-<variant>-$(date -u +%F).md: \
+uv run python -m agent.spec_regen --profile <active> \
+  --spec content/<active>/prospects/sequences/<old spec> \
+  --defect-report content/<active>/prospects/evals/defect-report-<YYYY-MM-DD>.md \
+  --out content/<active>/prospects/sequences/spec-<variant>-<YYYY-MM-DD>.md \
+  "Regenerate <old spec> as spec-<variant>-<YYYY-MM-DD>.md: \
   keep the front block's angle: unless the defect report says the premise or the claim is wrong, in \
   which case re-resolve it with gtm_core.messaging resolve and record the new id; argue against \
   these classes: <top classes>; never paraphrase a failing sentence; add \`regeneration: <n+1>\` and \
   \`regenerated_from: <old spec filename>\` to the front block."
 
 # 4. gates, unchanged: linter (with --json so require-qa can find the record) → judge → compare
-uv run python tests/linter/outreach_linter.py render <new spec> --csv <list.csv> --signoff "<name>" \
-  --json content/<active>/prospects/evals/qa/<seq>-$(date -u +%F).json
+uv run python -m gtm_core.outreach_lint render <new spec> --csv <list.csv> --signoff "<name>" \
+  --json content/<active>/prospects/evals/qa/<seq>-<YYYY-MM-DD>.json
 #    (judge the new spec with score_emails, then read the verdict mix before/after — reported,
 #     never gated; the reply rate by lane is the real check)
 
@@ -380,8 +388,8 @@ happens *after* the copy gates ran, so a re-composed body can reintroduce a rule
 already has a rule — and ship. Re-run the merge-render gate on the repaired list:
 
 ```bash
-uv run python tests/linter/outreach_linter.py render <spec> --csv <repaired.csv> --signoff "<name>" \
-  --json content/<active>/prospects/evals/qa/<seq>-repair-$(date -u +%F).json
+uv run python -m gtm_core.outreach_lint render <spec> --csv <repaired.csv> --signoff "<name>" \
+  --json content/<active>/prospects/evals/qa/<seq>-repair-<YYYY-MM-DD>.json
 ```
 
 Two things are true about this loop at once, and the second is why it is safe to keep: it is
@@ -446,13 +454,12 @@ them here would destroy the measurement: a labeler who sees a suggested answer k
 labels the judge anchored is self-agreement wearing a statistic's clothes. Prefill is unlocked only
 *after* the judge clears `report`, and even then `seal_holdout` keeps prefilled rows out.
 
-**This rule was already written here on 2026-08-21 and the round ran fully pre-filled anyway.**
-Not by overriding it — by going around it. A bespoke `build.py` under `content/.../labeler-src/`
-generated a nicer HTML sheet, and that script pre-filled all 30 rows, including marking every
-injected row `send_it: N` so the plants announced themselves. `seal_holdout` then had nothing to
-seal (`0 positive, 0 negative available`), so the round produced no holdout at all and only the 11
-rows the operator edited carried evidence. **If a sheet did not come out of this CLI, the blind
-rule is not in force — check which script built it before trusting any statistic downstream.**
+**A sheet built by any other script goes around the blind rule.** A bespoke builder (for example a
+`build.py` under `content/.../labeler-src/`) can pre-fill every row and mark the injected rows so
+the plants announce themselves; `seal_holdout` then has nothing to seal (`0 positive, 0 negative
+available`) and the round produces no holdout. **If a sheet did not come out of this CLI, the
+blind rule is not in force — check which script built it before trusting any statistic
+downstream.**
 
 **Always pass `--seed`, and change it every round.** Without one the sampler's stable hash draws
 the same exemplars from each stratum forever, so round two re-reads round one's rows and the rest

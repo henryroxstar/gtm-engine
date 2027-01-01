@@ -235,7 +235,9 @@ def test_the_written_sheet_asks_the_sheets_declared_subset(tmp_path, monkeypatch
         body="a body",
         context={"title": "Managing Partner", "company": "Brightpath"},
     )
-    monkeypatch.setattr(build_eval_sheet, "SHEET_FIELDS", ("right_person",))
+    # PI-R4.1 Batch 6.5: write_golden_set reads SHEET_FIELDS in build_eval_sheet/outputs.py;
+    # patch the usage site (the root re-export is a live barrel binding, not the reader).
+    monkeypatch.setattr(build_eval_sheet.outputs, "SHEET_FIELDS", ("right_person",))
     out = build_eval_sheet.write_golden_set("demo", [row], content_root=tmp_path)
     sheet = Path(out["sheet"]).read_text()
 

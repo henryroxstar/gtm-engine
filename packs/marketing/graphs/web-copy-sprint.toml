@@ -1,0 +1,25 @@
+# packs/marketing/graphs/web-copy-sprint.toml
+#
+# Two-stage conversion copy sprint: draft copy (web-copywriting) -> pre-publish CRO review (page-cro).
+# Both nodes run on brain_plan with mcp_servers = [] and gate = false (document-only).
+
+pack = "marketing"
+variant = "web-copy-sprint"
+title = "Web Copy & CRO Sprint"
+description = "Draft conversion website copy and run a pre-publish CRO review in one sprint."
+
+[[nodes]]
+id = "draft"
+model_role = "brain_plan"
+skill = "web-copywriting"
+mcp_servers = []
+prompt = "Run the web-copywriting skill in unattended mode for the requested page type or brief. Load profile voice, bans, product, and ICP knowledge, run the 7-pass scrub, isolate SHIPPED/CONDITIONAL/ROADMAP tags in the internal provenance table, and save under content/<active>/web-copy/."
+
+[[nodes]]
+id = "cro-review"
+model_role = "brain_plan"
+skill = "page-cro"
+depends_on = ["draft"]
+gate = false
+mcp_servers = []
+prompt = "Run the page-cro skill in Mode B (Pre-Publish Markdown Draft Review) against the draft written under content/<active>/web-copy/. Produce prioritized CRO notes, revised copy blocks, and a scored A/B test backlog under content/<active>/cro/."

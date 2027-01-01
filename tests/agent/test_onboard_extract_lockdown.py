@@ -187,7 +187,12 @@ def test_the_cli_is_started_with_no_tools_no_settings_and_no_transcript(cfg):
 _SESSION_NAMES = frozenset({"ClaudeAgentOptions", "ClaudeSDKClient", "query"})
 #: Where they may appear: the run path's builder and one-shot driver, and the tool-less
 #: extraction options above.
-_SDK_DRIVERS = {"agent/session.py", "agent/onboard/extract.py"}
+_SDK_DRIVERS = {
+    "agent/session/options.py",
+    "agent/session/runtime.py",
+    "agent/onboard/extract.py",
+    "agent/turn_transport.py",
+}
 _SCANNED = ("agent", "backend", "gtm_core", "cockpit", "mcp_server", "plugin", "scripts")
 
 

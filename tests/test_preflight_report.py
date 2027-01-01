@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 
 from gtm_core import preflight_report as pr
+from gtm_core.preflight import main as preflight_main
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -389,6 +390,20 @@ class TestTheCli:
         assert rc == 0
         json.loads(capsys.readouterr().out)
 
+    def test_the_connectivity_preflight_reads_the_stage_servers_from_the_env(
+        self, monkeypatch, capsys
+    ):
+        """Client issue #415: the run names the step's MCP servers in GTM_STAGE_MCP_SERVERS, and a
+        capability served only by a later step's connector is reported as such, not absent."""
+        monkeypatch.setenv("GTM_STAGE_MCP_SERVERS", "rocketreach,apollo,firecrawl")
+        rc = preflight_main(
+            ["--profile", "acme", "--observed", '{"saleshandy":"absent"}', "--need", "sequencing"]
+        )
+        captured = capsys.readouterr()
+        assert rc == 0
+        assert "not loaded in this step" in captured.err.lower()
+        assert json.loads(captured.out)["capabilities"]["sequencing"]["status"] == "not_in_stage"
+
 
 # --- T12: the preflight is free, and must stay free ------------------------
 
@@ -426,10 +441,12 @@ def _imported_names(path: Path) -> set[str]:
 def test_the_preflight_makes_no_network_call_and_resolves_no_model_role():
     """T12. The roster's own modules are checked too — a paid call one hop away is
     still a paid call, and the daily cadence rests on this being zero-cost."""
-    src = REPO / "gtm_core" / "preflight_report.py"
-    names = _imported_names(src)
-    assert not (names & _FORBIDDEN_IMPORTS), f"preflight imports {names & _FORBIDDEN_IMPORTS}"
-    assert "resolve_model" not in src.read_text(encoding="utf-8")
+    # PI-R4.1 Batch 6.10a: preflight_report.py became a package; scan every submodule.
+    pkg = REPO / "gtm_core" / "preflight_report"
+    for src in sorted(pkg.glob("*.py")):
+        names = _imported_names(src)
+        assert not (names & _FORBIDDEN_IMPORTS), f"preflight imports {names & _FORBIDDEN_IMPORTS}"
+        assert "resolve_model" not in src.read_text(encoding="utf-8")
 
 
 def test_a_preflight_run_appends_nothing_to_costs_jsonl(tmp_path):
@@ -612,7 +629,9 @@ class TestParkedLanesDoNotBlockTheDailyUnit:
         ]
         _staged_with_lanes(tmp_path, "acme", rows)
         _dossier(tmp_path, "acme")
-        by = _by_name(pr.run_preflight("acme", content_root=tmp_path, profiles_root=tmp_path))
+        by = _by_name(
+            pr.run_preflight("acme", content_root=tmp_path, profiles_root=tmp_path, as_of=_AS_OF)
+        )
         for name in ("account_integrity", "signal_record"):
             assert by[name].status == pr.OK, by[name].errors
             assert not any("dara@acme.example" in e for e in by[name].errors)
@@ -626,7 +645,9 @@ class TestParkedLanesDoNotBlockTheDailyUnit:
         ]
         _staged_with_lanes(tmp_path, "acme", rows)
         _dossier(tmp_path, "acme")
-        by = _by_name(pr.run_preflight("acme", content_root=tmp_path, profiles_root=tmp_path))
+        by = _by_name(
+            pr.run_preflight("acme", content_root=tmp_path, profiles_root=tmp_path, as_of=_AS_OF)
+        )
         for name in ("account_integrity", "signal_record"):
             assert by[name].status == pr.OK, by[name].errors
             assert not any("mateo@acme.example" in e for e in by[name].errors), by[name].errors
@@ -647,7 +668,7 @@ class TestParkedLanesDoNotBlockTheDailyUnit:
         ]
         _staged_with_lanes(tmp_path, "acme", rows)
         _dossier(tmp_path, "acme")
-        rep = pr.run_preflight("acme", content_root=tmp_path, profiles_root=tmp_path)
+        rep = pr.run_preflight("acme", content_root=tmp_path, profiles_root=tmp_path, as_of=_AS_OF)
         assert not rep.errors, rep.errors
         assert rep.exit_code == 0, rep.errors
 
@@ -662,6 +683,6 @@ class TestParkedLanesDoNotBlockTheDailyUnit:
         ]
         _staged_with_lanes(tmp_path, "acme", rows)
         _dossier(tmp_path, "acme")
-        rep = pr.run_preflight("acme", content_root=tmp_path, profiles_root=tmp_path)
+        rep = pr.run_preflight("acme", content_root=tmp_path, profiles_root=tmp_path, as_of=_AS_OF)
         assert rep.failed
         assert any(e.startswith("signal-source-missing:") for e in rep.errors), rep.errors

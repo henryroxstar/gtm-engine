@@ -37,11 +37,15 @@ def utc_stamp() -> str:
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%S-%fZ")
 
 
-def atomic_write_text(path: Path, text: str, *, prefix: str = ".tmp-") -> None:
+def atomic_write_text(
+    path: Path, text: str, *, prefix: str = ".tmp-", mode: int | None = None
+) -> None:
     """Write ``text`` to ``path`` so readers see either the old file or the new one.
 
     ``os.replace`` is atomic within a filesystem, and the ``fsync`` before it means
-    the replacement is durable rather than merely queued.
+    the replacement is durable rather than merely queued. ``mode`` sets the new file's
+    permission bits before the replace (``mkstemp`` creates 0600, which would lock out
+    a reader running as another user); omit it to keep that default.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=prefix, suffix=".tmp")
@@ -50,6 +54,8 @@ def atomic_write_text(path: Path, text: str, *, prefix: str = ".tmp-") -> None:
             fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())
+        if mode is not None:
+            os.chmod(tmp, mode)
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):

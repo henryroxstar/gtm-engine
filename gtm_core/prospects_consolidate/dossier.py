@@ -301,20 +301,17 @@ def _sort_key(item: dict) -> tuple[float, float, str]:
 
 
 def _load_dropped_accounts(profile: str, content_root: Path | None) -> set[str]:
-    dropped: set[str] = set()
-    try:
-        from .accounts import _ledger_items
+    from .accounts import _ledger_items
 
-        for item in _ledger_items(profile, content_root):
-            if str(item.get("verdict") or "").strip().lower() == "drop" or str(
-                item.get("status") or ""
-            ).strip().lower() in ("drop", "disqualified"):
-                if item.get("account_id"):
-                    dropped.add(str(item["account_id"]).strip())
-                if item.get("company"):
-                    dropped.add(slug(str(item["company"])))
-    except Exception:
-        return dropped
+    dropped: set[str] = set()
+    for item in _ledger_items(profile, content_root):
+        if str(item.get("verdict") or "").strip().lower() == "drop" or str(
+            item.get("status") or ""
+        ).strip().lower() in ("drop", "disqualified"):
+            if item.get("account_id"):
+                dropped.add(str(item["account_id"]).strip())
+            if item.get("company"):
+                dropped.add(slug(str(item["company"])))
     return dropped
 
 
@@ -466,4 +463,6 @@ def accounts_needing_dossier(
 
 def tier_a_needing_dossier(profile: str, content_root: Path | None = None) -> list[dict]:
     """Back-compat wrapper — Tier-A only. See :func:`accounts_needing_dossier`."""
-    return accounts_needing_dossier(profile, content_root, tier="A", eligible_only=False)
+    queue = accounts_needing_dossier(profile, content_root, tier="A", eligible_only=False)
+    assert not isinstance(queue, tuple)  # with_counts defaults to False
+    return queue

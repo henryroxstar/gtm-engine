@@ -42,11 +42,14 @@ Usage: `python3 tests/lint/carve_surface_check.py [repo-root]` (stdlib for the s
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
+from typing import cast
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT_REL = Path("scripts") / "oss-export.sh"
@@ -57,6 +60,24 @@ SCRIPT_REL = Path("scripts") / "oss-export.sh"
 DOC_REF = re.compile(r"docs/[A-Za-z0-9/_.-]+\.md")
 #: Always a hit, never allowlistable — same rule the export's strict sweep enforces first.
 _WITHHELD_PREFIXES = ("docs/prds/", "docs/archive/")
+#: The export deletes `# oss:strip-start … # oss:strip-end` blocks from ``tests/**/*.py`` BEFORE
+#: its own doc-reference and marker sweeps run over $DEST, so nothing inside one of those blocks
+#: reaches the carve. Pattern copied verbatim from the script's "strip oss:strip blocks from
+#: tests/" step: without it this lint answers a stricter question than the export asks, and a
+#: private path inventory under a strip marker reads as a leak it is not.
+OSS_STRIP = re.compile(
+    r"^[ \t]*#\s*oss:strip-start.*?^[ \t]*#\s*oss:strip-end\r?\n?", re.DOTALL | re.MULTILINE
+)
+
+
+def strip_oss_blocks(text: str) -> str:
+    """`text` with every oss:strip block blanked out, line numbering preserved.
+
+    The export simply deletes the block; this keeps one newline per removed line so a hit
+    reported after a strip block still names the line the reader will find it on.
+    """
+    return OSS_STRIP.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
 
 _ARRAY = r"^{name}=\((.*?)^\)"
 #: A line break plus whatever comment prefix opens the next line. Collapsing it to one space
@@ -121,7 +142,18 @@ def parse_surface(root: Path, *, stubbed: Iterable[str] = ()) -> Surface:
     if not scripts_block:
         raise SystemExit(f"✗ {SCRIPT_REL}: could not find the scripts copy — re-anchor this lint")
     files += re.findall(r'"\$ROOT/(scripts/[^"]+)"', scripts_block.group(1))
-    files += _one(script, r'"\$ROOT/(\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml)"', "the CI copies")
+    # Public workflows ship from oss/overlays/.github/workflows/ (or explicit root copies in legacy
+    # test fixtures). Register them in `files` so surface callers see them identically.
+    ci_copies = re.findall(r'"\$ROOT/(\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml)"', script)
+    if ci_copies:
+        files += ci_copies
+    else:
+        overlay_wf_dir = root / "oss" / "overlays" / ".github" / "workflows"
+        if not overlay_wf_dir.is_dir():
+            raise SystemExit(
+                f"✗ {SCRIPT_REL}: could not find CI workflow copies or oss/overlays/.github/workflows — re-anchor this lint"
+            )
+        files += [f".github/workflows/{p.name}" for p in sorted(overlay_wf_dir.glob("*.yml"))]
     gov = _one(
         script, r'^for f in ([^;]+); do\s*\n\s*cp "\$ROOT/oss/\$f"', "the governance copy loop"
     )
@@ -141,16 +173,31 @@ def parse_surface(root: Path, *, stubbed: Iterable[str] = ()) -> Surface:
 
     policy = gating.load_policy(toml_path)
     for exc in policy.carve_exclude_mechanics:
-        if "/" in exc:
-            # We anchor it for our fnmatch. The bash script strips the directory prefix and anchors
-            # it to the transfer root. Since `_excluded` matches on `rel.parts` OR `rel.as_posix()`,
-            # we can just use the full relative path from the repo root to match here.
-            excludes.append(exc)
-        else:
-            excludes.append(exc)
+        excludes.append(exc)
+        excludes.append(Path(exc).name)
+    for exc in policy.carve_exclude_tests:
+        excludes.append(exc)
+        excludes.append(Path(exc).name)
+        if exc.startswith("tests/"):
+            excludes.append(exc[len("tests/") :])
 
-    doc_ref_allow = frozenset(
-        tuple(pair.split(":", 1)) for pair in _quoted_array(script, "DOC_REF_ALLOW")
+    try:
+        import sys
+
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        import scripts.oss_readme as oss_readme
+
+        files += list(getattr(oss_readme, "STRIPPED_DOCS", ()))
+        files += list(getattr(oss_readme, "GUIDES", ()))
+        files += ["README.md"]
+    except ImportError:
+        pass
+
+    # DOC_REF_ALLOW entries are "path:reason" pairs; split(":", 1) yields the 2-tuple
+    doc_ref_allow = cast(
+        "frozenset[tuple[str, str]]",
+        frozenset(tuple(pair.split(":", 1)) for pair in _quoted_array(script, "DOC_REF_ALLOW")),
     )
     return Surface(
         dirs=tuple(dict.fromkeys(dirs)),
@@ -163,10 +210,29 @@ def parse_surface(root: Path, *, stubbed: Iterable[str] = ()) -> Surface:
     )
 
 
+@lru_cache(maxsize=16)
+def _compiled_excludes(
+    globs: tuple[str, ...],
+) -> tuple[re.Pattern[str], re.Pattern[str]] | None:
+    if not globs:
+        return None
+    normed = [os.path.normcase(g) for g in globs]
+    part_re = re.compile("|".join(fnmatch.translate(g) for g in normed))
+    path_re = re.compile(
+        "|".join(f"{fnmatch.translate(g)}|{fnmatch.translate(g + '/*')}" for g in normed)
+    )
+    return part_re, path_re
+
+
 def _excluded(rel: Path, globs: tuple[str, ...]) -> bool:
-    rel_str = rel.as_posix()
-    return any(fnmatch.fnmatch(part, g) for part in rel.parts for g in globs) or any(
-        fnmatch.fnmatch(rel_str, g) or fnmatch.fnmatch(rel_str, f"{g}/*") for g in globs
+    compiled = _compiled_excludes(globs)
+    if compiled is None:
+        return False
+    part_re, path_re = compiled
+    rel_str = os.path.normcase(rel.as_posix())
+    return (
+        any(part_re.match(os.path.normcase(part)) is not None for part in rel.parts)
+        or path_re.match(rel_str) is not None
     )
 
 
@@ -191,6 +257,8 @@ def shipped_files(root: Path, surface: Surface) -> list[Path]:
                 continue  # the overlay replaces this file; the overlay itself is scanned below
             out.append(rel)
     for f in surface.files:
+        if f in overlaid:
+            continue  # the overlay replaces this file; the overlay itself is scanned below
         if (root / f).is_file():
             out.append(Path(f))
     out += sorted(p.relative_to(root) for p in overlay.rglob("*") if p.is_file())
@@ -236,9 +304,32 @@ def scan(root: Path, *, stubbed: Iterable[str] = ()) -> list[str]:
     markers = re.compile(surface.markers)
     resolvable = frozenset(surface.files) | _resolvable_docs(root, surface)
     hits: list[str] = []
+    try:
+        import sys
+
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        import scripts.oss_readme as oss_readme
+    except ImportError:
+        oss_readme = None
+
     for rel in shipped_files(root, surface):
+        rel_str = rel.as_posix()
         try:
-            text = (root / rel).read_text(encoding="utf-8")
+            raw_text = (root / rel).read_text(encoding="utf-8")
+            if oss_readme is not None:
+                if rel_str == "README.md":
+                    text = oss_readme.render(raw_text)
+                elif rel_str in oss_readme.GUIDES or rel_str in getattr(
+                    oss_readme, "STRIPPED_DOCS", ()
+                ):
+                    text = oss_readme.render(raw_text, strip_only=True)
+                else:
+                    text = raw_text
+            else:
+                text = raw_text
+            if rel.suffix == ".py" and rel_str.startswith("tests/"):
+                text = strip_oss_blocks(text)
         except (UnicodeDecodeError, ValueError):
             continue  # binary (fonts, PNGs, the onboarding PDF) — the export's -a sweep covers those
         for lineno, line in enumerate(text.splitlines(), 1):

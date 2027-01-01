@@ -19,6 +19,7 @@ import tomllib
 from pathlib import Path
 
 from .. import prospects_backlog as pb
+from ..account_relation import RelationConfigError
 from ..confine import ConfinementError, confined_output_path
 from ..paths import resolve_content_root, resolve_profiles_root
 from ..role_vocabulary import VocabularyError
@@ -37,6 +38,8 @@ _OPERATOR_FIXABLE = (
     UnicodeDecodeError,
     VocabularyError,
     tomllib.TOMLDecodeError,
+    RelationConfigError,
+    ValueError,
 )
 
 HONEST_LIMITS = (

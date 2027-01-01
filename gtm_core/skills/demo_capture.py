@@ -20,4 +20,5 @@ SKILL = GTMSkill(
     description=(
         'Capture stage of the demo-clips video lane (routed via video-router): uploads an approved local product screen recording or phone capture to Reap and creates polished short-form demo clips. Trigger when the user says "run demo-capture on [file]", "clip this approved screen recording", or as the capture stage of the video pack.'
     ),
+    local_visibility="pack_stage",
 )

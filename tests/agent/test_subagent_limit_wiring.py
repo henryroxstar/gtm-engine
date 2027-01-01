@@ -40,15 +40,17 @@ def _build(monkeypatch, tmp_path, *, counter=None, settings=None, **kw):
     if settings is not None:
         (cfg.content_root / "fixtureco").mkdir(parents=True, exist_ok=True)
         (cfg.content_root / "fixtureco" / "settings.json").write_text(json.dumps(settings))
+    dummy_cb = lambda *a: None  # noqa: E731
+    dummy_cb.base_policy = True  # PRD-089 OP-R1: unmarked operator callbacks are refused
     with patch("claude_agent_sdk.ClaudeAgentOptions", _Options):
         opts = build_agent_options(
-            cfg, "fixtureco", can_use_tool=lambda *a: None, subagent_counter=counter, **kw
+            cfg, "fixtureco", can_use_tool=dummy_cb, subagent_counter=counter, **kw
         )
     return captured, opts
 
 
 def _matchers(captured):
-    return {m.matcher: m for m in captured["hooks"]["PreToolUse"]}
+    return {m.matcher: m for m in captured["hooks"]["PreToolUse"] if m.matcher is not None}
 
 
 def _fire(hook, name, tool_use_id):

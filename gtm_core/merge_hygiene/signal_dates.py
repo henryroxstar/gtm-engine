@@ -24,7 +24,7 @@ _ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 _MONTH_YEAR_RE = re.compile(r"\b([A-Za-z]{3,9})\.?\s+(\d{4})\b")
 
 
-def signal_age_limit(segment: str, kind: str) -> int:
+def signal_age_limit(segment: str | None, kind: str) -> int:
     segment = (segment or "").strip().lower()
     if segment not in {"enterprise", "startup", "builder"}:
         segment = "unknown"

@@ -1,11 +1,9 @@
 ---
 name: solution-discovery
 description: >-
-  Profile an account's engineering stack and requirements to produce a discovery brief and
-  decision-mapped question bank for deep-dives. Trigger when the user says "prep me for the
-  technical deep-dive with [company]", "solution discovery for [company]", "what technical
-  questions should I ask [company]", "profile [company]'s stack", or "surface requirements for
-  [company]".
+  Profile an account's engineering stack and requirements into a discovery brief and question
+  bank. Trigger when the user says "solution discovery for [company]", "profile [company]'s
+  stack".
 metadata:
   version: "0.1.3"
   phase: "5"
@@ -31,7 +29,7 @@ repeats, is rules-based, has data available, and is bounded enough to automate).
 **Read-only.** This skill researches and prepares. It never sends, posts, or contacts anyone.
 
 **Where it sits in the SA chain:** `call-prep` / `deck-research` → **`solution-discovery`** →
-`solution-design` → `gateway-runbook`.
+`solution-design` → `implementation-runbook`.
 
 > Resolve the **active profile** (the agent provides it; everything loads from `profiles/<active>/`, never `plugin/`).
 > This skill is **product-bound** (`requires_capability: [technical-discovery]`) — it runs only when the active
@@ -63,9 +61,9 @@ repeats, is rules-based, has data available, and is bounded enough to automate).
 > PROFILE.md, or a product the operator named); omit it for profile-wide work — a profile that keeps one
 > shared knowledge pack always falls back to the profile level, so nothing changes for it.
 
-4. **Knowledge pack** — `profiles/<active>/knowledge/product.md` (the product's processing flow, features,
+4. **Knowledge pack** — `product.md` (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`; the product's processing flow, features,
    themes, deployment options, competitive set, seed discovery questions),
-   `profiles/<active>/knowledge/icp-personas.md`
+   `icp-personas.md` (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`)
    (persona #4 *Developers / Builders — AI/Platform Engineers, SAs* is the usual deep-dive audience;
    qualification criteria; why-now triggers), `profiles/<active>/knowledge/company.md`
    (positioning vs hyperscaler).
@@ -223,7 +221,7 @@ get through in one call.
 Give the must-ask bank a business-value spine, not just technical checklist items: where a stack gap
 has a cost or risk attached, phrase it as an **implication question** ("what does this exposure cost
 you if it isn't fixed before [compelling event]?"), not just a fact-finding one — per
-`docs/sales-questions-by-deal-phase.md` (Phase 4). This is what lets a must-ask answer double as
+`docs/playbooks/sales-questions-by-deal-phase.md` (Phase 4). This is what lets a must-ask answer double as
 ammunition for the value case, not just a design input.
 
 **Lead the must-ask list with the identity-first cluster** — these scope the product's
@@ -241,12 +239,12 @@ design:
 - **Per-tenant / per-merchant boundary** — "Is this multi-tenant? Where must one tenant's agent not
   cross into another's data?" → unlocks the policy + isolation design.
 - **Actor-attribution for audit** — "Can you prove which agent AND which human operator took a given
-  action — and who asks for that evidence?" → unlocks the tamper-evident audit + caller-context
+  action — and who asks for that evidence?" → unlocks the audit events + caller identity
   design and names the compliance buyer.
 
-Note honestly while scoping: identity-at-birth, scoped-VC, least privilege, and tamper-evident audit
-are **enforced** on v0.3.x; gateway-side MCP per-tool RBAC and identity-binding VP are **design-
-target** — so don't let a discovery question promise per-tool RBAC as a live gateway control.
+Note honestly while scoping: on v1.0.0, identity-at-birth, scoped-VC, least privilege, and per-call audit events
+(unsigned JSONL, opt-in) are **enforced**; gateway-side signed audit receipts and AP2/UCP are **design-
+target** — so don't let a discovery question promise signed audit logs as a live gateway control.
 
 **Then the four the design cannot infer.** These are not identity questions and they are not
 optional: nobody can derive them later from a stack profile, and the design will state them as
@@ -364,27 +362,27 @@ A first draft carries none.
 
 ## Guardrails
 
-- **Product-accuracy discipline** — tag any capability claim SHIPPED/CONDITIONAL/ROADMAP (never a conditional/roadmap capability as live) and verify cited external facts before they ship: `docs/product-accuracy.md`.
+- **Product-accuracy discipline** — tag any capability claim SHIPPED/CONDITIONAL/ROADMAP (never a conditional/roadmap capability as live) and verify cited external facts before they ship: `docs/playbooks/product-accuracy.md`.
 - **Read-only.** Never send, post, or contact anyone. This is prep.
 - **Free paths by default.** Metered tools (Firecrawl, Vibe) only on explicit `deep` opt-in and within
   PROFILE budget.
 - **Never invent stack facts.** If a tool/framework isn't publicly evidenced, mark it *unknown (ask)* —
   unknowns become must-ask questions, which is the point.
 - **Ground capabilities in the product (Mode A).** Only map to product features that exist in
-  `profiles/<active>/knowledge/product.md` / the product's reference. Don't promise capabilities the
+  `product.md` (resolved above) / the product's reference. Don't promise capabilities the
   product doesn't have.
 - **Surface the identity-first questions (Mode A).** Every gateway deep-dive must surface the spine:
   per-agent identity vs shared secret, where credentials/keys live, which actions each agent must
   never take (least privilege), the per-merchant/tenant boundary, and compliance actor-attribution
   (audit). These lead the must-ask bank. Keep the honesty line: identity-at-birth, scoped-VC, least
-  privilege, and tamper-evident audit are enforced on v0.3.x; MCP per-tool RBAC and identity-binding
-  VP are design-target — don't frame a design-target as a live gateway control in a question.
+  privilege, and per-call audit events are enforced on v1.0.0; signed audit receipts
+  and AP2/UCP are design-target — don't frame a design-target as a live gateway control in a question.
 - **Ground workflow profiling in observable signals (Mode B).** Only describe workflow steps the prospect
   confirmed or that are publicly evidenced. Mark inferred steps as *inferred (confirm on call)*.
 - **Respect beta reality (Mode A).** If the product is in closed beta, frame deployment options accordingly.
 - **Every question earns its place.** If a question doesn't unlock a design decision or fill a gap, cut it.
 - **Give the must-ask bank a business-value spine.** Frame stack-gap questions with a cost/risk attached
-  as implication questions per `docs/sales-questions-by-deal-phase.md` (Phase 4) — question *content*
+  as implication questions per `docs/playbooks/sales-questions-by-deal-phase.md` (Phase 4) — question *content*
   still comes from `profiles/<active>/products/<product>/references/discovery-question-bank.md`.
 - **Be concise — this is research, not narrative.** No multi-paragraph caveats. Flag a docs-vs-live-
   product gap in **one line** (e.g. "public docs lag the live app — treat the app as ground truth").

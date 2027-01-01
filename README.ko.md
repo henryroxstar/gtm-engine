@@ -13,14 +13,16 @@
 <p align="center">
   <a href="https://github.com/henryroxstar/gtm-engine/stargazers"><img src="https://img.shields.io/github/stars/henryroxstar/gtm-engine?style=flat&label=Stars" alt="Stars" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0" /></a>
-  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11+-3776AB.svg" alt="Python 3.11+" /></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.12+-3776AB.svg" alt="Python 3.12+" /></a>
   <a href="https://docs.anthropic.com/en/api/agent-sdk/overview"><img src="https://img.shields.io/badge/built%20with-Claude%20Agent%20SDK-d97757.svg" alt="Built with Claude Agent SDK" /></a>
   <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/connectivity-MCP--first-6E56CF.svg" alt="MCP-first" /></a>
   <a href="#이러한-구조로-설계된-이유"><img src="https://img.shields.io/badge/human%20gates-%EC%9A%B0%ED%9A%8C%20%EB%B6%88%EA%B0%80%ED%95%9C%20%ED%9C%B4%EB%A8%BC%20%EA%B2%8C%EC%9D%B4%ED%8A%B8-2ea44f.svg" alt="Human Gates" /></a>
   <a href="#지원하는-ai-워크스페이스-및-환경"><img src="https://img.shields.io/badge/workspaces-Claude%20%7C%20Antigravity%20%7C%20Cursor%20%7C%20Codex-orange.svg" alt="Harness Support" /></a>
 </p>
 
-![GTM Content OS 및 아웃바운드 파이프라인](docs/assets/gtm-pipeline-flow.png)
+![GTM 엔진 아키텍처 파이프라인](docs/assets/gtm-hero-architecture.svg)
+
+> 📖 **운영 및 연동 가이드**: 비개발자 창업자는 [사용자 시작 가이드](END-USER-ONBOARDING.md) 및 [영업 FAQ](docs/onboarding/SALES-FAQ.md) · 아웃바운드 영업은 [프로스펙팅 가이드](PROSPECTING.md) · 프리세일즈 및 POC는 [프리세일즈 가이드](PRESALES.md) · VPS 자율 배포 및 프로덕션 환경은 [배포 가이드](docs/DEPLOY.md)를 확인하세요.
 
 *B2B 소프트웨어 스타트업을 위한 오픈소스 Go-To-Market (GTM) AI 에이전트 실행 환경. 초기 스타트업의 영업 개척, 프리세일즈, 필드 마케팅 역량을 10배로 확장합니다.*
 
@@ -59,8 +61,12 @@
 | **기본 비용** | 좌석 또는 연락처 단위 구독 | 월 $20 (반복적인 수동 복사/붙여넣기 수반) | 토큰 종량제 비용 + 서버 호스팅 비용 | **기존 AI 플랜**과 직접 연결하는 데이터 제공자 — 유료 호출은 실행 전에 한도를 확인 |
 | **발송 안전성** | 콜드 메일 자동 발송 (도메인 평판 훼손 위험) | 수동 복사 및 검토 | 도구 권한의 광범위한 위임 | **우회 불가능한 휴먼 승인 게이트** (자동 발송 기능 원천 차단) |
 | **회사 맥락 이해**| 기계적인 외부 웹 스크래핑 | 대화할 때마다 회사 소개 재입력 필요 | 복잡한 벡터 DB 및 파이프라인 구축 필요 | **Profile 세컨드 브레인** (한 번 설정으로 모든 스킬에 자동 반영) |
-| **지원 워크플로우**| 콜드 이메일에 국한 | 텍스트 생성에 국한 | 복잡한 노드 그래프 코딩 필요 | **78개 전문 스킬 & 11대 패키지** (영상, 덱, 게시물, SDR) |
+| **지원 워크플로우**| 콜드 이메일에 국한 | 텍스트 생성에 국한 | 복잡한 노드 그래프 코딩 필요 | **90개 전문 스킬 & 12대 워크플로 패키지** (37개 워크플로 그래프) |
 | **데이터 주권과 보안**| 벤더 클라우드에 보관 | 매번 채팅에 붙여넣기 | 사용자 구축 환경에 따라 상이함 | **로컬 파일, Gitignore 처리** (데이터는 연결한 도구를 통해서만 밖으로 나갑니다) |
+
+- **검증된 기업 지식과 세컨드 브레인**: `knowledge/MESSAGING-INTAKE.md`에서 추출되어 `claims.toml`, `proof.toml`, `angles.toml` 사실 레지스트리로 컴파일되며 `learn` 및 다중 제품 모드 (`--product <slug>`) 지원.
+- **결정론적 비주얼과 BrandKit 디자인 규약**: 오프라인 CVE 렌더러, `BRAND.toml` (`[design_system]`) 디자인 시스템, HTML/HyperFrames 모션 씬 및 `gtm_core.brandkit check` 명도 대비 검증.
+- **엄격한 품질 게이트와 안전한 발송 의도**: 3D 신호 품질 채점 (`gtm_core.signal_quality`), CxO 의사결정권자 하드 게이트 (`kept.csv`), 중복 발송을 원천 차단하는 디스패치 의도 (`gtm_core/dispatch_intents.py`).
 
 ---
 
@@ -101,22 +107,20 @@ git clone https://github.com/henryroxstar/gtm-engine.git && cd gtm-engine
 
 ---
 
-## 4가지 실행 및 연동 모드
+## 실행 및 연동 모드
 
-공유 코어 엔진(`gtm_core`)은 하나, 연동 방식은 넷입니다. **하나만 선택하고 섞지 마세요.**
+공유 코어 엔진(`gtm_core`)은 하나, 연동 방식은 둘입니다. **하나만 선택하고 섞지 마세요.**
 
 | 모드 | 대상 | 실행 방법 | 하지 말아야 할 것 |
 |---|---|---|---|
-| **1 · Chat 모드**(기본값, 인프라 불필요) | 채팅으로 업무를 진행하는 창업자·영업·마케터. 대부분의 사용자에게 적합합니다 | **Claude Desktop**, **Google Antigravity**, **Cursor**, **Codex** 중 하나로 이 폴더를 열고 `"set me up"`이라고 입력하세요. 모든 스킬이 로컬에서, 당신의 프로필과 목소리로 실행됩니다 → [시작하기](#시작하기-chat-모드) | Docker 실행, `./scripts/stack.sh` 실행, VPS 배포 **모두 불필요합니다.** Chat 모드에는 백그라운드 서버가 전혀 필요 없습니다 |
+| **1 · Chat 모드**(기본값, 인프라 불필요) | 채팅으로 업무를 진행하는 창업자·영업·마케터. 대부분의 사용자에게 적합합니다 | **Claude Desktop**, **Google Antigravity**, **Cursor**, **Codex** 중 하나로 이 폴더를 열고 `"set me up"`이라고 입력하세요. 모든 스킬이 로컬에서, 당신의 프로필과 목소리로 실행됩니다 → [시작하기](#시작하기-chat-모드) | Docker 실행 및 VPS 배포 **모두 불필요합니다.** Chat 모드에는 백그라운드 서버가 전혀 필요 없습니다 |
 | **2 · 자체 호스팅 에이전트** | 24시간 무인 그래프 실행이 필요한 팀 | **Claude Agent SDK** 런타임을 로컬 또는 자체 VPS에서 구동하여 활성화한 pack을 실행하고, Telegram의 사람 승인 게이트에서 일시 정지합니다. 실행은 타이머, 신호, 또는 사용자가 보낸 메시지로 시작됩니다. Docker와 시크릿 관리자가 필요합니다 → [`docs/DEPLOY.md`](docs/DEPLOY.md) | 이 모드에서 즉석 대화를 **기대하지 마세요.** Telegram 게이트 뒤에서 무인으로 동작합니다 |
-| **3 · 클라이언트 REST API** | 자체 프런트엔드, 대시보드, 모바일 클라이언트를 만드는 엔지니어 | Postgres + Redis를 포함한 로컬 FastAPI 백엔드를 `:8000`에서 실행(`./scripts/stack.sh start`)하고 OpenAPI 라우트 `/v1/runs`, `/v1/packs`, `/v1/gates`를 사용합니다 | 채팅에서 스킬만 쓰려면 **실행하지 마세요.** 모드 1은 서버리스입니다 |
-| **4 · 인바운드 MCP 서버** | 서드파티 외부 에이전트(다른 Claude 인스턴스, LangChain, AutoGen, CrewAI)를 GTM 도구에 연결할 때 | 엄선된 GTM Engine 도구를 streamable-HTTP FastMCP(`deploy/Dockerfile.mcp`, 포트 `:8001`)로 노출하고 `sk-...` API 키로 인증합니다. 공개 배포 시에는 Cloudflare Workers 기반 엣지 MCP 게이트웨이(`deploy/mcp-gateway/`)가 구독 확인과 KV 캐싱을 제공합니다 | API 키 인증, 예산 상한, 엣지 레이트 리밋 없이 **공개적으로 노출하지 마세요** |
 
 ### 지원하는 AI 워크스페이스 및 환경
 
 | 워크스페이스 / 하네스 | 지원 수준 | 스킬 로드 방식 | 비고 |
 |---|---|---|---|
-| **Claude Desktop / Code** | 네이티브 지원 | 플러그인 시스템 (`plugin/`) | 78개 전체 스킬, MCP 도구, 대화형 승인 완벽 지원 |
+| **Claude Desktop / Code** | 네이티브 지원 | 플러그인 시스템 (`plugin/`) | 90개 전체 스킬, MCP 도구, 대화형 승인 완벽 지원 |
 | **Google Antigravity** | 네이티브 지원 | `.agents/` 자동 탐색 메커니즘 | 멀티 에이전트 협업, 네이티브 커맨드 및 파일 도구 매핑 |
 | **Cursor / Codex** | 완벽 호환 | `.agents/AGENTS.md` + 룰셋 설정 | 대화형 인터랙션; 프롬프트 규칙에 따른 스킬 호출 |
 | **Headless VPS (Agent SDK)**| 전용 런타임 | 컨테이너화된 에이전트 루프 | Telegram 봇 승인을 통한 24/7 자율 순항 실행 |
@@ -125,7 +129,7 @@ git clone https://github.com/henryroxstar/gtm-engine.git && cd gtm-engine
 
 ## 시작하기 (Chat 모드)
 
-**사전 요구사항:** Python 3.11+ 및 [`uv`](https://docs.astral.sh/uv/). Chat 모드에서는 1단계에서 에이전트가 환경 구성을 친절하게 안내합니다.
+**사전 요구사항:** Python 3.12+ 및 [`uv`](https://docs.astral.sh/uv/). Chat 모드에서는 1단계에서 에이전트가 환경 구성을 친절하게 안내합니다.
 
 **1단계 — 엔진 및 회사 프로필(Profile) 초기화**
 채팅창에 `"set me up"`을 입력합니다. 환경 진단이 수행되며, 웹사이트 URL을 입력하면 회사 프로필(브랜드 아이덴티티, ICP, 경쟁사, 제품 정보)을 자동으로 추출하여 초기 세팅을 완료합니다.
@@ -151,12 +155,15 @@ uv run python -m gtm_core.check_env
 | **타깃 잠재 고객 및 의사결정권자 발굴** | `"find prospects in [산업/시장]"` | `prospect`, `draft-outreach` | 점수화된 고객 브리프, CRM CSV, 검증된 연락처 |
 | **중요한 영업 미팅 사전 준비** | `"prep me for my call with [회사명]"` | `call-prep`, `account-dossier` | 5분 핵심 브리프, SPIN 질문 세트, 고객 성공 사례 |
 | **고품질 SNS 및 전문 칼럼 작성** | `"draft my LinkedIn post about [주제]"` | `content-radar`, `content-studio` | 3가지 훅 옵션 (Gate 1) $\rightarrow$ 형식 검증 완료 원고 (Gate 2) |
+| **숏폼 영상 및 제품 데모 영상 제작** | `"make a video about [주제]"` / `"clip my video"` | `video-router`, `creator-brief`, `video-storyboard` | 8가지 비디오 제작 경로 (스토리보드 화면 사전 승인) |
+| **카드뉴스 및 데이터 인포그래픽 제작** | `"make a carousel about [주제]"` / `"make a data infographic"` | `carousel-pdf`, `infographic-data` | 세로형 PDF/PNG 덱 및 CVE 결정론적 데이터 카드 |
 | **전문가 토론 및 커뮤니티 답변 작성** | `"reply to this post: [URL]"` | `linkedin-reply`, `reddit-reply` | 홍보성 없는 가치 중심 전문 답변안 (직접 검토) |
 | **엔터프라이즈 맞춤형 기술 솔루션 설계** | `"design the solution for [회사명]"` | `solution-discovery`, `solution-design`| 공식 솔루션 아키텍처 문서 (SAD) 및 아키텍처 다이어그램 |
 | **핵심 계정 공략 전략 수립** | `"build an account plan for [회사명]"` | `account-plan` | MEDDPICC 스코어카드, 구매 영향력 맵, 실행 로드맵 |
-| **시스템 구동 환경 및 예산 점검** | `"run environment check"` | `check_env` CLI | 프로필 무결성, API 연동 상태, 예산 보호 종합 리포트 |
+| **신규 자료 및 다중 제품 지식 학습** | `"learn from my new material"` | `learn` (`--product <slug>`) | 변경사항 검증 지식 업데이트 및 `claims.toml` 반영 |
+| **진행 현황, 기능 및 예산 확인** | `"where do I stand"` · `"what can you help me with"` · `"what's my budget"` | `status`, `capabilities`, `budget`, `check_env` | 리스트 진행 상황, 연결 도구 및 당월 지출 상한선 확인 |
 
-> 78개 전체 스킬 목록은 [`docs/SKILLS.md`](docs/SKILLS.md)를 참조하세요.
+> 90개 전체 스킬 목록은 [`docs/SKILLS.md`](docs/SKILLS.md)를 참조하세요.
 
 ---
 

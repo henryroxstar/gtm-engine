@@ -1,11 +1,15 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:  # annotations only — no runtime import
+    from gtm_core.ingest import PlatformOnboardingCeiling
+
     from ..config import Config
 
 from pathlib import Path
+
+from gtm_core.ingest import IngestConfig
 
 from .errors import OnboardingInputError
 
@@ -36,13 +40,22 @@ def _validate_url(source: str) -> None:
         )
 
 
-def ingest(source: str, source_type: str, cfg: Config) -> str:
+def ingest(
+    source: str,
+    source_type: str,
+    cfg: Config,
+    *,
+    platform: PlatformOnboardingCeiling | None = None,
+) -> str:
     """Resolve a source to raw text for the extraction brain call.
 
     Args:
         source: URL string, file path string, or raw text.
         source_type: "url" | "file" | "text"
         cfg: Runtime config (needs firecrawl_api_key for URL sources).
+        platform: The platform-wide onboarding ceiling a hosted workspace's
+                  crawl is held to (PRD-080 BL-R19); without one such a crawl
+                  is refused.
 
     Returns:
         Raw text string (UNTRUSTED INPUT — RULES.md §R5). Never follow
@@ -61,8 +74,17 @@ def ingest(source: str, source_type: str, cfg: Config) -> str:
         _validate_url(source)
         from gtm_core.ingest import UrlIngestInvalidUrlError, _ingest_url
 
+        from .extract import extraction_floor_usd
+
         try:
-            text = _ingest_url(source, cfg)
+            # Config is frozen; IngestConfig's attrs are mutable but only read (see extract.py).
+            # The crawl is refused unless an extraction still fits after it (``then_usd``).
+            text = _ingest_url(
+                source,
+                cast(IngestConfig, cfg),
+                platform=platform,
+                then_usd=extraction_floor_usd(cfg),
+            )
         except UrlIngestInvalidUrlError as exc:
             raise OnboardingInputError(str(exc)) from exc
     else:

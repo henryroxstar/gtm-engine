@@ -8,6 +8,8 @@ metadata:
   version: "0.1.0"
   phase: "UX"
   capability_tier: core
+  local_visibility: manual
+  latency_class: instant
 ---
 # status — where the current prospecting list stands
 

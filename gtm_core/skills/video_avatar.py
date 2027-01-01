@@ -19,4 +19,5 @@ SKILL = GTMSkill(
     description=(
         'Presenter render stage of the video pipeline (routed via video-router): renders speaking presenter beats as synthetic talking heads on HeyGen with approved avatar looks, voices, and disclosures. Trigger when the user says "render avatar video", "render presenter beats", or as the presenter stage of the video pack.'
     ),
+    local_visibility="pack_stage",
 )

@@ -1,11 +1,32 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+import contextlib
+import shutil
+import tempfile
+from collections.abc import Generator, Iterable
 from pathlib import Path
 
 from PIL import Image
 
 from .base import SceneError
+
+
+@contextlib.contextmanager
+def temporary_frame_dir(
+    parent: Path | None = None, *, prefix: str = "frames_"
+) -> Generator[Path, None, None]:
+    """Context manager for temporary frame directories with guaranteed cleanup.
+
+    Guarantees that intermediate PNG frame sequences are deleted on both
+    successful completion and exception/abort.
+    """
+    if parent is not None:
+        parent.mkdir(parents=True, exist_ok=True)
+    temp_dir = Path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+    try:
+        yield temp_dir
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 def _write_frames(

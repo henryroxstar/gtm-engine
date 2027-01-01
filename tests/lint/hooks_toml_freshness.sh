@@ -4,7 +4,7 @@
 # For every profile that has BOTH files, a hook id present in BOTH must not drift.
 # Profiles that still use hook-matrix.md alone are not forced to migrate.
 #
-# Two scoping rules, because the files are not two views of one set (docs/hook-craft.md):
+# Two scoping rules, because the files are not two views of one set (docs/playbooks/hook-craft.md):
 # hook-matrix.md holds 1:1 OUTREACH openers (persona x why-now signal for a named
 # account); hooks.toml holds the 1:many FEED hook bank. They legitimately diverge.
 #

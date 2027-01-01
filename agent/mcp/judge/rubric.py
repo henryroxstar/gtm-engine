@@ -57,11 +57,10 @@ REQUIRES_SIGNAL = frozenset(card.JUDGE_QUESTIONS) - frozenset(card.SEAT_ONLY_QUE
 #: earns its place asks it to produce the thing its lane exists to do without.
 #:
 #: This is a RUBRIC-SCOPE decision, not a leniency dial. The two seat items are applied in
-#: full, and they are the two that were carrying the real findings: on the 2026-09-04
-#: SG-builder roster the three verdicts that survived scrutiny were a wrong-seat recipient,
-#: a non-buyer recipient, and a regulator cited at a company whose named deployment is in
-#: another jurisdiction — all three reachable from ``frame_fits_seat`` and ``right_person``
-#: alone. What the withheld item was contributing was 20 restatements of "signal_evidence
+#: full, and they are the two that carry the real findings: wrong-seat recipient,
+#: non-buyer recipient, or a regulator cited at a company whose named deployment is in
+#: another jurisdiction — all reachable from ``frame_fits_seat`` and ``right_person``
+#: alone. What the withheld item would contribute is repeated restatements of "signal_evidence
 #: is empty", which is the lane's definition rather than a defect in the copy.
 #:
 #: ``repair`` is deliberately NOT here: a repair-lane row is being re-aimed at an account
@@ -107,9 +106,8 @@ VOICE_KINDS: dict[str, str] = {
     "filler-triad": "a list of three whose items are not three different things",
 }
 
-#: The most flags kept per email. Enough for the worst real copy seen (the 2026-10-06 static
-#: CTO template carried nine tells, most of them the same three kinds); a longer list is the
-#: judge padding, and it costs output tokens on every row.
+#: The most flags kept per email. Enough for repetitive template copy without padding
+#: the output tokens on every row.
 MAX_STAGED = 5
 
 VOICE_TEXT = (

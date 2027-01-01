@@ -24,6 +24,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent.gate1_buttons import gate1_keyboard
 from gtm_core.optout_watch import typed_text
 
 if TYPE_CHECKING:
@@ -56,36 +57,50 @@ def _optout_alert_wording(
     auto_outcome: DncDispatchOutcome | None,
     email: str,
     enrolled: str | None = None,
+    provider: str = "saleshandy",
 ) -> tuple[str, str]:
     """``(title, action)`` for an opt-out alert, in plain words. ``email`` is pre-escaped."""
+    from gtm_core.sequencer_vocab import phrase
+
+    noun = phrase(provider or "saleshandy", "noun")
     alias = _enrolled_line(match, enrolled, email)
     if alias:
-        title, action = _optout_alert_wording(match, auto_outcome, email)
+        title, action = _optout_alert_wording(match, auto_outcome, email, provider=provider)
         if title == "Opt-out handled":
             title = "Opt-out: replying address handled, enrolled address needs your approval"
             action = action.replace(" Nothing for you to do.", "")
         return title, f"{action}\n{alias}"
     if auto_outcome is not None and auto_outcome.ok and auto_outcome.status == "added":
         return "Opt-out handled", (
-            f"✅ Added {email} to the Saleshandy Do Not Contact list and checked it is "
+            f"✅ Added {email} to the {noun} Do Not Contact list and checked it is "
             "there. Nothing for you to do."
+        )
+    if (
+        auto_outcome is not None
+        and auto_outcome.ok
+        and auto_outcome.status == "added_ledger_failed"
+    ):
+        return "Opt-out: added, but the local ledger needs repair", (
+            f"⚠️ Added {email} to the {noun} Do Not Contact list, so nothing more is needed there. "
+            f"This system's own opt-out ledger could not be updated ({html.escape(auto_outcome.detail[:120])}), "
+            "so its gates do not see the address yet. Tell your operator."
         )
     if auto_outcome is not None:
         return "Opt-out: automatic add failed", (
             f"⚠️ Tried to add {email} to Do Not Contact and it did not work "
             f"({html.escape(auto_outcome.detail[:120])}). An approval request follows — or "
-            "add it by hand in Saleshandy today."
+            f"add it by hand in {noun} today."
         )
     if match.clear:
         return "Opt-out: needs your approval", (
             "Not yet blocked. This is a clear opt-out, but automatic adding is switched off "
             f"(GTM_DNC_ADD_ENABLED). Approve the request that follows, or add {email} to "
-            "Do Not Contact in Saleshandy today."
+            f"Do Not Contact in {noun} today."
         )
     return "Possible opt-out: needs your call", (
         "Not yet blocked. This reply is not clearly an opt-out, so a person decides. If it "
         f"is one, approve the request that follows, or add {email} to Do Not Contact in "
-        "Saleshandy today."
+        f"{noun} today."
     )
 
 
@@ -123,13 +138,21 @@ async def push_gate1(
     # swallowed at the bottom of this function, so the operator would simply never
     # learn the run had paused at Gate 1).
     cap_usd = getattr(cfg, "per_run_cap_usd", 10.0)
+    keyboard = gate1_keyboard(profile, run_id)
     text = (
         f"<b>[{html.escape(profile)}] Gate 1 — plan ready for review</b>\n"
         f"run_id: <code>{html.escape(run_id)}</code>\n\n"
-        "Use the Telegram cockpit to Approve, Edit, or Reject.\n"
-        "Reply /radar to trigger a manual scan if the plan looks thin.\n"
+        + (
+            "Tap Approve or Reject below. To edit the plan, use the cockpit.\n"
+            if keyboard
+            else "Use the Telegram cockpit to Approve, Edit, or Reject.\n"
+        )
+        + "Reply /radar to trigger a manual scan if the plan looks thin.\n"
         f"Spend estimate: up to your per-run cap of ${cap_usd:.2f}"
     )
+    payload = {"chat_id": str(chat_id), "text": text, "parse_mode": "HTML"}
+    if keyboard:
+        payload["reply_markup"] = keyboard
 
     import httpx  # lazy — keeps module + unit tests import-light (mirrors agent/publish.py)
 
@@ -137,7 +160,7 @@ async def push_gate1(
         async with httpx.AsyncClient(timeout=_TIMEOUT_S) as client:
             r = await client.post(
                 _TELEGRAM_API.format(token=token),
-                data={"chat_id": str(chat_id), "text": text, "parse_mode": "HTML"},
+                data=payload,
             )
         if r.status_code != 200:
             logger.warning(
@@ -233,6 +256,7 @@ async def push_optout_alert(
     *,
     auto_outcome: DncDispatchOutcome | None = None,
     enrolled: str | None = None,
+    provider: str | None = None,
 ) -> None:
     """Alert the operator that an inbound reply looks like an opt-out.
 
@@ -247,6 +271,7 @@ async def push_optout_alert(
     the same "wake the founder" urgency, not a new chat to configure).
     """
     from agent.profiles import load_gate1_chat_id
+    from agent.sequencer_cfg import active_sequencer
 
     token = cfg.telegram_bot_token
     if not token:
@@ -273,7 +298,10 @@ async def push_optout_alert(
     # Shown as what the sender TYPED, not the raw HTML with our quoted original under it.
     email = f"<code>{html.escape(match.email)}</code>"
     said = typed_text(match.snippet) or match.snippet
-    title, action = _optout_alert_wording(match, auto_outcome, email, enrolled)
+    seq_provider = provider or active_sequencer(cfg, profile)
+    title, action = _optout_alert_wording(
+        match, auto_outcome, email, enrolled, provider=seq_provider
+    )
     text = (
         f"<b>[{html.escape(profile)}] {title}</b>\n"
         f"From: {email}\n"

@@ -24,7 +24,7 @@ a larger cascade and adds the two L2 checks nothing in this repo covers yet:
   by a check: a flat claim about what is true inside the RECIPIENT's own systems ("the
   honest answer at {{Company}} is X") reads as an unverifiable assertion about their
   architecture, and the fix is to predict the question rather than assert the answer.
-  ``hedge-missing`` (in ``tests/linter/outreach_pack_linter.py``) only checks that SOME
+  ``hedge-missing`` (in ``gtm_core/linters/outreach/rules_copy.py``) only checks that SOME
   hedge phrase appears anywhere in the body — a body can satisfy it while still carrying
   an unhedged assertive claim in a different sentence, which is the gap this closes.
 
@@ -203,7 +203,7 @@ def groundedness_predictions(reports: Sequence[GroundednessReport]) -> dict[str,
 
 # --------------------------------------------------------------------------- tier 3: premise entailment (the judge's half)
 
-#: Prompt sent to the ``judge`` role (registry: anthropic / claude-haiku-4-5) for the rows the
+#: Prompt sent to the ``judge`` role (registry: anthropic / claude-haiku-5-5) for the rows the
 #: deterministic premise check cannot settle. Kept HERE rather than in a skill so the question
 #: the judge is asked is versioned alongside the code that builds it, and so the two tiers are
 #: provably asking about the same premise.

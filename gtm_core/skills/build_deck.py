@@ -15,6 +15,7 @@ SKILL = GTMSkill(
     version="0.13.0",
     phase="4",
     description=(
-        'Build an on-brand sales deck, one-pager, POC proposal, or partner brief for the active company. Trigger when the user says "build a deck for [company]", "make slides for [persona]", "create a presentation about [topic]", "put together a deck for [meeting]", or "build a one-pager for [use case]".'
+        'Build an on-brand sales deck, one-pager, POC proposal, or partner brief. Not for commercial pricing offers. Trigger when the user says "build a deck for [company]", "make slides for [persona]".'
     ),
+    latency_class="marathon",
 )

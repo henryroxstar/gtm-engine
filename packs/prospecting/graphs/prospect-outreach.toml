@@ -29,6 +29,14 @@
 # gates: it writes a verdict column, and the deterministic `account_integrity
 # --require-verdict send` is what refuses a row. A language-model check must not become a
 # gate, and it does not replace the human review at `sequence`.
+#
+# `outputs` (client issue #415): the files under content/<profile>/ a node must leave behind,
+# present and non-empty, or the node fails with `outputs_missing` — a run that "completed" having
+# saved nothing. Declared only where the skill writes a fixed path on every run: `prospect` merges
+# `prospects/latest.json` (Step 10) and saves `prospects/run_summary.json` (its prompt); `quality`
+# re-routes the lanes, which rewrites `prospects/evals/lanes-state.jsonl`. `dossier` and `outreach`
+# write per-account, dated files with no fixed name, and `sequence` writes a run-named draft the
+# gate already refuses to approve without, so they declare none.
 
 pack = "prospecting"
 variant = "prospect-outreach"
@@ -37,21 +45,27 @@ variant = "prospect-outreach"
 id = "prospect"
 model_role = "brain_plan"
 skill = "prospect"
-prompt = "Run the prospect skill for the active profile: build a target account list from the configured markets and ICP."
+prompt = "Run the prospect skill for the active profile: build a target account list from the configured markets and ICP. Finish by running `uv run python -m gtm_core.run_summary --profile <active> [--product <slug>] --run-id <the pack run id this prompt gives you> --save` (pass `--product` exactly as the run used it); the run fails if `prospects/run_summary.json` is not written."
+mcp_servers = ["rocketreach", "apollo", "firecrawl", "web_extract"]
+outputs = ["prospects/latest.json", "prospects/run_summary.json"]
 
 [[nodes]]
 id = "dossier"
 depends_on = ["prospect"]
 model_role = "brain_plan"
 skill = "account-dossier"
+latency_class = "marathon"
 prompt = "Run the account-dossier skill for each prospected account."
+mcp_servers = ["firecrawl", "web_extract"]
 
 [[nodes]]
 id = "outreach"
 depends_on = ["dossier"]
 model_role = "brain_plan"
 skill = "draft-outreach"
+latency_class = "marathon"
 prompt = "Run the draft-outreach skill to draft outreach for each dossiered account. Nothing is sent from this step; the operator reviews the finished copy with the lead list at the sequence gate."
+mcp_servers = ["firecrawl", "web_extract"]
 
 # --- quality + staging (added 2026-08-25) -----------------------------------
 #
@@ -69,7 +83,9 @@ id = "quality"
 depends_on = ["outreach"]
 model_role = "brain_plan"
 skill = "email-quality"
-prompt = "Run the email-quality skill in judge mode: score EVERY drafted row against the rubric, assert record count equals row count, and write a verdict per row. The judge ranks; it does not replace the human review at the sequence gate."
+prompt = "Run the email-quality skill in judge mode: score EVERY drafted row against the rubric, assert record count equals row count, write a verdict per row, and re-run `python -m gtm_core.lanes route --profile <active> --csv content/<active>/prospects/sequences/ready-to-load.csv --records <records.jsonl> --unattended` so `evals/lanes-state.jsonl` reflects the judge verdicts before the sequence step. The judge ranks; it does not replace the human review at the sequence gate."
+mcp_servers = ["judge"]
+outputs = ["prospects/evals/lanes-state.jsonl"]
 
 [[nodes]]
 id = "sequence"
@@ -77,7 +93,8 @@ depends_on = ["quality"]
 model_role = "brain_plan"
 skill = "email-sequence"
 gate = true
-prompt = "Run the email-sequence skill to build a PAUSED sequence for only the send-verdict rows in the connected sequencer, and compose the lead-enrollment plan as a reviewable draft. Write the plan as an `import_prospects_to_sequence` request carrying both halves of what the operator approves: `steps` — every step of the paused sequence with all of its variants (`subject`, `content`, `preheader` if set), copied verbatim from what you staged — and `prospect_list`, one row per person keyed by Saleshandy field label (`Email`, `First Name`, `Last Name`, `Company`, plus every custom field the copy merges, such as `Why Now` from `signal_clause`), never bare `add_leads_to_sequence` lead IDs — so the approval names the actual people and the exact words they will receive. Enrollment reads the sequence back from Saleshandy and enrolls nobody if its copy differs from `steps`. Do NOT enroll any lead and do NOT call add_leads_to_sequence or import_prospects_to_sequence — those tools are denied to you outright. Write the enrollment plan to `.pending/<run-id>.enroll-draft.json`, named with the pack run id given at the end of this prompt, and stop; present it for approval. Before stopping, also regenerate the campaign status page (`python -m gtm_core.email_campaign_dashboard --profile <active>`) so the operator has the full account/sequence picture alongside the plan. Enrollment happens only after this gate is approved, dispatched by Python (never you) in the sequence-enroll step. Never activate the sequence — the operator activates it in the sequencer's own UI."
+mcp_servers = ["saleshandy", "sequencer", "apollo"]
+prompt = "Run the email-sequence skill to build a PAUSED sequence for only the send-verdict rows in enrollable or unattended-generic lanes (`personalised`, `generic`, or `hold` with trigger `unattended-generic` — never rows on substantive `hold` triggers, `unattended-repair`, `repair`, or `excluded`) in the connected sequencer, run `python -m gtm_core.email_compliance preflight --profile <active> --sequence-id <sequence-id> ...` (do NOT pass `--attest`; human attestation is recorded only when the operator approves Gate 2), and compose the lead-enrollment plan as a reviewable draft. Write the plan as an `import_prospects_to_sequence` request carrying both halves of what the operator approves: `steps` — every step of the paused sequence with all of its variants (`subject`, `content`, `preheader` if set), copied verbatim from what you staged — and `prospect_list`, one row per person keyed by Saleshandy field label (`Email`, `First Name`, `Last Name`, `Company`, plus every custom field the copy merges, such as `Why Now` from `signal_clause`), never bare `add_leads_to_sequence` lead IDs — so the approval names the actual people and the exact words they will receive. Enrollment reads the sequence back from Saleshandy and enrolls nobody if its copy differs from `steps`. Do NOT enroll any lead and do NOT call add_leads_to_sequence or import_prospects_to_sequence — those tools are denied to you outright. Write the enrollment plan to `.pending/<run-id>.enroll-draft.json`, named with the pack run id given at the end of this prompt, and stop; present it for approval. Before stopping, also regenerate the campaign status page (`python -m gtm_core.email_campaign_dashboard --profile <active>`) so the operator has the full account/sequence picture alongside the plan. Enrollment happens only after this gate is approved, dispatched by Python (never you) in the sequence-enroll step. Never activate the sequence — the operator activates it in the sequencer's own UI."
 
 [[nodes]]
 id = "sequence-enroll"

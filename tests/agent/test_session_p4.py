@@ -50,7 +50,7 @@ def _build_kwargs(spec: ModelSpec, monkeypatch) -> dict:
         def __init__(self, **kw):
             captured.update(kw)
 
-    monkeypatch.setattr("agent.session.resolve_model", lambda *a, **k: spec)
+    monkeypatch.setattr("agent.session.options.resolve_model", lambda *a, **k: spec)
     monkeypatch.setattr("agent.mcp_config.build_mcp_servers", lambda *a, **k: [])
     monkeypatch.setattr("agent.profiles.system_prompt_for", lambda *a, **k: "")
     monkeypatch.setattr("agent.permissions.make_headless_can_use_tool", lambda *a, **kw: "POLICY")
@@ -90,7 +90,7 @@ def test_anthropic_role_sets_no_provider_env_override(monkeypatch):
     kw = _build_kwargs(plan, monkeypatch)
     assert "ANTHROPIC_BASE_URL" not in kw["env"]
     assert "GTM_CONTENT_ROOT" in kw["env"] and "GTM_PROFILES_ROOT" in kw["env"]
-    assert kw["model"] == "claude-sonnet-4-6"
+    assert kw["model"] == "claude-sonnet-5-5"
 
 
 def test_missing_deepseek_key_routes_with_empty_token(monkeypatch):
@@ -123,7 +123,7 @@ def test_real_brain_radar_resolves_to_haiku_anthropic_path(monkeypatch):
     """End-to-end through the real resolver: brain_radar is Haiku on the Anthropic path.
 
     The Claude Code CLI rejects non-Claude model ids before the API call fires, so
-    brain_radar uses claude-haiku-4-5 (3-5x cheaper than Sonnet, same provider path)
+    brain_radar uses claude-haiku-5-5 (far cheaper than Sonnet, same provider path)
     rather than DeepSeek — corrected in the 2026-06-22 live-smoke gate. DeepSeek cost
     savings flow through the httpx-based worker_draft MCP role, not this SDK subprocess.
     So brain_radar must set NO provider (ANTHROPIC_*) override — it inherits the real
@@ -131,7 +131,7 @@ def test_real_brain_radar_resolves_to_haiku_anthropic_path(monkeypatch):
     """
     radar = resolve_model("brain_radar", registry_path=_REGISTRY)
     kw = _build_kwargs(radar, monkeypatch)
-    assert kw["model"] == "claude-haiku-4-5"
+    assert kw["model"] == "claude-haiku-5-5"
     assert "ANTHROPIC_BASE_URL" not in kw["env"]  # Anthropic path — no provider override
 
 

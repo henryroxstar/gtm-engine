@@ -151,7 +151,7 @@ def _is_cluster_tier1(event_type: str | None, cluster_size: Any) -> bool:
 
 def derive_signal_quality_tier(
     recency: float | str = 0.0,
-    fit: int | str = 0,
+    fit: int | str | None = 0,
     virality: int | str | None = 1,
     config: dict | None = None,
     cluster_size: int | str | None = None,

@@ -2045,3 +2045,23 @@ def test_rules_cli_joins_the_answer_key_or_no_rule_can_earn_a_keep(tmp_path, cap
     assert "no --internal passed" in without, "the CLI must say why nothing can earn a keep"
     assert "KEEP (1)" in with_join and "credit-is-verdict" in with_join, with_join
     assert "1 of 1 label(s) sit on a planted row" in with_join
+
+
+def test_craft_graduation():
+    """Verify statistical graduation criteria for [roles.craft] (PRD-074)."""
+    from gtm_core.eval_calibration import check_craft_graduation
+
+    # All criteria pass: kappa >= 0.65, ci_lower > 0.55, accuracy >= 0.80, N >= 50
+    assert check_craft_graduation(kappa=0.68, ci_lower=0.58, accuracy=0.82, n_samples=60)
+
+    # Fails if kappa < 0.65
+    assert not check_craft_graduation(kappa=0.64, ci_lower=0.58, accuracy=0.82, n_samples=60)
+
+    # Fails if ci_lower <= 0.55
+    assert not check_craft_graduation(kappa=0.68, ci_lower=0.55, accuracy=0.82, n_samples=60)
+
+    # Fails if accuracy < 0.80
+    assert not check_craft_graduation(kappa=0.68, ci_lower=0.58, accuracy=0.79, n_samples=60)
+
+    # Fails if n_samples < 50
+    assert not check_craft_graduation(kappa=0.68, ci_lower=0.58, accuracy=0.82, n_samples=49)

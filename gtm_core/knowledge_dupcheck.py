@@ -59,7 +59,7 @@ _BOILERPLATE_PREFIXES = re.compile(
 )
 
 _FENCE = re.compile(r"```.*?```", re.DOTALL)
-# Mirrors tests/linter/content_linter.py's _QUOTED_SPAN_RE — a verbatim-quoted span (the author
+# Mirrors gtm_core/linters/content_linter/common.py's _QUOTED_SPAN_RE — a verbatim-quoted span (the author
 # citing a source exactly) is not drift between two files even if it appears in both.
 _QUOTED_SPAN_RE = re.compile(r"\"[^\"]*\"|“[^”]*”")
 

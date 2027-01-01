@@ -70,11 +70,12 @@ with our name on it.
 Deterministic, stdlib-only, no network by default:
 
 ```bash
-uv run python -m tests.linter.partnership_brief_linter <brief>.md
+uv run python -m gtm_core.linters.partnership_brief_linter <brief>.md
 ```
 
 Add `--check-links` for an HTTP pass that verifies every external URL **and its domain root** —
-the check that catches an unattributable source whose page loads but whose site has no owner.
+the check that catches an unattributable source whose page loads but whose site has no owner. This is an
+operator-run step only: a hosted run has no shell egress and the flag is refused there (see SKILL.md).
 
 Run it against the rendered HTML too (`--mode html`) for the structural accessibility rules.
 

@@ -1,9 +1,9 @@
 ---
 name: battlecard
 description: >-
-  Build a competitor battlecard from the profile's competitive-positioning pack: where we win,
-  where they win, and the trap questions. Trigger when the user says "battlecard for
-  [competitor]", "how do we compete with [X]", or "competitive positioning against [vendor]".
+  Build a battlecard: where we win, where they win, trap questions. Open before any answer on
+  handling a rival in a deal, even general advice. Trigger when the user says "battlecard for
+  [competitor]".
 metadata:
   version: "0.1.0"
   phase: "6"
@@ -20,10 +20,19 @@ there gets a card that says so**, not one assembled from recollection.
 
 ## Step 1 — Load context
 
+> **Knowledge resolution (product-aware).** Wherever this skill loads a per-product knowledge file —
+> `product.md` or `case-studies.md` — resolve its path with
+> `python -m gtm_core.resolve_knowledge <file> --profile <active> [--product <slug>]` and read whatever
+> path it prints, instead of opening `knowledge/<file>` directly. The helper returns the product-level
+> file (`products/<slug>/<file>`) when present and falls back to the profile-level `knowledge/<file>`
+> otherwise. Pass `--product` when the run is bound to one product (the lead `default_product` from
+> PROFILE.md, or a product the operator named); omit it for profile-wide work — a profile that keeps one
+> shared knowledge pack always falls back to the profile level, so nothing changes for it.
+
 1. **PROFILE** — `profiles/<active>/PROFILE.md`: `name`, `brand_name`, `language`.
 2. **`profiles/<active>/knowledge/competitive-positioning.md`** — the pack. This is the source.
-3. **`profiles/<active>/knowledge/product.md`** — our own capabilities and their maturity tags.
-4. **`profiles/<active>/knowledge/case-studies.md`** — where a head-to-head is actually evidenced,
+3. **`product.md`** (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) — our own capabilities and their maturity tags.
+4. **`case-studies.md`** (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`) — where a head-to-head is actually evidenced,
    versus where we are reasoning from the datasheet.
 5. **`profiles/<active>/knowledge/competitors.toml`** if the profile ships one.
 
@@ -70,7 +79,7 @@ The section that keeps the card safe to hand to a new seller:
   credibility loss and a legal exposure.
 - Anything sourced from a private conversation, a shared customer, or a prior employer.
 - Any of our own capabilities tagged CONDITIONAL or ROADMAP, presented as shipped
-  (`docs/product-accuracy.md`).
+  (`docs/playbooks/product-accuracy.md`).
 
 ## Step 6 — Output
 

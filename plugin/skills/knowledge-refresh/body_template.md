@@ -103,6 +103,17 @@ For each due topic:
 
 ## Step 4 — Re-condense (keep structure, replace facts)
 
+> [!IMPORTANT]
+> **Source Authority Order & Claims Boundaries:**
+> When re-condensing product and governance facts, strictly follow the order of authority:
+> 1. Live gateway / OSS binary & source code (`f62f2de`)
+> 2. Pinned upstream skill packs (`products/<slug>/references/upstream-skill/`) and verified references (`gateway-reference.md`)
+> 3. Fact registry tables (`claims.toml`, `proof.toml`, `angles.toml`) — never violate a `do_not_say` constraint or assert a `conditional` / `design-target` claim as verified
+> 4. Public marketing and vendor documentation (`docs.example.com` etc.)
+>
+> If a fetched public web page makes an optimistic marketing claim (e.g. "signed audit log", "default-deny", "hot reload without downtime") that contradicts `claims.toml` or the verified reference pack, **reject the web claim and keep the verified truth**.
+> On `product-release` runs, always inspect non-markdown fact tables (`claims.toml`, `competitive-criteria.toml`, `voice-bans.txt`).
+
 Read the **current** live file for the topic and re-condense the fetched material into the **same
 shape** — preserve its headings, structure, and its frontmatter block (`source` / `owner` /
 `review`); replace only the facts. If the profile ships a `knowledge/REFRESH.md` guide, follow its

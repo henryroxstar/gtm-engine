@@ -21,9 +21,23 @@ The transport is faked (a recording stub), so nothing here touches the network.
 from __future__ import annotations
 
 import asyncio
+import socket
 from datetime import UTC, datetime
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _stub_public_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep unit tests network-free while running validate_and_resolve_url on .example hosts."""
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, *a, **kw: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))
+        ],
+    )
+
 
 pytest.importorskip("agent.publish", reason="agent.publish not built yet")
 

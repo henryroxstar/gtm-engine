@@ -1,4 +1,5 @@
 import csv
+import datetime
 from pathlib import Path
 
 from gtm_core.list_fit import audit_rows, main, render
@@ -10,6 +11,12 @@ def test_list_fit_quality_and_cxo_cross_tabulation(tmp_path: Path) -> None:
     # 18 Tier 2 (0 CxO, 18 VP)
     # 15 Tier 3 (15 CxO, will refuse)
     # 5 unverified (5 CxO, missing signal_fit)
+    # Dates are counted back from today: a fixed date ages past the stale-signal limit and
+    # turns the audit red on its own.
+    today = datetime.date.today()
+    recent = (today - datetime.timedelta(days=5)).isoformat()
+    month_old = (today - datetime.timedelta(days=20)).isoformat()
+    aged = (today - datetime.timedelta(days=150)).isoformat()
     csv_path = tmp_path / "prospects.csv"
     rows = []
     # 10 Tier 1 CxO: fit=3, virality=2, recency <= 7d (1.0)
@@ -18,8 +25,8 @@ def test_list_fit_quality_and_cxo_cross_tabulation(tmp_path: Path) -> None:
             {
                 "email": f"cxo_ready_{i}@acme.example",
                 "title": "Chief Technology Officer",
-                "why_now": "Deployment on 2026-10-01",
-                "signal_observed": "2026-10-01",
+                "why_now": f"Deployment on {recent}",
+                "signal_observed": recent,
                 "signal_fit": "3",
                 "signal_virality": "2",
             }
@@ -30,8 +37,8 @@ def test_list_fit_quality_and_cxo_cross_tabulation(tmp_path: Path) -> None:
             {
                 "email": f"vp_tier1_{i}@acme.example",
                 "title": "VP Engineering",
-                "why_now": "Deployment on 2026-10-01",
-                "signal_observed": "2026-10-01",
+                "why_now": f"Deployment on {recent}",
+                "signal_observed": recent,
                 "signal_fit": "3",
                 "signal_virality": "2",
             }
@@ -42,8 +49,8 @@ def test_list_fit_quality_and_cxo_cross_tabulation(tmp_path: Path) -> None:
             {
                 "email": f"vp_tier2_{i}@acme.example",
                 "title": "Director of Security",
-                "why_now": "Partnership on 2026-09-15",
-                "signal_observed": "2026-09-15",
+                "why_now": f"Partnership on {month_old}",
+                "signal_observed": month_old,
                 "signal_fit": "2",
                 "signal_virality": "1",
             }
@@ -54,8 +61,8 @@ def test_list_fit_quality_and_cxo_cross_tabulation(tmp_path: Path) -> None:
             {
                 "email": f"cxo_refuse_{i}@acme.example",
                 "title": "Chief Executive Officer",
-                "why_now": "Filing on 2026-06-01",
-                "signal_observed": "2026-06-01",
+                "why_now": f"Filing on {aged}",
+                "signal_observed": aged,
                 "signal_fit": "2",
                 "signal_virality": "0",
             }
@@ -67,7 +74,7 @@ def test_list_fit_quality_and_cxo_cross_tabulation(tmp_path: Path) -> None:
                 "email": f"cxo_unver_{i}@acme.example",
                 "title": "CISO",
                 "why_now": "Something without fit",
-                "signal_observed": "2026-09-15",
+                "signal_observed": month_old,
                 "signal_fit": "",
                 "signal_virality": "1",
             }

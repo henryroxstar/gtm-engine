@@ -1,168 +1,37 @@
-"""cockpit.onboarding — profile creation flows: the /wizard Q&A and /onboard ingestion.
+"""cockpit.onboarding — profile creation from Telegram: the ``/onboard`` ingestion, and the
+``/wizard`` refusal.
 
-Two ways a new company profile is born from Telegram: the 6-question wizard
-(answers collected as plain follow-up messages, intercepted by
-``_handle_wizard_answer`` before they reach the brain) and the ``/onboard``
-URL/text ingestion that stages a draft for explicit ``/onboard_confirm``
-promotion. Neither flow touches the brain session — the active profile binding
-is unaffected until the operator switches.
+``/onboard`` URL/text ingestion stages a draft for explicit ``/onboard_confirm`` promotion and
+does not touch the brain session -- the active profile binding is unaffected until the operator
+switches. ``/wizard`` no longer sets anything up (PRD-075 A1-R19, D9): it answers with where to go.
 """
 
 from __future__ import annotations
 
 import asyncio
-import html
 import logging
-import re
 
-from telegram.constants import ParseMode
+from telegram import Update
 from telegram.ext import ContextTypes
 
 from cockpit.base import CockpitComponent
-from telegram import Update
 
 logger = logging.getLogger("cockpit.bot")
 
 
+#: PRD-075 A1-R19 / D9. The wizard wrote `voice.md`, `icp-personas.md` and the rest straight into
+#: `profiles/` with no staging, so a stray "yes" overwrote a promoted file. It writes nothing now.
+WIZARD_MOVED = "Profile setup moved to Claude Code on the laptop: run the setup skill."
+
+
 class WizardHandlers(CockpitComponent):
-    """The 6-question onboarding wizard and its message interception."""
+    """``/wizard`` only refuses. It opens no state, asks nothing, and reads no profile."""
 
     async def cmd_wizard(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """``/wizard [profile]`` — guided profile onboarding flow.
-
-        Runs the 6-question wizard for ``profile`` (defaults to the active profile).
-        Each answer is collected via follow-up text messages (routed through
-        ``_handle_wizard_answer``), not through the brain session — so the active
-        profile binding is unaffected for the duration of the wizard.
-        """
-        from agent.wizard import WizardState
-
+        """``/wizard`` -- refuse at once and point at the operator's path (the ``setup`` skill)."""
         if not self._is_allowed(update):
             return
-        chat_id = update.effective_chat.id  # type: ignore[union-attr]
-
-        target_profile = (
-            context.args[0].strip() if context.args else self.store.active_profile(chat_id)
-        )
-        from agent import profiles as _profiles
-
-        try:
-            _profiles.profile_dir(self.cfg.profiles_root, target_profile)
-        except ValueError:
-            await update.message.reply_text(  # type: ignore[union-attr]
-                f"❌ Unknown profile: <b>{html.escape(target_profile)}</b>",
-                parse_mode=ParseMode.HTML,
-            )
-            return
-
-        key = (chat_id, target_profile)
-        if key not in self._wizard_state:
-            self._wizard_state[key] = WizardState(profile=target_profile)
-        state = self._wizard_state[key]  # type: ignore[assignment]
-
-        intro = (
-            f"🧙 <b>Profile wizard — {html.escape(target_profile)}</b>\n\n"
-            f"I'll ask you 6 questions to bootstrap the knowledge files for this profile. "
-            f"Your answers feed directly into voice.md, icp-personas.md, competitors.md, and pillars.md.\n\n"
-            f"Reply /wizard_cancel at any time to abort.\n\n"
-        )
-        question = state.current_question()
-        if question:
-            await update.message.reply_text(  # type: ignore[union-attr]
-                intro + question["prompt"],
-                parse_mode=ParseMode.HTML,
-            )
-
-    async def _handle_wizard_answer(self, chat_id: int, text: str, update: Update) -> bool:
-        """Handle a wizard answer. Returns True if the message was consumed by the wizard."""
-        from agent.wizard import WizardState, build_summary, patch_profile_md, write_knowledge_files
-
-        # Find any active wizard for this chat, regardless of which profile it's for.
-        state: WizardState | None = next(
-            (s for k, s in self._wizard_state.items() if k[0] == chat_id),
-            None,
-        )
-        if state is None:
-            return False
-        key = (chat_id, state.profile)
-
-        stripped = text.strip()
-
-        # Handle /wizard_cancel (also routed here since it arrives as plain text
-        # after CommandHandler filtering — belt-and-suspenders check).
-        if stripped.lower() in ("/wizard_cancel", "cancel", "/cancel"):
-            del self._wizard_state[key]
-            await update.message.reply_text("🚫 Wizard cancelled.")  # type: ignore[union-attr]
-            return True
-
-        # At confirmation step: handle "yes" or "edit N".
-        if state.is_complete:
-            if stripped.lower() == "yes":
-                write_knowledge_files(self.cfg.profiles_root, state)
-                patched = patch_profile_md(self.cfg.profiles_root, state)
-                del self._wizard_state[key]
-                note = ""
-                if not patched:
-                    note = (
-                        "\n\n⚠️ PROFILE.md has no wizard anchor markers — "
-                        "<code>icp:</code> and <code>content_pillars:</code> were not auto-updated. "
-                        "Edit them manually."
-                    )
-                await update.message.reply_text(  # type: ignore[union-attr]
-                    f"✅ Knowledge files written for <b>{html.escape(state.profile)}</b>.{note}",
-                    parse_mode=ParseMode.HTML,
-                )
-                return True
-
-            edit_match = re.match(r"^edit\s+(\d+)$", stripped.lower())
-            if edit_match:
-                n = int(edit_match.group(1))
-                from agent.wizard import QUESTIONS
-
-                if 1 <= n <= len(QUESTIONS):
-                    state.step = n - 1
-                    q = state.current_question()
-                    await update.message.reply_text(  # type: ignore[union-attr]
-                        f"Re-answering question {n}:\n\n{q['prompt']}",
-                        parse_mode=ParseMode.HTML,
-                    )
-                    return True
-
-            # Unrecognised input at confirm step — re-show summary.
-            await update.message.reply_text(  # type: ignore[union-attr]
-                build_summary(state) + "\n\nReply *yes* or *edit N*.",
-                parse_mode=ParseMode.HTML,
-            )
-            return True
-
-        # Normal answer: record and advance.
-        state.record_answer(stripped)
-
-        if state.is_complete:
-            await update.message.reply_text(  # type: ignore[union-attr]
-                build_summary(state),
-                parse_mode=ParseMode.HTML,
-            )
-        else:
-            next_q = state.current_question()
-            await update.message.reply_text(  # type: ignore[union-attr]
-                next_q["prompt"],
-                parse_mode=ParseMode.HTML,
-            )
-        return True
-
-    async def cmd_wizard_cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """``/wizard_cancel`` — abort an in-progress wizard."""
-        if not self._is_allowed(update):
-            return
-        chat_id = update.effective_chat.id  # type: ignore[union-attr]
-        keys = [k for k in self._wizard_state if k[0] == chat_id]
-        if keys:
-            for k in keys:
-                del self._wizard_state[k]
-            await update.message.reply_text("🚫 Wizard cancelled.")  # type: ignore[union-attr]
-        else:
-            await update.message.reply_text("No wizard in progress.")  # type: ignore[union-attr]
+        await update.message.reply_text(WIZARD_MOVED)  # type: ignore[union-attr]
 
 
 class OnboardHandlers(CockpitComponent):
@@ -172,7 +41,10 @@ class OnboardHandlers(CockpitComponent):
         """Handle /onboard <url|text> — ingest and stage a new profile."""
         if not self._is_allowed(update):
             return
-        chat_id = update.effective_chat.id  # type: ignore[union-attr]
+        chat = update.effective_chat
+        if chat is None:  # the whitelist above already proved a chat is present
+            return
+        chat_id = chat.id
 
         args = context.args or []
         source = " ".join(args).strip()
@@ -201,7 +73,7 @@ class OnboardHandlers(CockpitComponent):
             from agent.onboard import extract, ingest, render, slugify, stage
 
             raw_text = await asyncio.to_thread(ingest, source, source_type, cfg)
-            draft = await extract(raw_text, cfg)
+            draft = await extract(raw_text, cfg, source=source, source_type=source_type)
             slug = slugify(draft["company"]["name"])
             files = render(draft)
             draft_id, staged_root = await asyncio.to_thread(
@@ -234,7 +106,10 @@ class OnboardHandlers(CockpitComponent):
         """Handle /onboard_confirm <draft_id> <Company Name> — promote staged profile."""
         if not self._is_allowed(update):
             return
-        chat_id = update.effective_chat.id  # type: ignore[union-attr]
+        chat = update.effective_chat
+        if chat is None:  # the whitelist above already proved a chat is present
+            return
+        chat_id = chat.id
 
         args = context.args or []
         if len(args) < 2:
@@ -260,7 +135,7 @@ class OnboardHandlers(CockpitComponent):
             expected_name = meta.get("company_name", "")
             if expected_name and confirmed_name.strip().lower() != expected_name.strip().lower():
                 await context.bot.send_message(
-                    chat_id=update.effective_chat.id,
+                    chat_id=chat_id,
                     text=(
                         f"Company name mismatch.\n"
                         f"Expected: {expected_name}\n"
@@ -297,7 +172,10 @@ class OnboardHandlers(CockpitComponent):
         """Handle /onboard_cancel <draft_id> — discard staged profile."""
         if not self._is_allowed(update):
             return
-        chat_id = update.effective_chat.id  # type: ignore[union-attr]
+        chat = update.effective_chat
+        if chat is None:  # the whitelist above already proved a chat is present
+            return
+        chat_id = chat.id
 
         args = context.args or []
         if not args:

@@ -97,5 +97,8 @@ def test_the_check_can_actually_fail():
     """
     tree = ast.parse("ROOT = Path(__file__).resolve().parents[1]")
     assign = tree.body[0]
+    assert isinstance(assign, ast.Assign)
     assert _walk_up_index(assign.value) == 1
-    assert _walk_up_index(ast.parse("x = 1").body[0].value) is None
+    plain = ast.parse("x = 1").body[0]
+    assert isinstance(plain, ast.Assign)
+    assert _walk_up_index(plain.value) is None

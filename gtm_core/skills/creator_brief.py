@@ -19,4 +19,5 @@ SKILL = GTMSkill(
     description=(
         'Brief stage of the video pipeline (routed via video-router): plans a short-form video or product film concept into an approved brief.json, preset selection, creative brief, and beat sheet before script generation. Trigger when the user says "write a creator brief", "creative brief for [concept]", or as the brief stage of the video pack.'
     ),
+    local_visibility="pack_stage",
 )

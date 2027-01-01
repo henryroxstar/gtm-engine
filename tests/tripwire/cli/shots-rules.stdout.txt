@@ -113,6 +113,10 @@
       "summary": "Check a shot's ``production.transition_in`` join spec, and refuse one on the first shot."
     },
     {
+      "name": "_lint_vfx",
+      "summary": "Check a shot's ``production.vfx`` recipe, and on a shoot its tripod and clean-plate needs."
+    },
+    {
       "name": "_lint_vo_duration_parity",
       "summary": "A shot's ``duration_s`` must fit its own spoken line \u2014 this is the lip-sync root cause."
     },

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from gtm_core.prospect_paths import suppression_ledger
-from gtm_core.suppression import Suppression, append
+from gtm_core.suppression import COMPANY_SCOPED_REASONS, Suppression, record
 
 VERDICT_LEAK_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"not\s+found", re.IGNORECASE),
@@ -68,8 +68,19 @@ def enforce_drop_suppression(
         email = str(item.get("email") or item.get("contact_email") or "").strip()
         name = str(item.get("contact_name") or item.get("name", "")).strip()
         domain = str(item.get("domain", "")).strip()
-        reason = str(item.get("verdict_reason", "dropped-in-research")).strip()
-        note = f"account: {item.get('company', 'unknown')}"
+        # A research verdict is this company's judgment, so the reason is the company-scoped code and the
+        # verdict text goes in the note: written as the reason, a one-word verdict (``out-of-region``)
+        # read as an unknown code and went workspace-wide (PRD-075 A1-R13.5). A verdict that already is a
+        # company-scoped code (``competitor``) keeps it, and with it the whole-domain exclusion.
+        verdict_reason = str(item.get("verdict_reason") or "").strip()
+        reason = (
+            verdict_reason.lower()
+            if verdict_reason.lower() in COMPANY_SCOPED_REASONS
+            else "dropped-in-research"
+        )
+        note = "; ".join(
+            p for p in (f"account: {item.get('company', 'unknown')}", verdict_reason) if p
+        )
 
         # Must have at least an email or domain to suppress
         if not email and not domain:
@@ -89,5 +100,4 @@ def enforce_drop_suppression(
     if not records_to_add:
         return 0
 
-    added, _ = append(ledger_path, records_to_add)
-    return added
+    return record(ledger_path, records_to_add).added

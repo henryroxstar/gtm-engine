@@ -1,0 +1,54 @@
+# Test copy of a product's demo-export contract (the real one lives in the product's references/).
+# The primitive list is copied from the sibling demo tool's primitives.go (map `Primitives`) at commit
+# 23362fe, 2026-10-29. tests/test_demo_scenario.py checks this copy against the sibling checkout when
+# one is present, so drift fails there instead of in a customer scenario.
+
+[primitives]
+ids = [
+  "agent-identity", "delegation-binding", "scope-binding", "edge-allowlist", "per-tool-scope",
+  "anti-bypass", "caller-attribution", "verified-human", "gateway-did", "credential-delegation",
+  "delegated-authority", "gateway-decision-log", "app-audit-chain", "trust-registry", "g2g-federation", "vta-delegation",
+  "prompt-safety", "openapi-mcp-proxy", "consent-credential",
+]
+external = [
+  "trust-registry", "g2g-federation", "vta-delegation", "prompt-safety", "openapi-mcp-proxy",
+  "consent-credential",
+]
+forbidden = ["app-audit-chain"]
+
+[pack]
+# Pack schemas the demo tool reads (its harness/new_scenario.py PACK_SCHEMAS); pack.toml must name one.
+schemas = [1]
+
+[beats]
+kinds = ["result", "deny", "trace"]
+
+[scenario]
+brains = ["scripted", "ollama", "anthropic"]
+
+[banned]
+phrases = ["tamper-evident", "tamper evident", "tamper-proof", "hash-chained", "hash chained", "signed checkpoint"]
+
+[require]
+stranger_primitive = "agent-identity"
+
+[[map]]
+capability = "Scoped credentials and caller identity with a requiring policy"
+primitive = "agent-identity"
+
+[[map]]
+capability = "Per-agent least privilege"
+primitive = "per-tool-scope"
+
+[[map]]
+capability = "Direct path closed"
+primitive = "anti-bypass"
+
+# Left unmapped on purpose: it keeps the "row with no primitive" path under test. The shipped contract maps this row.
+[[map]]
+capability = "Audit log of policy decisions"
+primitive = ""
+
+[[map]]
+capability = "Gateway-to-gateway federation"
+primitive = "g2g-federation"

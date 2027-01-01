@@ -26,7 +26,7 @@ scope-validation questions, each tagged with the decision it unlocks and the ass
 documents questions; it never provisions, sends, or contacts anyone, and it never replaces the design.
 
 **Where it sits in the SA chain:**
-`solution-discovery → [scope-check · pre-design] → solution-design → [scope-check · post-design] → build-deck / gateway-runbook`.
+`solution-discovery → [scope-check · pre-design] → solution-design → [scope-check · post-design] → build-deck / implementation-runbook`.
 It is not a fixed step — it is the doc you send the customer **whenever you need scope confirmed**:
 before the design (to validate inputs) or after (to validate the design).
 

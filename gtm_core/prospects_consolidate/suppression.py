@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ..email_compliance import normalize_market, read_target_markets
+from ..suppression.dnc import is_empty_by_fact
 from .confidence import _person_key, _row_to_record
 from .paths import _sequences_dir, dnc_cache_path
 
@@ -68,10 +69,13 @@ class MarketGate:
     empty itself; the count is always reported so the gap stays visible.
 
     A literal ``"global"`` entry (case-insensitive, after quote-stripping) is a wildcard: it is a
-    profile's explicit declaration that it has no jurisdiction restriction, so it disables the
-    filter entirely rather than being compared against a row's country like any other market — a
-    row's country is never literally the word "global", so without this special case a profile
-    could list "global" and still have every row excluded.
+    profile's explicit declaration that it has no jurisdiction restriction, so every row that NAMES
+    a country passes rather than being compared against it like any other market — a row's country
+    is never literally the word "global", so without this special case a profile could list
+    "global" and still have every row excluded. It never forgives a blank country: under
+    ``"global"`` a blank one blocks with or without ``strict``, because a wildcard that also waived
+    the evidence would leave no gate at all, and the pre-send check
+    (``gtm_core.email_compliance.check_markets``) applies the same rule (PRD-081 GE-R7).
     """
 
     __slots__ = ("allowed", "markets", "strict", "wildcard")
@@ -88,12 +92,12 @@ class MarketGate:
         return bool(self.allowed)
 
     def blocks(self, country: str) -> bool:
-        """True if this row must not be loaded. Blank country blocks only under ``strict``."""
-        if self.wildcard:
-            return False
+        """True if this row must not be loaded. Blank country blocks under ``strict`` or ``global``."""
         c = (country or "").strip()
         if not c:
-            return self.strict
+            return self.strict or self.wildcard
+        if self.wildcard:
+            return False
         return normalize_market(c) not in self.allowed
 
 
@@ -135,6 +139,11 @@ def _load_dnc(
     cache a **hard error**. Consolidating with an empty suppression set is
     indistinguishable in its output from consolidating with a correct one, which is
     exactly why it must not be reachable by accident.
+
+    An empty cache is accepted under ``require`` only when it records why it is empty
+    (``is_empty_by_fact``): no sequencer is connected, so there is no provider list to read, or
+    the whole provider list was read and has no entries. Either is still refused when undatable
+    or stale.
     """
     path = dnc_file or dnc_cache_path(profile, content_root)
     if not path.exists():
@@ -164,7 +173,7 @@ def _load_dnc(
 
     if not require:
         return dnc
-    if not dnc:
+    if not dnc and not is_empty_by_fact(raw):
         raise ValueError(
             f"DNC suppression cache is empty: {path}. Refusing to consolidate — refresh "
             "it from the live provider list, or confirm the list really is empty."

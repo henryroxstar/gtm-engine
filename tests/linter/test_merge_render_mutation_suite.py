@@ -30,7 +30,7 @@ controls beyond the two mutations — the real-cell case, the no-matrix off-stat
 unsupported-matrix-shape WARN. An opt-in rule needs its off-state pinned as much as its
 firing state: ``cta-unstaged-artifact`` was a correct rule nobody had opted into.
 
-2026-08-26 (cold-email craft evidence, docs/cold-email-craft-evidence.md 5.5): 75 -> 77 with
+2026-08-26 (cold-email craft evidence, docs/playbooks/cold-email-craft-evidence.md 5.5): 75 -> 77 with
 ``sentence-length`` and ``question-count``. Both are readability rules the catalogue had no
 cover for at all — `word-count` gates how LONG a body is and says nothing about whether it can
 be skimmed, and `cta-question` inspects only the final sentence and so never counted the
@@ -44,7 +44,8 @@ one that implies a defect it never found.
 from __future__ import annotations
 
 import pytest
-from outreach import (
+
+from gtm_core.linters.outreach import (
     _DATA_BORNE_ELIGIBLE,
     RULE_CATALOGUE,
     Touch,
@@ -1577,7 +1578,8 @@ def test_narrowing_the_matcher_further_lets_a_true_positive_escape(registry, mon
     """
     import re as _re
 
-    import outreach.rules_derivation as rd
+    from gtm_core.linters.outreach import rules_derivation as rd
+    from gtm_core.linters.outreach.rules_derivation import claims as rd_claims
 
     def _fires(sentence: str) -> list:
         body = GOOD_BODY_1.replace("Once agents", f"{sentence} Once agents")
@@ -1591,12 +1593,12 @@ def test_narrowing_the_matcher_further_lets_a_true_positive_escape(registry, mon
     # Both mutations are of the SHIPPED pattern, not of a hand-written stand-in — a stand-in
     # can be weaker than the real thing in ways the real thing never was.
     sign_only = _re.compile(rd._FIGURE_RE.pattern.replace(rd._UNIT_ALT, "%"), rd._FIGURE_RE.flags)
-    monkeypatch.setattr(rd, "_FIGURE_RE", sign_only)
+    monkeypatch.setattr(rd_claims, "_FIGURE_RE", sign_only)
     assert not _fires("We cut onboarding 40 percent last quarter."), "`percent` is not covered"
     assert _fires("That was a 90% reduction."), "the sign form must survive this mutation"
 
     never = _re.compile(rf"(?!)(?:{rd._FIGURE_RE.pattern})", rd._FIGURE_RE.flags)
-    monkeypatch.setattr(rd, "_FIGURE_RE", never)
+    monkeypatch.setattr(rd_claims, "_FIGURE_RE", never)
     assert not _fires("That was a 90% reduction."), "the retracted flagship figure escaped"
 
 
@@ -2002,7 +2004,8 @@ def _rules_emitted_by(func_names: tuple[str, ...]) -> set[str]:
     import pathlib
 
     funcs: dict[str, ast.FunctionDef] = {}
-    for mod in sorted((pathlib.Path(__file__).parent / "outreach").glob("*.py")):
+    pkg = pathlib.Path(__file__).resolve().parents[2] / "gtm_core" / "linters" / "outreach"
+    for mod in sorted(f for f in pkg.rglob("*.py") if "__pycache__" not in f.parts):
         tree = ast.parse(mod.read_text(encoding="utf-8"))
         funcs.update({n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)})
 

@@ -108,7 +108,10 @@ def validate_frame_path(
 
     Wires through gtm_core.video_finish.confine to guard against arbitrary absolute paths.
     """
-    from .video_finish.confine import _safe_asset_path
+    try:
+        from .video_finish.confine import _safe_asset_path
+    except ImportError as exc:
+        raise RuntimeError("gtm_core.video_finish is not installed in this build") from exc
 
     root = (content_root or project_dir).resolve()
     return _safe_asset_path(frame_path, content_root=root)

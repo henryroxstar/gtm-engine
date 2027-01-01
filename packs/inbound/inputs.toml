@@ -13,3 +13,12 @@ required = false
 key = "brand_name"
 source = "ask"
 required = false
+
+# The provider's reply webhook receiver hands the raw body to `inbound-reply` as untrusted
+# context. It is declared here so the worker's claim-time slot check lets it through; 64 KiB is the global
+# context cap, and the webhook builder cuts a longer body to fit.
+[[context]]
+name = "raw_payload"
+required = false
+max_bytes = 65536
+variants = ["inbound-reply"]

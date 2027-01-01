@@ -1,0 +1,16 @@
+# packs/planning/graphs/product-launch.toml
+#
+# Tiered B2B product launch orchestration (rollout calendar, asset handoffs, launch QA).
+
+pack = "planning"
+variant = "product-launch"
+title = "Product Launch Plan"
+description = "Orchestrate a tiered B2B product launch with rollout calendar, handoffs, and QA."
+
+[[nodes]]
+id = "launch-plan"
+model_role = "brain_plan"
+skill = "product-launch"
+gate = false
+mcp_servers = []
+prompt = "Run the product-launch skill in unattended mode for the requested release. Classify Tier 1/2/3, build the rollout calendar and spoken-phrase asset handoffs, include the launch QA checklist, and save under content/<active>/launches/."

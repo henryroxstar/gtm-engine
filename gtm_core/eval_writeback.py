@@ -62,7 +62,7 @@ from .prospects_state import (
     scoped_product,
     set_status,
 )
-from .suppression import EVAL_DISQUALIFIED, EVAL_WRONG_PERSON, Suppression, append
+from .suppression import EVAL_DISQUALIFIED, EVAL_WRONG_PERSON, Suppression, record
 
 __all__ = [
     "DISQUALIFY_CEILING",
@@ -431,8 +431,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         for a in plan.actions
     ]
-    added, skipped = append(ledger_path, entries)
-    print(f"\nsuppression ledger: {added} added, {skipped} already present -> {ledger_path}")
+    result = record(ledger_path, entries)
+    print(
+        f"\nsuppression ledger: {result.added} added, {result.upgraded} upgraded, "
+        f"{result.skipped} already present -> {ledger_path}"
+    )
 
     # Half two: the visible half. `set_status`, not `merge` — the merge path treats status
     # as sticky and would discard this silently.

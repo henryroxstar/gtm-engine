@@ -297,6 +297,57 @@ def test_extract_returns_validated_dict(cfg, monkeypatch):
     assert result["confidence"] == "medium"
 
 
+def test_t3_direct_structured_extraction(cfg, monkeypatch):
+    """T3 (R3): Direct Anthropic Messages extraction with ephemeral cache and usage metering."""
+    import json
+
+    import httpx
+
+    from agent.onboard import extract
+
+    recorded_spends = []
+    monkeypatch.setattr(
+        "gtm_core.ingest.record_onboarding_spend",
+        lambda cfg, event, cost, estimated=False: recorded_spends.append((event, cost, estimated)),
+    )
+
+    posted_payload = {}
+    posted_headers = {}
+
+    body = {
+        "content": [{"type": "text", "text": json.dumps(_VALID_DRAFT)}],
+        "usage": {
+            "input_tokens": 1000,
+            "output_tokens": 200,
+            "cache_creation_input_tokens": 500,
+            "cache_read_input_tokens": 300,
+        },
+    }
+
+    async def mock_send(client, request, **_kwargs):
+        nonlocal posted_payload, posted_headers
+        posted_payload = json.loads(request.content)
+        posted_headers = request.headers
+        return httpx.Response(200, json=body, request=request)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-12345")
+    # This is the one test OF the direct path, so it opts back out of the conftest pin and states
+    # the switch it depends on; the doubled ``httpx`` below is what keeps it off the network.
+    monkeypatch.setenv("ONBOARD_DIRECT_ANTHROPIC_ENABLED", "true")
+    monkeypatch.setattr("httpx.AsyncClient.send", mock_send)
+
+    result = _asyncio.run(extract("Acme makes enterprise widgets.", cfg))
+    assert result["company"]["slug"] == "acme-corp"
+    assert "messages" in posted_payload
+    assert posted_headers.get("anthropic-beta") == "prompt-caching-2024-07-31"
+    assert "system" in posted_payload
+    assert posted_payload["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert len(recorded_spends) == 1
+    assert recorded_spends[0][0] == "onboard.extract"
+    assert recorded_spends[0][1] > 0
+    assert recorded_spends[0][2] is False
+
+
 def test_extract_strips_markdown_fences(cfg, monkeypatch):
     """extract() handles JSON wrapped in ```json fences."""
     import json
@@ -372,7 +423,7 @@ def test_extract_rejects_unknown_capabilities(cfg, monkeypatch):
 
     from agent.onboard import extract
 
-    with pytest.raises(ValueError, match="unknown-cap-xyz"):
+    with pytest.raises(ValueError, match=r"capabilities\[0\]: Unknown capability"):
         _asyncio.run(extract("some text", cfg))
 
 
@@ -387,7 +438,9 @@ def test_render_returns_expected_files():
         "PROFILE.md",
         "knowledge/voice.md",
         "knowledge/icp-personas.md",
+        "knowledge/icp-scoring.toml",
         "knowledge/competitors.md",
+        "knowledge/competitors.toml",
         "knowledge/buyer-journey.md",
         "knowledge/pillars.md",
         "knowledge/company.md",
@@ -399,9 +452,9 @@ def test_render_returns_expected_files():
         "knowledge/voice-bans.txt",
         "knowledge/case-studies.md",
         "knowledge/audience-psychology.md",
+        # A1-R4 (F1): a product's copy of icp-personas.md / market-scan-config.md is written only when
+        # its body differs from the company file; with one product they are identical, so none.
         "products/acme-deploy/PRODUCT.md",
-        "products/acme-deploy/icp-personas.md",
-        "products/acme-deploy/market-scan-config.md",
     }
     assert set(files.keys()) == expected_paths, (
         f"Unexpected: {set(files.keys()) - expected_paths}\n"
@@ -416,6 +469,23 @@ def test_render_profile_md_contains_company_block():
     assert "Acme Corp" in profile
     assert "acme-corp" in profile
     assert "acme-deploy" in profile
+
+
+def test_render_profile_md_target_markets_is_a_bare_list():
+    """``target_markets`` renders in the hand-written form, ``[A, B]``, never a Python list repr.
+
+    A repr (``['A', 'B']``) carries quote marks into every reader that splits on commas without
+    stripping them, so each market fails to match its ``[geo_bonus]`` key in icp-scoring.toml.
+    """
+    import copy
+
+    from agent.onboard import render
+
+    draft = copy.deepcopy(_VALID_DRAFT)
+    draft["company"]["markets"] = ["South Korea", "Hong Kong"]
+    profile = render(draft)["PROFILE.md"]
+    line = next(ln for ln in profile.splitlines() if ln.startswith("target_markets:"))
+    assert line.split(":", 1)[1].strip() == "[South Korea, Hong Kong]"
 
 
 def test_render_voice_md_contains_principles():
@@ -658,3 +728,80 @@ def test_staged_root_for_draft_id_not_found(cfg_isolated):
 
     with pytest.raises(FileNotFoundError):
         _staged_root_for_draft_id("nonexistent-uuid-1234", cfg_isolated)
+
+
+def test_t5_deterministic_source_pinning(cfg_isolated, monkeypatch):
+    """T5 (R4): source provenance is pinned deterministically over LLM hallucination."""
+    import copy
+
+    from agent.onboard import extract, render
+
+    hallucinated_draft = copy.deepcopy(_VALID_DRAFT)
+    hallucinated_draft["source"] = {"type": "url", "value": "https://www.acme-wrong.example"}
+
+    async def _mock_query(*args, **kwargs):
+        from claude_agent_sdk import AssistantMessage, TextBlock
+
+        yield AssistantMessage(
+            content=[TextBlock(text=json.dumps(hallucinated_draft))], model="claude-sonnet-4-6"
+        )
+
+    monkeypatch.setattr("agent.session.stream_brain_messages", _mock_query)
+
+    pinned_url = "https://acme-example.test/"
+    draft = _asyncio.run(
+        extract(
+            "some source text",
+            cfg_isolated,
+            source=pinned_url,
+            source_type="url",
+        )
+    )
+    assert draft["source"] == {"type": "url", "value": pinned_url}
+
+    files = render(draft)
+    assert f"source: {pinned_url}" in files["knowledge/voice.md"]
+    assert f"source: {pinned_url}" in files["knowledge/case-studies.md"]
+    assert f"source: {pinned_url}" in files["products/acme-deploy/PRODUCT.md"]
+
+
+def test_t6_saas_safe_case_studies_and_psychology_stubs(tmp_path):
+    """T6 (R4): SaaS-safe stubs free of CLI chat prompts and broken relative links."""
+    from agent.onboard import render
+    from gtm_core import knowledge_meta
+
+    files = render(_VALID_DRAFT)
+    prof = tmp_path / "acme-corp"
+    for rel, content in files.items():
+        dest = prof / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+
+    for topic in ("knowledge/case-studies.md", "knowledge/audience-psychology.md"):
+        content = files[topic]
+        assert 'say "learn from my material"' not in content
+        assert "../../../docs/" not in content
+
+    # Verify valid frontmatter lifecycle across rendered topics
+    problems = knowledge_meta.check(tmp_path, ["acme-corp"])
+    assert problems == [], problems
+
+
+def test_t10_guaranteed_rubric_usable_with_stopword_verticals(tmp_path):
+    """T10 (R7): icp-scoring.toml fallback guarantees rubric_usable passes."""
+    import copy
+
+    from agent.onboard import render
+    from gtm_core.icp_rubric import rubric_usable
+
+    draft = copy.deepcopy(_VALID_DRAFT)
+    draft["icp"]["verticals"] = ["and", "the", "a", "x"]
+    draft["company"]["category"] = "Developer Tools"
+
+    files = render(draft)
+    assert "knowledge/icp-scoring.toml" in files
+    toml_path = tmp_path / "icp-scoring.toml"
+    toml_path.write_text(files["knowledge/icp-scoring.toml"], encoding="utf-8")
+
+    # rubric_usable returns None when the file is valid and usable
+    assert rubric_usable(toml_path) is None

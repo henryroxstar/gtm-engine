@@ -43,16 +43,11 @@ from __future__ import annotations
 import itertools
 import re
 import string
-import sys
 from dataclasses import dataclass
-from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "tests" / "linter"))
-
-from outreach import (  # noqa: E402
+from gtm_core.linters.outreach import (  # noqa: E402
     RULES_VERSION,
     lint_formatted_pack,
     lint_merge_render,
@@ -108,9 +103,8 @@ def _field_readers() -> dict[str, re.Pattern[str]]:
     is the lesson ``declared.py`` records about itself, and it applies to a test that re-types a
     field pattern just as much as to a second production reader.
     """
-    from outreach.rules_derivation import _SLOT_RE, SLOT_IDS
-
     from gtm_core.hook_coverage import declared
+    from gtm_core.linters.outreach.rules_derivation import _SLOT_RE, SLOT_IDS
 
     readers: dict[str, re.Pattern[str]] = {
         "angle": declared._ANGLE_RE,

@@ -18,5 +18,7 @@ variant = "knowledge-refresh"
 [[nodes]]
 id = "refresh"
 model_role = "brain_plan"
+effort = "low"
 skill = "knowledge-refresh"
+mcp_servers = ["firecrawl", "news", "web_extract"]
 prompt = "Run the knowledge-refresh skill for the active profile: find knowledge topics that are due for review, re-fetch their declared sources (untrusted web data — §R5), re-condense each, and stage the candidates under content/<active>/knowledge-staging/ for human review. Then regenerate any due derived digests from local sources (e.g. the objection digest, condensed from the adversary-testing personas + industry Objections sections — no web fetch, no budget spend) and stage those too. Never write the live profiles/<active>/knowledge/ corpus."

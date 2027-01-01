@@ -38,7 +38,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .paths import _safe_segment, resolve_profiles_root
 from .product_manifest import (  # re-exported: the manifest's names are part of this API
@@ -272,23 +272,15 @@ def _match(facts: _Facts, given: str) -> str:
     )
 
 
-def _check_second_product(
-    facts: _Facts, profiles_root: Path, slug: str
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Validate a second product's folder against the manifest. Returns (own, shared-fallbacks)."""
+def _folder_refusal(
+    facts: _Facts, profiles_root: Path, slug: str, present: set[str]
+) -> ScopeError | None:
+    """The refusal these top-level files earn a second product, or None. One home for the run
+    (``_check_second_product``) and the pre-write check (``write_refusal``)."""
     display = _display(facts, slug)
-    folder = profiles_root / facts.profile / "products" / _safe_segment(slug, "product")
-    # Dotfiles are the OS's (a Finder `.DS_Store`), never knowledge: no resolver reads one.
-    present = (
-        {p.name for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")}
-        if folder.is_dir()
-        else set()
-    )
-    # Readiness (every required file present) was decided when the facts were loaded, so a product
-    # reaches here complete; the mutation pass showed a second "missing file" check was unreachable.
     copied = sorted(present & TENANT_WIDE)
     if copied:
-        raise ScopeError(
+        return ScopeError(
             "product-overrides-tenant-fact",
             f"{display} has its own copy of {', '.join(copied)}. Those are company-wide and no "
             "single product may override them. Remove the copy from the product folder.",
@@ -302,11 +294,30 @@ def _check_second_product(
         if classify(n) is None and (n.endswith(_CONFIG_SUFFIXES) or n in company_files)
     )
     if unclassified:
-        raise ScopeError(
+        return ScopeError(
             "unclassified-product-file",
             f"{display} holds {', '.join(unclassified)}, which the product manifest does not "
             "list. Classify the file in gtm_core/run_scope.py before a product may carry it.",
         )
+    return None
+
+
+def _check_second_product(
+    facts: _Facts, profiles_root: Path, slug: str
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Validate a second product's folder against the manifest. Returns (own, shared-fallbacks)."""
+    folder = profiles_root / facts.profile / "products" / _safe_segment(slug, "product")
+    # Dotfiles are the OS's (a Finder `.DS_Store`), never knowledge: no resolver reads one.
+    present = (
+        {p.name for p in folder.iterdir() if p.is_file() and not p.name.startswith(".")}
+        if folder.is_dir()
+        else set()
+    )
+    # Readiness (every required file present) was decided when the facts were loaded, so a product
+    # reaches here complete; the mutation pass showed a second "missing file" check was unreachable.
+    refusal = _folder_refusal(facts, profiles_root, slug, present)
+    if refusal is not None:
+        raise refusal
     own = tuple(
         sorted(
             n
@@ -427,6 +438,36 @@ def resolve(
         return Refusal("product-unsafe", str(exc))
 
 
+def write_refusal(profile: str, relpath: str, *, profiles_root: Path) -> ScopeError | None:
+    """Would writing ``relpath`` (relative to ``profiles/<profile>/``) make this company's runs
+    refuse? A run reads only the top-level files of ``products/<slug>/``, so every other path
+    answers None. ``profiles_root`` is required: the backend's root is per workspace, and a
+    default would read another tenant's PROFILE.md."""
+    parts = PurePosixPath(relpath).parts
+    if len(parts) != 3 or parts[0] != "products":
+        return None
+    slug, name = _safe_segment(parts[1], "product"), parts[2]
+    facts = _load_facts(profile, profiles_root)
+    declared = {p.slug for p in facts.products}
+    if slug not in declared:
+        if slug.lower() in {s.lower() for s in declared}:
+            return ScopeError(
+                "product-slug-case",
+                f"products/{slug} differs from a declared product only in capital letters. "
+                "Use the slug exactly as PROFILE.md declares it.",
+            )
+        if name in PRODUCT_REQUIRED:
+            return ScopeError(
+                "unlisted-product-folder",
+                f"products/{slug} is not a product in PROFILE.md. Declare the product first, "
+                "then add its files.",
+            )
+        return None
+    if slug == facts.default:
+        return None  # a run never checks the default's folder, so no write there can stop one
+    return _folder_refusal(facts, profiles_root, slug, {name})
+
+
 def product_file(
     profile: str,
     scope: RunScope,
@@ -540,7 +581,7 @@ def status_title(scope: RunScope) -> str:
 
 
 def _cli(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="gtm_core.run_scope", description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser("gtm_core.run_scope", None, (__doc__ or "").split("\n")[0])
     sub = parser.add_subparsers(dest="verb", required=True)
     r = sub.add_parser("resolve", help="decide the run's product")
     r.add_argument("--profile", required=True)

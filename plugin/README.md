@@ -103,8 +103,9 @@ point strategy, proof story selection, and a sequenced 5-step action plan.
 
 ### Plan the quarter & govern pipeline
 
-**`gtm-planning`** — Structured quarterly plan: market snapshot, ICP priorities, tiered target
-accounts, proof story selection, week-by-week motion calendar, risks, and open decisions.
+**`gtm-planning`** — Two-horizon GTM planner: Mode A (quarterly 15-account motion calendar) and Mode B (annual territory, capacity & quota model backed by deterministic `gtm_core.gtm_capacity` math).
+
+**`profile-deepen`** — Outside-in profile deepening: runs `gtm_core.profile_readiness` and stages Wave 1 (ICP exclusions & scoped intent) through Wave 5 (competitive, regulatory, commercial, and kinetic chains) for one-command human approval (`knowledge_staging promote --all`).
 
 **`crm-hygiene-check`** & **`team-pipeline`** — Pipeline health, MEDDPICC compliance, deal slippage
 scenarios, and stage-by-stage velocity analysis.
@@ -117,8 +118,8 @@ and flowchart diagrams from requirements or Markdown specs.
 **`seo-audit`** & **`seo-keyword-research`** — Technical on-page and off-page SEO audits, keyword
 intent discovery, and competitor content gap analysis.
 
-> The full set is **79 skills** across prospecting, content, short-form video, account prep, planning, engagement,
-> proof and partnerships, pre-sales (security questionnaires, value case, POC plan, demo narrative, battlecards), diagramming, SEO growth, pipeline governance, research synthesis, risk, and the founder-journey track. Browse `plugin/skills/` for the
+> The full set is **90 skills** across prospecting, content, short-form video, account prep, planning, engagement,
+> proof and partnerships, pre-sales (security questionnaires, value case, POC plan, demo narrative, battlecards), diagramming, SEO & AEO growth, web copy & CRO, comparison pages, pipeline governance, research synthesis, risk, and the founder-journey track. Browse `plugin/skills/` for the
 > complete list.
 
 ---

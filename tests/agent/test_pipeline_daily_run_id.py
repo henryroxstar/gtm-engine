@@ -67,9 +67,9 @@ def world(monkeypatch, cfg):
 
     monkeypatch.setattr("agent.pipeline_executor.make_executor", make)
     monkeypatch.setattr("agent.pipeline.profile_lock", lock)
-    monkeypatch.setattr("agent.__main__.profile_lock", lock)
+    monkeypatch.setattr("agent.main_cli.runner.profile_lock", lock)
     monkeypatch.setattr("agent.gate_notify.push_gate1", push)
-    monkeypatch.setattr("agent.__main__.datetime", clock)
+    monkeypatch.setattr("agent.main_cli.pipeline.datetime", clock)
 
     def set_fail(stage):
         state["fail"] = stage
@@ -214,6 +214,7 @@ def test_f5_2_a_corrupt_manifest_starts_fresh_rather_than_blocking_the_day(cfg, 
 # ── F5-3 no automatic retry ──────────────────────────────────────────────────
 
 
+@pytest.mark.private_tree
 def test_f5_3_no_pipeline_unit_restarts_on_failure_and_the_budget_guard_precedes_each_run():
     for unit in sorted((REPO / "systemd").glob("gtm-pipeline-*.service")):
         text = unit.read_text()

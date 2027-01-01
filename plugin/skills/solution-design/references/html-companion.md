@@ -35,7 +35,7 @@ light **and** dark; a print stylesheet; motion only where it reveals an order.
 ```bash
 # words per section — find the prose blocks that should have become components
 awk '/^#{1,3} /{if(h!=""){printf "%6d  %s\n",w,h} h=$0;w=0;next}{w+=NF}
-     END{if(h!="")printf "%6d  %s\n",w,h}' solution-design-<company>-<date>.md
+     END{if(h!="")printf "%6d  %s\n",w,h}' content/<active>/accounts/<account-slug>/solution-design-<company>-<date>.md
 # any section over ~300 words is a component that was written as prose.
 ```
 
@@ -79,7 +79,7 @@ It is read by the one person least willing to read. **Hard cap: 150 words after 
 bullet over ~40 words is a paragraph wearing a bullet.
 
 ```bash
-awk '/^## Executive summary/{f=1;next} /^#/{f=0} f' solution-design-<company>-<date>.md | wc -w
+awk '/^## Executive summary/{f=1;next} /^#/{f=0} f' content/<active>/accounts/<account-slug>/solution-design-<company>-<date>.md | wc -w
 ```
 
 ---
@@ -91,10 +91,11 @@ Resolve the active profile's kit and substitute the real values into both the li
 the dark `@media` block:
 
 ```bash
-P=<active-profile>   # optionally: S=<product-slug>, add --product "$S" to each call
-uv run python -m gtm_core.brandkit --profile "$P" --key palette.primary   # → light chrome accent
-uv run python -m gtm_core.brandkit --profile "$P" --key palette.accent    # → dark  chrome accent
-uv run python -m gtm_core.brandkit --profile "$P" --key typography.body   # → body face
+# optionally add --product <slug> to each call:
+# light chrome accent, dark chrome accent, and body face
+uv run python -m gtm_core.brandkit --profile <active> --key palette.primary
+uv run python -m gtm_core.brandkit --profile <active> --key palette.accent
+uv run python -m gtm_core.brandkit --profile <active> --key typography.body
 ```
 
 Replace the four `__BRAND_*__` markers in the template below. **Never** copy a colour sideways from a
@@ -109,9 +110,9 @@ along its lightness axis until it clears, and say so in the render output — ne
 different colour, and never ship the failing one. Verify after substitution:
 
 ```bash
-grep -o '#[0-9a-fA-F]\{6\}' solution-design-<company>-<date>.html | sort -u   # every hex…
-uv run python -m gtm_core.brandkit --profile "$P" --key palette              # …must appear here,
-# except the template's declared neutrals (greys, near-black, near-white).
+# every hex must appear in the palette output, except the template's declared neutrals (greys, near-black, near-white)
+grep -o '#[0-9a-fA-F]\{6\}' content/<active>/accounts/<account-slug>/solution-design-<company>-<date>.html | sort -u
+uv run python -m gtm_core.brandkit --profile <active> --key palette
 ```
 
 **Owner colours (`--c-1` … `--c-4`, `--c-out`).** One colour per product suite or party, used
@@ -121,7 +122,7 @@ palette), in the order `.suite-key` lists them. A party with no kit colour keeps
 `--c-out` marks the one path the record does not cover.
 
 ```bash
-uv run python -m gtm_core.brandkit --profile "$P" --key gradients.<suite>.stops   # → ["#…","#…"]
+uv run python -m gtm_core.brandkit --profile <active> --key gradients.<suite>.stops
 ```
 
 Drive the same stops into Mermaid with `classDef` in the `.md` itself:

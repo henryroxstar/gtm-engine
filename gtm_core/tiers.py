@@ -12,7 +12,7 @@ runtime boundary — never inside a skill.
 Tiers:
   CORE        — always available; free everywhere (user brings their own key).
   PIPELINE    — needs server-side connectors/credentials (news DB, worker, publish).
-  PRODUCTION  — heavy compute (TTS, video, render); pro plan only.
+  PRODUCTION  — heavy compute (TTS, video, render).
 """
 
 from __future__ import annotations

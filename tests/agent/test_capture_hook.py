@@ -131,9 +131,9 @@ def test_options_for_a_gated_run_carry_the_hook_and_others_do_not(cfg):
 
     assert all(re.fullmatch(capture_hook.SCRAPE_MATCHER, t) for t in (SCRAPE, EDITOR_SCRAPE))
     plain = session.build_agent_options(cfg, PROFILE)
-    # Every run now carries the helper-limit PreToolUse hook (W5), so "no hooks" became "no capture hook".
+    # Every run carries the helper-limit PreToolUse hook (W5) and operator-verdict hook (OP-R1).
     assert "PostToolUse" not in plain.hooks
-    assert [m.matcher for m in plain.hooks["PreToolUse"]] == ["Agent|Task"]
+    assert "Agent|Task" in [m.matcher for m in plain.hooks["PreToolUse"]]
 
 
 def test_the_brain_is_told_the_manifest_run_id(cfg, monkeypatch):
@@ -161,3 +161,64 @@ def test_the_brain_is_told_the_manifest_run_id(cfg, monkeypatch):
     from gtm_core import capture_manifest
 
     assert str(capture_manifest.manifest_path_for(PROFILE, RUN, cfg.content_root)) in prompts[0]
+
+
+HOSTED_DENIED_FIRECRAWL = (
+    "mcp__firecrawl__firecrawl_search",
+    "mcp__firecrawl__firecrawl_crawl",
+    "mcp__firecrawl__firecrawl_map",
+    "mcp__firecrawl__firecrawl_agent",
+    "mcp__firecrawl__firecrawl_interact",
+    "mcp__firecrawl__firecrawl_check_crawl_status",
+)
+# `firecrawl_extract` / `firecrawl_batch_scrape` are not tools of firecrawl-mcp 3.41; every run denies
+# them through `_FIRECRAWL_TOOLS` (tests/agent/test_permissions.py), so they are not listed here.
+
+
+@pytest.mark.parametrize("tool", HOSTED_DENIED_FIRECRAWL)
+def test_t5a_hosted_run_denies_multi_page_firecrawl_tools_and_allows_scrape(tool):
+    """PRD-080 BL-R5 part 2 / T5a: hosted runs deny multi-page Firecrawl tools and allow single-page scrape."""
+    from pathlib import Path
+
+    from agent.path_confinement import Confinement
+    from agent.permissions import classify_tool, make_headless_can_use_tool
+
+    repo = Path(__file__).resolve().parents[2]
+    confine = Confinement.for_workspace("00000000-0000-0000-0000-000000000001", repo)
+    assert classify_tool(tool, {}) == "allow"
+    assert classify_tool(tool, {}, confine=confine) == "deny"
+    assert classify_tool(EDITOR_SCRAPE, {"url": URLS[0]}, confine=confine) == "allow"
+    cb = make_headless_can_use_tool(confine=confine)
+    res = asyncio.run(cb(tool, {"url": URLS[0]}, None))
+    assert type(res).__name__ == "PermissionResultDeny"
+
+
+def test_t5a_hosted_tenant_run_carries_capture_hook_and_meters_scrape_at_existing_price(cfg):
+    """PRD-080 BL-R5 parts 1 & 2 / T5a: hosted tenant run attaches capture hook and writes 1 cost row at $0.005/credit."""
+    from pathlib import Path
+
+    from agent.path_confinement import Confinement
+    from agent.permissions import make_headless_can_use_tool
+    from gtm_core.credit_rates import FIRECRAWL_USD_PER_CREDIT
+
+    repo = Path(__file__).resolve().parents[2]
+    confine = Confinement.for_workspace("00000000-0000-0000-0000-000000000001", repo)
+    cb = make_headless_can_use_tool(confine=confine)
+    hosted_opts = session.build_agent_options(
+        cfg,
+        PROFILE,
+        can_use_tool=cb,
+        hosted_workspace=True,
+    )
+    assert "PostToolUse" in hosted_opts.hooks
+    matchers = [
+        m for m in hosted_opts.hooks["PostToolUse"] if m.matcher == capture_hook.SCRAPE_MATCHER
+    ]
+    assert len(matchers) == 1
+    hook = matchers[0].hooks[0]
+    _run(hook, _event(tool=EDITOR_SCRAPE))
+    rows = _cost_rows(cfg)
+    assert len(rows) == 1
+    assert rows[0]["tool"] == "firecrawl"
+    assert rows[0]["op"] == "capture"
+    assert rows[0]["cost_usd"] == pytest.approx(FIRECRAWL_USD_PER_CREDIT)

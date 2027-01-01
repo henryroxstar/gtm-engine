@@ -137,6 +137,15 @@ def test_captions_follow_the_voice_across_a_cut(tmp_path):
     assert all("Made with AI." not in t for t in texts)
 
 
+def test_a_screen_too_short_to_flash_joins_its_neighbour_and_no_word_is_lost(tmp_path):
+    # Six words at five per screen leave a one-word screen of 0.2 s: under min_screen_s.
+    film = _film(tmp_path, [_line("a", text="one two three four five solved.")])
+    p = timeline.plan(film, {"a": 1.2})
+    segs = captions_plan.caption_segments(film, p, None)
+    assert [s["text"] for s in segs["a"]] == ["one two three four five solved."]
+    assert segs["a"][0]["end_s"] == pytest.approx(0.15 + 1.2, abs=1e-3)
+
+
 def test_screens_respect_word_and_character_caps():
     out = captions_plan.screens("a bb ccc dddd eeeee ffffff", 0, 6, max_words=5, max_chars=12)
     assert all(len(t) <= 12 for t, _a, _b in out)
@@ -174,7 +183,21 @@ def test_changing_words_marks_only_that_shot_for_voicing(tmp_path):
     assert voice.status(film, {})["needs_voice"] == ["b"]
 
 
+def test_a_shot_whose_words_moved_off_it_gets_no_line(tmp_path):
+    film = _film(
+        tmp_path, [_line("a"), {"id": "b", "kind": "graphic", "graphic": {"type": "outcome"}}]
+    )
+    (film.out / "voice").mkdir(parents=True)
+    voiced = {"a": {"raw_speech_s": 1.0}, "b": {"raw_speech_s": 2.0}}  # b's record is left over
+    (film.out / "voice" / "voiced.json").write_text(json.dumps(voiced))
+    assert voice.line_lengths(film) == {"a": 1.0}
+
+
 def test_prep_refuses_an_old_take_for_new_words(tmp_path):
+    try:
+        import gtm_core.video_finish  # noqa: F401
+    except ImportError:
+        pytest.skip("voice-prep needs gtm_core.video_finish, which this build does not ship")
     film = _film(tmp_path, [_line("a")])
     raw = tmp_path / "raw"
     raw.mkdir()

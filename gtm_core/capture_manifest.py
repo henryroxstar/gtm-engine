@@ -86,7 +86,9 @@ def _check_url(url: object) -> str:
     return url
 
 
-def _validated(run_id: str, profile: str, urls: list, cap: int, max_age_ms: int) -> CaptureManifest:
+def _validated(
+    run_id: str, profile: str, urls: list, cap: object, max_age_ms: object
+) -> CaptureManifest:
     try:
         _safe_segment(run_id, "run_id")
         _safe_segment(profile, "profile")
@@ -148,10 +150,12 @@ def load_manifest(path: Path | str) -> CaptureManifest:
         or opts.get("onlyMainContent") is not PINNED_ONLY_MAIN_CONTENT
     ):
         raise ManifestError(f"manifest {p} pins options other than the fixed capture options")
+    urls_raw = data.get("urls")
+    urls = urls_raw if isinstance(urls_raw, list) else []
     return _validated(
         str(data.get("run_id", "")),
         str(data.get("profile", "")),
-        data.get("urls") if isinstance(data.get("urls"), list) else [],
+        urls,
         data.get("cap"),
         opts.get("maxAge"),
     )

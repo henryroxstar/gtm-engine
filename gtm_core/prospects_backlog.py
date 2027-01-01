@@ -32,7 +32,19 @@ import sys
 import tomllib
 from pathlib import Path
 
+from gtm_core.account_relation import RelationConfigError
 from gtm_core.email_compliance import normalize_market, read_target_markets
+from gtm_core.icp_gates import (
+    RubricGateError,
+    load_strict_relations,
+    matched_intent_score,
+    normalise_rubric,
+)
+from gtm_core.icp_gates import build_queue_rows as _build_queue_rows
+from gtm_core.icp_gates import business_id as _business_id
+from gtm_core.icp_gates import first_int as _first_int
+from gtm_core.icp_gates import merge_backlog_records as _merge_records
+from gtm_core.icp_gates import print_backlog_banner as _print_banner
 from gtm_core.paths import resolve_content_root, resolve_knowledge_file, resolve_profiles_root
 from gtm_core.prospects_consolidate import MarketGate, _pool_dir
 from gtm_core.prospects_consolidate import org_token as _org_token
@@ -117,32 +129,61 @@ def load_rubric(
             f"no ICP scoring rubric for profile {profile!r} at {path}. Selection needs cohort "
             "weights — add knowledge/icp-scoring.toml (see an existing tenant profile for the shape)."
         )
-    rubric = tomllib.loads(path.read_text(encoding="utf-8"))
-    # Normalize keyword casing; patterns compile lazily in _cohort_pattern().
-    for cohort in rubric.get("cohort", []):
-        cohort["keywords"] = [k.lower() for k in cohort.get("keywords", [])]
-    rubric.setdefault("segment", {})
-    rubric.setdefault("intent", {})
-    rubric["geo_bonus"] = {normalize_market(k): v for k, v in rubric.get("geo_bonus", {}).items()}
-    return rubric
+    return _normalise_rubric(tomllib.loads(path.read_text(encoding="utf-8")))
+
+
+def _normalise_rubric(rubric: dict) -> dict:
+    """The shape the scorer reads. Shared with :func:`rubric_usable` and :mod:`gtm_core.icp_gates`."""
+    return normalise_rubric(rubric)
+
+
+_RUBRIC_FIX = (
+    "Finding prospects needs at least one industry to rank companies by. "
+    "Add one in your company settings, or ask us for a draft."
+)
+_EXCLUDE_FIX = (
+    "The list of companies to leave out has a mistake in it. Check each entry and web address."
+)
+_INTENT_FIX = "The list of topics that show interest has a mistake in it. Add at least one topic, or remove the list."
+
+
+def rubric_usable(path: Path) -> str | None:
+    """Why the rubric at ``path`` cannot rank an account, in plain words, or None when it can.
+
+    Usable means: the scorer can read the file (it is normalised and one empty account is scored through
+    the same code a run uses, so a file that parses but would crash the scorer is not usable) and at least
+    one ``[[cohort]]`` has a weight above 0 and a keyword or description keyword. The weight-0 ``general``
+    cohort onboarding writes for an ICP with no industries does not count: it ranks nothing. This asks
+    whether the file CAN rank, never whether the ICP is right, and it does not read the ``# DRAFT`` line.
+    The reason is fixed text: the file is operator-edited and untrusted (§R5), so none of it is echoed.
+    """
+    if not path.is_file():
+        return f"Your prospect ranking is missing. {_RUBRIC_FIX}"
+    try:
+        rubric = _normalise_rubric(tomllib.loads(path.read_text(encoding="utf-8")))
+        score_account({}, rubric)
+    except RubricGateError as exc:
+        return _EXCLUDE_FIX if exc.section == "exclude" else _INTENT_FIX
+    except Exception:  # noqa: BLE001 — any way the scorer cannot read it (incl. RecursionError) is "not usable"
+        return f"Your prospect ranking could not be read. {_RUBRIC_FIX}"
+    cohorts = rubric.get("cohort")
+    for cohort in cohorts if isinstance(cohorts, list) else []:
+        weight = cohort.get("weight", 0)
+        if (
+            isinstance(weight, int | float)
+            and not isinstance(weight, bool)
+            and weight > 0
+            and any(
+                isinstance(k, str) and k.strip()
+                for field in ("keywords", "description_keywords")
+                for k in cohort.get(field) or []
+            )
+        ):
+            return None
+    return f"Your prospect ranking names no industry. {_RUBRIC_FIX}"
 
 
 # --- account universe -------------------------------------------------------
-
-
-def _business_id(row: dict) -> str:
-    for key in ("business_id", "id"):
-        v = (row.get(key) or "").strip()
-        if v:
-            return v
-    return ""
-
-
-def _first_int(s: str) -> int:
-    """First number in a band string — the range's lower bound. ``"500-999" -> 500`` (NOT 500999),
-    ``"10001+" -> 10001``. Matches :func:`gtm_core.prospects_import._segment_from_size`."""
-    m = re.search(r"\d+", (s or "").replace(",", ""))
-    return int(m.group()) if m else 0
 
 
 def _imports_dir(profile: str, content_root: Path | None) -> Path:
@@ -176,7 +217,7 @@ def load_backlog_accounts(
 
     Deduped twice: by ``business_id`` (the same account pulled into more than one import file) and
     by org token (two ids at the same root domain — e.g. a conglomerate's sub-brands). On a
-    collision the row with the stronger intent signal wins, so we keep the richest copy.
+    collision the rows merge and union ``intent_topics``, keeping the richest copy.
 
     ``strict`` controls what happens to a non-UTF-8 byte: the default (``False``, unchanged
     behaviour) repairs it silently (``errors="ignore"``), because this loader feeds
@@ -213,20 +254,16 @@ def load_backlog_accounts(
                     "top_intent_score": top,
                     "org_token": _org_token(_import_get(row, "domain"), company),
                 }
-                prev = by_id.get(bid)
-                if prev is None or top > prev["top_intent_score"]:
-                    by_id[bid] = rec
+                by_id[bid] = _merge_records(by_id.get(bid), rec)
 
     by_org: dict[str, dict] = {}
     loose: list[dict] = []
     for rec in by_id.values():
         tok = rec["org_token"]
         if not tok:
-            loose.append(rec)  # can't identify an org — never collapse, keep as-is
+            loose.append(rec)
             continue
-        prev = by_org.get(tok)
-        if prev is None or rec["top_intent_score"] > prev["top_intent_score"]:
-            by_org[tok] = rec
+        by_org[tok] = _merge_records(by_org.get(tok), rec)
     return list(by_org.values()) + loose
 
 
@@ -280,7 +317,7 @@ def score_account(rec: dict, rubric: dict) -> tuple[int, str]:
         score += int(seg.get("midmarket_bonus", 0))
 
     intent = rubric.get("intent", {})
-    top = rec.get("top_intent_score", 0)
+    top = matched_intent_score(rec, rubric)
     if top >= int(intent.get("high_score", 10_000)):
         score += int(intent.get("high_bonus", 0))
     elif top >= int(intent.get("elevated_score", 10_000)):
@@ -288,11 +325,6 @@ def score_account(rec: dict, rubric: dict) -> tuple[int, str]:
 
     score += int(rubric["geo_bonus"].get(normalize_market(rec.get("country", "")), 0))
     return score, cohort
-
-
-def _format_intent_topics(topics: list[dict]) -> str:
-    ranked = sorted(topics or [], key=lambda t: t.get("score", 0), reverse=True)
-    return ";".join(f"{t.get('topic', '')}:{t.get('score', 0)}" for t in ranked if t.get("topic"))
 
 
 # --- selection --------------------------------------------------------------
@@ -311,6 +343,7 @@ def select_backlog(
     include_unknown_country: bool = False,
     content_root: Path | None = None,
     profiles_root: Path | None = None,
+    product: str | None = None,
     overlay: str | None = None,
 ) -> dict:
     """Rank the not-yet-enriched, in-market backlog and write ``enrichment-queue.csv``.
@@ -319,45 +352,26 @@ def select_backlog(
     an un-targetable account is wasted enrichment spend. The count is always reported so the gap
     stays visible; pass ``True`` to include them (they still face the market gate at consolidation).
     """
-    rubric = load_rubric(profile, profiles_root, overlay=overlay)
+    rubric = load_rubric(profile, profiles_root, product=product, overlay=overlay)
+    relations = (
+        load_strict_relations(profile, profiles_root)
+        if (rubric.get("exclude") or {}).get("use_account_relations")
+        else None
+    )
     markets = read_target_markets(profile, profiles_root)
     gate = MarketGate(markets, strict=not include_unknown_country)
     resolved = load_resolved_org_tokens(profile, content_root)
     accounts = load_backlog_accounts(profile, content_root)
 
-    already_resolved = out_of_market = unknown_country = 0
-    queue: list[dict] = []
-    for rec in accounts:
-        if rec["org_token"] in resolved:
-            already_resolved += 1
-            continue
-        country = rec.get("country", "")
-        if not country.strip():
-            unknown_country += 1
-        if gate.blocks(country):
-            out_of_market += 1
-            continue
-        score, cohort = score_account(rec, rubric)
-        queue.append(
-            {
-                "business_id": rec["business_id"],
-                "company": rec["company"],
-                "domain": rec["domain"],
-                "country": _title_market(country),
-                "segment": rec["segment"],
-                "industry": rec["industry"],
-                "employees_range": rec["employees_range"],
-                "revenue_range": rec["revenue_range"],
-                "top_intent_score": rec["top_intent_score"],
-                "intent_topics": _format_intent_topics(rec["intent_topics"]),
-                "cohort": cohort,
-                "icp_backlog_score": score,
-            }
-        )
-
-    # Highest ICP score first; break ties on live intent, then company name for a stable order.
-    queue.sort(
-        key=lambda r: (-r["icp_backlog_score"], -r["top_intent_score"], r["company"].lower())
+    queue, counters = _build_queue_rows(
+        accounts,
+        resolved=resolved,
+        gate=gate,
+        include_unknown_country=include_unknown_country,
+        rubric=rubric,
+        relations=relations,
+        score_fn=score_account,
+        title_market_fn=_title_market,
     )
     total_selected = len(queue)
     if limit is not None:
@@ -377,9 +391,7 @@ def select_backlog(
     result = {
         "profile": profile,
         "backlog_accounts": len(accounts),
-        "already_resolved_skipped": already_resolved,
-        "out_of_market_skipped": out_of_market,
-        "unknown_country": unknown_country,
+        **counters,
         "queued": len(queue),
         "total_in_market_unresolved": total_selected,
         "by_cohort": dict(sorted(by_cohort.items(), key=lambda kv: -kv[1])),
@@ -387,27 +399,12 @@ def select_backlog(
         "rubric_version": rubric.get("rubric_version", ""),
         "queue_path": str(out_path),
         "top_preview": [
-            {
-                "company": r["company"],
-                "cohort": r["cohort"],
-                "icp_backlog_score": r["icp_backlog_score"],
-                "country": r["country"],
-            }
+            {k: r[k] for k in ("company", "cohort", "icp_backlog_score", "country")}
             for r in queue[:15]
         ],
     }
     _print_banner(result)
     return result
-
-
-def _print_banner(result: dict) -> None:
-    print(
-        f"queue[{result['profile']}]: {result['queued']} to enrich · "
-        f"{result['already_resolved_skipped']} already-resolved skipped · "
-        f"{result['out_of_market_skipped']} out-of-market skipped "
-        f"({result['unknown_country']} unknown-country) · gate: {result['market_gate']}",
-        file=sys.stderr,
-    )
 
 
 def batches(
@@ -430,52 +427,49 @@ def batches(
     return [ids[i : i + batch_size] for i in range(0, len(ids), batch_size)]
 
 
-# --- CLI --------------------------------------------------------------------
-
-
 def _cli(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m gtm_core.prospects_backlog")
+    ap = argparse.ArgumentParser(prog="python -m gtm_core.prospects_backlog", allow_abbrev=False)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser(
-        "select", help="rank the in-market, unresolved backlog into enrichment-queue.csv"
+        "select",
+        help="rank the in-market, unresolved backlog into enrichment-queue.csv",
+        allow_abbrev=False,
     )
     s.add_argument("--profile", required=True)
+    s.add_argument(
+        "--product", default=None, help="product slug for product-scoped icp-scoring.toml"
+    )
     s.add_argument("--limit", type=int, default=None, help="cap the queue to the top N accounts")
-    s.add_argument(
-        "--overlay",
-        default=None,
-        help=(
-            "experiment overlay slug — scores against that experiment's icp-scoring.toml "
-            "instead of the tenant's. Admit it first with `python -m gtm_core.experiments "
-            "--profile P --overlay SLUG`; this flag resolves a rubric, it does not validate one"
-        ),
-    )
-    s.add_argument(
-        "--include-unknown-country",
-        action="store_true",
-        help="keep accounts with a blank country (default: drop them as un-targetable spend)",
-    )
+    s.add_argument("--overlay", default=None, help="experiment overlay slug")
+    s.add_argument("--include-unknown-country", action="store_true")
 
     b = sub.add_parser(
-        "batches", help="emit queued business_ids as JSON batches for bulk enrichment"
+        "batches",
+        help="emit queued business_ids as JSON batches for bulk enrichment",
+        allow_abbrev=False,
     )
     b.add_argument("--profile", required=True)
     b.add_argument("--batch-size", type=int, default=50)
-    b.add_argument(
-        "--limit", type=int, default=None, help="draw only the top N ids before chunking"
-    )
+    b.add_argument("--limit", type=int, default=None)
 
     args = ap.parse_args(argv)
-    if args.cmd == "select":
-        result = select_backlog(
-            args.profile,
-            limit=args.limit,
-            include_unknown_country=args.include_unknown_country,
-            overlay=args.overlay,
-        )
-    else:
-        result = {"batches": batches(args.profile, batch_size=args.batch_size, limit=args.limit)}
+    try:
+        if args.cmd == "select":
+            result = select_backlog(
+                args.profile,
+                limit=args.limit,
+                include_unknown_country=args.include_unknown_country,
+                product=args.product,
+                overlay=args.overlay,
+            )
+        else:
+            result = {
+                "batches": batches(args.profile, batch_size=args.batch_size, limit=args.limit)
+            }
+    except (ValueError, FileNotFoundError, RelationConfigError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0

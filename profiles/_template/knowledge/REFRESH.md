@@ -2,7 +2,13 @@
 refreshed: 2026-09-01
 review: evergreen
 ---
-# Knowledge Pack — REFRESH guide (template)
+# Keeping your company details up to date
+
+Check a part again whenever something behind it changes: a new price, a new product, a new customer
+win, a new rule in your market. We also tell you when a part has not been checked for a while.
+
+<!-- operator -->
+## Knowledge Pack — REFRESH guide (template)
 
 > **This file did not exist before 2026-09-01**, so every tenant onboarded until then started with
 > no refresh doctrine at all. Rewrite the tenant-specific parts as the pack grows; keep the two
@@ -67,3 +73,4 @@ usually carry it, and they are exactly what a rebrand or a new deck invalidates.
 `content/<tenant>/knowledge-staging/`; an operator reviews with `knowledge_staging diff` and
 promotes with `knowledge_staging promote`, which re-stamps `refreshed:`. Never edit the live corpus
 from a pipeline skill.
+<!-- /operator -->

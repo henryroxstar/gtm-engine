@@ -38,28 +38,6 @@ failure case. Brand color/type still comes from the kit so the shot matches the 
 
 from __future__ import annotations
 
-# Part of the pre-split import surface: callers read `screen_ui.SAFE_AREAS`.
-try:
-    from ..video_lint import SAFE_AREAS, SafeArea  # noqa: F401
-except ImportError:
-    from dataclasses import dataclass
-
-    @dataclass(frozen=True)
-    class SafeArea:  # noqa: F401
-        ratio: str
-        width: int
-        height: int
-        left: float
-        right: float
-        top: float
-        bottom: float
-
-    SAFE_AREAS = {  # noqa: F401
-        "9:16": SafeArea("9:16", 1080, 1920, 0.06, 0.06, 0.08, 0.14),
-        "4:5": SafeArea("4:5", 1080, 1350, 0.06, 0.06, 0.08, 0.12),
-        "1:1": SafeArea("1:1", 1080, 1080, 0.06, 0.06, 0.08, 0.12),
-        "16:9": SafeArea("16:9", 1920, 1080, 0.05, 0.05, 0.08, 0.12),
-    }
 from . import fit  # noqa: F401 — `screen_ui.fit._FIT_LOG` is the collector's one home
 
 # Eager, complete re-export of the pre-split module surface (PRD §5 rule 1):
@@ -115,6 +93,9 @@ from .palette import (  # noqa: F401
     _resolve_area,
 )
 from .registry import _SCENE_EXTRAS, _SCENES  # noqa: F401
+
+# Part of the pre-split import surface: callers read `screen_ui.SAFE_AREAS`.
+from .safe_areas import SAFE_AREAS, SafeArea  # noqa: F401
 from .scenes.call_ui import (  # noqa: F401
     _CALL_BANK,
     _CALL_CLINIC,

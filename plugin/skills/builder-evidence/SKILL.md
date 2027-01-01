@@ -9,6 +9,7 @@ metadata:
   version: "0.4.0"
   phase: "journey-m2"
   capability_tier: core
+  local_visibility: pack_stage
 ---
 # Builder Evidence
 

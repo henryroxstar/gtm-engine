@@ -3,7 +3,7 @@
 #
 # Gets a fresh checkout runnable with zero manual steps:
 #   1. ensures `uv` is installed (installs it if missing)
-#   2. `uv sync` — uv provisions the right Python (3.11+) and all deps
+#   2. `uv sync` — uv provisions the pinned Python (`.python-version`) and all deps
 #   3. prints the environment self-check (which capability tier is unlocked)
 #
 # Safe to re-run (idempotent). Used by the `setup` skill on first run, or run it
@@ -37,7 +37,7 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 echo "==> uv: $(uv --version)"
 
-# --- 2. install deps (uv provisions Python 3.11+ automatically) -------------
+# --- 2. install deps (uv provisions the pinned Python automatically) -------------
 echo "==> uv sync ..."
 uv sync
 

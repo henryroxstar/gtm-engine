@@ -2,16 +2,22 @@ from __future__ import annotations
 
 
 def _render_product_md(products: list) -> str:
+    """The product overview: a DERIVED view (A1-R4, F2). Its first line is the generator's banner and
+    each section carries a ``<!-- product: slug -->`` marker, which is how
+    ``gtm_core.product_summary.regenerate`` keeps a section across a rename and rebuilds the file when a
+    product is added, edited or removed."""
+    from gtm_core.product_summary import BANNER, marker
+
     sections: list[str] = []
     for p in products:
         use_cases = "\n".join(f"- {u}" for u in p.get("use_cases", []))
         sections.append(
-            f"## {p['name']}\n\n"
+            f"## {p['name']}\n{marker(p.get('slug', ''))}\n\n"
             f"{p.get('description', '')}\n\n"
             f"**Technical notes:** {p.get('technical_notes', '_Not captured._')}\n\n"
             f"### Use cases\n{use_cases}"
         )
-    return "# Product Overview\n\n" + "\n\n---\n\n".join(sections) + "\n"
+    return f"{BANNER}\n# Product Overview\n\n" + "\n\n---\n\n".join(sections) + "\n"
 
 
 def _render_per_product_md(product: dict) -> str:
@@ -47,15 +53,13 @@ def _render_voice_bans_txt(voice: dict, extra_bans: list[str] | None = None) -> 
         "# Profile-specific banned words and phrases, seeded from the voice interview or "
         "extraction.\n"
         "# One entry per line. Case-insensitive, matched as a whole word or phrase.\n"
-        "# Loaded by the prose linter via its --ban-file flag, pointed at this file.\n"
-        "# These are ADDED to the linter's built-in AI-tells list (delve, seamless, em dashes, "
-        "etc.) -\n"
+        "# These are ADDED to our own list of words that sound machine-written (delve, seamless, "
+        "em dashes, etc.) -\n"
         "# put here only the words and phrases this company must never say. Lines starting with "
         "# are comments.\n"
         "#\n"
-        "# Reconcile with knowledge/voice.md: that file explains the voice in prose and links "
-        "here for\n"
-        "# the machine-checkable list, so the list lives in exactly one place (no drift).\n"
+        "# How you sound is described under your voice. This is the list every draft is checked "
+        "against.\n"
         "#\n"
         "# Add or remove entries any time - this list is a starting point, not a final one.\n"
     )
@@ -83,7 +87,7 @@ def _render_case_studies_stub(company: dict) -> str:
         "- **Problem:** _What was broken before you._\n"
         "- **What you did:** _The specific thing._\n"
         "- **Result:** _A number if you have one._\n\n"
-        '_Add more below, or say "learn from my material" and point me at a doc._\n'
+        "_Add more below._\n"
     )
 
 
@@ -93,19 +97,18 @@ def _render_audience_psych_stub(icp: dict) -> str:
     beyond that — emotional stakes, beliefs, a contrarian thesis — is interpretation the
     brain has no basis for, so it stays a skeleton the founder fills in, never invented.
     """
-    method_ref = "docs/audience-psychology-method.md"
     persona_sections = []
     for p in icp.get("personas", []):
         pains = ", ".join(p.get("pain_points", [])) or "_none captured_"
         goals = ", ".join(p.get("goals", [])) or "_none captured_"
         persona_sections.append(
             f"### {p['title']}\n"
-            f"- **Pain points (from icp-personas.md):** {pains}\n"
-            f"- **Goals (from icp-personas.md):** {goals}\n"
+            f"- **Pain points (from who you sell to):** {pains}\n"
+            f"- **Goals (from who you sell to):** {goals}\n"
             "- **Emotional stakes:** _What does this pain feel like day-to-day? Add your own._\n"
             "- **Believed but never said:** _What do they think but won't say out loud? Add your own._\n"
             "- **Contrarian thesis:** _The belief you're reframing. Add your own._\n"
-            "- **Proof as belief-shift:** _Link the case-studies.md entry that earns this._\n"
+            "- **Proof as belief-shift:** _Name the customer win that earns this._\n"
         )
     personas_text = (
         "\n".join(persona_sections) if persona_sections else "_No personas captured yet._"
@@ -113,9 +116,8 @@ def _render_audience_psych_stub(icp: dict) -> str:
 
     return (
         f"# Audience Psychology\n\n"
-        f"> Skeleton built from `icp-personas.md` — pain points and goals are real, "
-        f"drawn from your draft. Everything else here is a prompt for you, not a guess.\n"
-        f"> Method: [`{method_ref}`](../../../{method_ref})\n\n"
+        f"> Skeleton built from who you sell to — pain points and goals are real, "
+        f"drawn from your draft. Everything else here is a prompt for you, not a guess.\n\n"
         f"{personas_text}\n"
     )
 
@@ -129,7 +131,7 @@ def _render_gift_artifacts_txt(offer_ladder: dict | None) -> str:
     if not offer_ladder:
         return ""
     lines: list[str] = [
-        "# Give-first artifacts & commercial step-downs (Alex Hormozi framework)",
+        "# Useful things you give a new buyer for free, then a smaller next step",
     ]
     touch1 = offer_ladder.get("touch1_offers") or []
     for item in touch1:

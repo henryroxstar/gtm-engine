@@ -24,8 +24,7 @@ raises, a wrong value is simply written.
 4. ``SNAPSHOT_KEEP`` is that ring's depth (``30 -> 31`` survived).
 
 5. An exact company-name collision merges two DIFFERENT domains and silently drops
-   one — see the xfail at the bottom, which is a defect characterisation, not a
-   passing invariant.
+   one — previously characterised as an xfail, now resolved by the MC-01 domain guard.
 """
 
 from __future__ import annotations
@@ -392,3 +391,157 @@ def test_a_legal_form_variant_still_merges_when_one_side_is_domainless(tmp_path)
         content_root=tmp_path,
     )
     assert len(_read_latest(tmp_path, "p")["items"]) == 1
+
+
+# --------------------------------------------------------------------------- #
+# E1 / E2: Domain-key match with conflicting legal name & rubric derivations
+# --------------------------------------------------------------------------- #
+
+
+def test_subsidiary_on_shared_domain_does_not_overwrite_parent_fit_or_name(tmp_path):
+    """E1: A trustee/subsidiary sharing a domain must not overwrite the parent's
+    company name, market, why_now, score, tier, or signal fields."""
+    _write_latest(
+        tmp_path,
+        "p",
+        [
+            {
+                "company": "Northwind Health",
+                "domain": "northwind.example",
+                "market": "Hong Kong",
+                "score": 63,
+                "tier": "A",
+                "why_now": "Prior qualified narrative",
+                "signal_subject": "Northwind Health",
+                "signal_evidence": "Clinical AI partnership",
+                "status": "qualified",
+                "notes": "Spoke to VP",
+            }
+        ],
+    )
+    res = ps.upsert_latest(
+        "p",
+        [
+            {
+                "company": "Northwind Health Trustee (HK) Ltd",
+                "domain": "northwind.example",
+                "market": "Singapore",
+                "score": 10,
+                "tier": "drop",
+                "why_now": "Trustee launch in Singapore",
+                "signal_subject": "Northwind Trustee",
+                "signal_evidence": "Trustee registry",
+                "contact_name": "Jane Doe",
+                "contact_title": "Director of Compliance",
+            }
+        ],
+        "run-2",
+        content_root=tmp_path,
+    )
+    stored = _read_latest(tmp_path, "p")["items"]
+    assert len(stored) == 1
+    row = stored[0]
+    # Kept: identity & fit
+    assert row["company"] == "Northwind Health"
+    assert row["market"] == "Hong Kong"
+    assert row["score"] == 63
+    assert row["tier"] == "A"
+    assert row["why_now"] == "Prior qualified narrative"
+    assert row["signal_subject"] == "Northwind Health"
+    assert row["signal_evidence"] == "Clinical AI partnership"
+    assert row["status"] == "qualified"
+    assert row["notes"] == "Spoke to VP"
+    # Absorbed: contact info from incoming
+    assert row.get("contact_name") == "Jane Doe"
+    assert row.get("contact_title") == "Director of Compliance"
+    # Summary reports name_disagreed
+    assert "name_disagreed" in res
+    assert res["name_disagreed"] == [
+        {
+            "domain": "northwind.example",
+            "kept": "Northwind Health",
+            "incoming": "Northwind Health Trustee (HK) Ltd",
+        }
+    ]
+
+
+def test_subsidiary_on_shared_domain_leaves_operator_status_intact(tmp_path):
+    """E1: Operator status and notes remain on the parent row and are not corrupted."""
+    _write_latest(
+        tmp_path,
+        "p",
+        [
+            {
+                "company": "Marlowe Analytics",
+                "domain": "marlowe.example",
+                "status": "in-conversation",
+                "notes": "NDA under review",
+                "score": 40,
+                "tier": "B",
+            }
+        ],
+    )
+    res = ps.upsert_latest(
+        "p",
+        [
+            {
+                "company": "Marlowe Securities Limited",
+                "domain": "marlowe.example",
+                "score": 37,
+                "tier": "B",
+            }
+        ],
+        "run-2",
+        content_root=tmp_path,
+    )
+    stored = _read_latest(tmp_path, "p")["items"]
+    assert len(stored) == 1
+    row = stored[0]
+    assert row["company"] == "Marlowe Analytics"
+    assert row["status"] == "in-conversation"
+    assert row["notes"] == "NDA under review"
+    assert row["score"] == 40
+    assert len(res.get("name_disagreed", [])) == 1
+    assert res["name_disagreed"][0]["kept"] == "Marlowe Analytics"
+    assert res["name_disagreed"][0]["incoming"] == "Marlowe Securities Limited"
+
+
+def test_score_derivation_cleared_when_rubric_source_differs(tmp_path):
+    """E2: When an incoming item has a different rubric_source and no score_derivation,
+    the prior score_derivation is cleared rather than left beside the new score."""
+    _write_latest(
+        tmp_path,
+        "p",
+        [
+            {
+                "company": "Contoso Freight",
+                "domain": "contoso.example",
+                "score": 25,
+                "rubric_source": "scorecard",
+                "score_derivation": ["Industry (10 of 10)", "Size (15 of 20)"],
+            }
+        ],
+    )
+    ps.upsert_latest(
+        "p",
+        [
+            {
+                "company": "Contoso Freight",
+                "domain": "contoso.example",
+                "score": 40,
+                "rubric_source": "backlog",
+            }
+        ],
+        "run-2",
+        content_root=tmp_path,
+    )
+    stored = _read_latest(tmp_path, "p")["items"]
+    assert len(stored) == 1
+    row = stored[0]
+    assert row["score"] == 40
+    assert row["rubric_source"] == "backlog"
+    assert (
+        "score_derivation" not in row
+        or row["score_derivation"] == []
+        or row["score_derivation"] == ""
+    )

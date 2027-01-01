@@ -26,6 +26,7 @@ def _snapshot(root):
 
 @pytest.fixture
 def tenant(signal_world, monkeypatch):
+    signal_world.use_real_clock()
     monkeypatch.setenv("GTM_CONTENT_ROOT", str(signal_world.content_root))
     monkeypatch.setenv("GTM_PROFILES_ROOT", str(signal_world.profiles_root))
     signal_world.capture(page("Northwind Traders"), "2026-10-01T08:00:00+00:00")

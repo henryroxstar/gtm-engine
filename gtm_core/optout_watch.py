@@ -6,7 +6,7 @@ was missing was anything that *looks*: the skill only runs when a human happens 
 invoke it. On 2026-08-11, ``jordan.avery@brackenhealth.example`` replied "Unsubscribe"
 verbatim to a cold-sequence email; Saleshandy tagged it "Negative sentiment" but left
 ``Unsubscribed: No`` (confirmed live — Saleshandy suppresses on the one-click *link*,
-never on reply text, see ``docs/email-optimization.md`` §12.6). He sat un-suppressed
+never on reply text, see ``docs/playbooks/email-optimization.md`` §12.6). He sat un-suppressed
 until an unrelated session six days later happened to check.
 
 This module is the deterministic classifier half of the fix: a fixed keyword match
@@ -566,13 +566,12 @@ def record_unreadable_event(ledgers, match: OptOutMatch, *, escalated: bool) -> 
     )
 
 
-def record_optout_event(ledgers, match: OptOutMatch, *, escalated: bool | None) -> None:
+def record_optout_event(
+    ledgers, match: OptOutMatch, *, escalated: bool | None, **extra: object
+) -> None:
     """Append an ``optout_detected`` audit record to ``history.jsonl``.
 
-    Written unconditionally on every match, independent of whether the Telegram push
-    in ``agent.gate_notify.push_optout_alert`` succeeds — this is the durable trail:
-    even if the notification is swallowed (fire-and-forget by design), the finding is
-    not lost, and a stale unconfirmed entry is what a later reconciliation pass reads.
+    Written unconditionally on every match (the durable trail, even if notifications fail).
     ``escalated`` is ``None`` on the automatic path, which alerts AFTER this row (the add
     needs it) and records the alert on its own ``optout_auto_add`` row.
     """
@@ -594,6 +593,7 @@ def record_optout_event(ledgers, match: OptOutMatch, *, escalated: bool | None) 
                 else "operator confirms and adds to Global DNC (DNC has no removal API; see "
                 "gtm_core.suppression.PROVIDER_DNC_REASONS)"
             ),
+            **extra,
         }
     )
 

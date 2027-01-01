@@ -1,0 +1,33 @@
+# Module boundaries for the open-source gtm-engine cut, checked by `tach check --exact`.
+# Public runtime packages only (gtm_core -> agent -> cockpit).
+
+source_roots = ["."]
+exclude = [
+  "**/tests",
+  "tests",
+  "plugin",
+  "docs",
+  "scripts",
+  "tmp",
+  "content",
+  "profiles",
+  "data",
+  "packages",
+  "build",
+  ".claude",
+  ".venv",
+  "**/__pycache__",
+]
+ignore_type_checking_imports = false
+
+[[modules]]
+path = "gtm_core"
+depends_on = []
+
+[[modules]]
+path = "agent"
+depends_on = ["gtm_core"]
+
+[[modules]]
+path = "cockpit"
+depends_on = ["agent", "gtm_core"]

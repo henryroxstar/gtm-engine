@@ -5,7 +5,7 @@ review: evergreen
 ---
 # Hook matrix — <Company>
 
-> Template placeholder — replace with your own. Your proven hook angles per persona × pillar. Outreach and content skills pick hooks from here instead of inventing them.
+> Template placeholder — replace with your own. Your proven opening lines for each kind of buyer and topic. Emails and posts pick from here instead of inventing them.
 
 | id | angle | payoff promise | formats | status |
 |----|-------|----------------|---------|--------|

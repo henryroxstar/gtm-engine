@@ -1,10 +1,9 @@
 ---
 name: market-intelligence
 description: >-
-  Turn field data into an educational intelligence brief for product and engineering teams,
-  synthesizing customer, competitor, and standards signals. Trigger when the user says "run
-  the market-intelligence brief", "market intelligence", "voice of the customer", "what should
-  we build next", or "customer pain report for product".
+  Synthesize field, customer, and competitor data into a product intelligence brief. Not for
+  weekly news scans. Trigger when the user says "market intelligence", "what should we build
+  next".
 metadata:
   version: "0.10.1"
   phase: "4"
@@ -13,15 +12,14 @@ metadata:
 This capability is part of the hosted GTM Engine and is not included in this copy.
 
 Tell the user in one plain sentence: "Video and visual rendering are part of the hosted
-product, so I can't do this step here. I can still write the script and the storyboard if
-that helps." Then stop. Do not improvise a replacement and do not fall back to another skill
-(an improvised substitute would spend budget on something the pack does not specify).
+product, so I can't do this step here." Then stop. Do not improvise a replacement and do not fall back to
+another skill (an improvised substitute would spend budget on something the pack does not specify).
 
 Its declared interface is above (`market-intelligence`, tier `core`).
 Pack graph node(s) that invoke it: `market-intelligence/market-watch`.
 
 See `docs/SKILLS.md` for the full skill roster.
-Docs it draws on that ship in this distribution: `docs/product-accuracy.md`.
+Docs it draws on that ship in this distribution: `docs/playbooks/product-accuracy.md`.
 
 ## How to close this run (every surface)
 

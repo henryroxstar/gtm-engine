@@ -60,6 +60,8 @@ def test_all_cost_writing_workers_carry_scoped_roots(tmp_path):
     for key, gate_field in _SCOPED_WORKERS.items():
         if not hasattr(cfg, gate_field):  # worker not present on this revision
             continue
+        if not mcp_config._worker_present(f"agent.mcp.{key}", cfg.repo_root):
+            continue
         assert key in servers, f"{key} server should be emitted when its key is set"
         env = servers[key]["env"]
         assert env.get("GTM_CONTENT_ROOT") == str(content), f"{key} content root not scoped"
@@ -76,3 +78,64 @@ def test_worker_scoped_root_is_not_the_default_tree(tmp_path):
     servers = mcp_config.build_mcp_servers(cfg, "example2")
     assert servers["worker"]["env"]["GTM_CONTENT_ROOT"] == str(content)
     assert servers["worker"]["env"]["GTM_CONTENT_ROOT"] != str(default_content)
+
+
+def test_build_mcp_servers_filtering_by_allowed_servers(tmp_path):
+    cfg, _, _ = _scoped_cfg(tmp_path)
+    all_servers = mcp_config.build_mcp_servers(cfg, "example2")
+    assert "rocketreach" in all_servers
+    assert "worker" in all_servers
+
+    narrowed = mcp_config.build_mcp_servers(
+        cfg, "example2", allowed_mcp_servers=frozenset({"rocketreach"})
+    )
+    assert "rocketreach" in narrowed
+    assert "worker" not in narrowed
+    assert set(narrowed.keys()) == {"rocketreach"}
+
+
+def test_anthropic_base_url_forwarded_to_vision_and_judge(tmp_path, monkeypatch):
+    """When ANTHROPIC_BASE_URL is set (e.g. an AI Gateway proxy), forward it to vision and judge."""
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gateway.example.com/v1/anthropic")
+    cfg, _, _ = _scoped_cfg(tmp_path)
+    servers = mcp_config.build_mcp_servers(cfg, "example2")
+    assert "vision" in servers
+    assert "judge" in servers
+    assert (
+        servers["vision"]["env"]["ANTHROPIC_BASE_URL"] == "https://gateway.example.com/v1/anthropic"
+    )
+    assert (
+        servers["judge"]["env"]["ANTHROPIC_BASE_URL"] == "https://gateway.example.com/v1/anthropic"
+    )
+
+
+def test_anthropic_base_url_omitted_when_unset(tmp_path, monkeypatch):
+    """When ANTHROPIC_BASE_URL is unset, vision and judge do not carry the key."""
+    monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
+    cfg, _, _ = _scoped_cfg(tmp_path)
+    servers = mcp_config.build_mcp_servers(cfg, "example2")
+    assert "vision" in servers
+    assert "judge" in servers
+    assert "ANTHROPIC_BASE_URL" not in servers["vision"]["env"]
+    assert "ANTHROPIC_BASE_URL" not in servers["judge"]["env"]
+
+
+def test_tenant_env_scrub_blanks_push_fcm_service_account_json():
+    """PRD-078 TI-R13 / S-06 (T4, A3): PUSH_FCM_SERVICE_ACCOUNT_JSON does not match _SECRET_NAME
+    by substring, so it must be listed in _ALSO_SECRET and blanked in tenant runs."""
+    from agent.session import _tenant_env_scrub
+
+    scrubbed = _tenant_env_scrub(
+        {
+            "PUSH_FCM_SERVICE_ACCOUNT_JSON": '{"type":"service_account","private_key":"..."}',
+            "DATABASE_URL": "postgresql://gtm_api:pw@postgres:5432/gtm_backend",
+            "REDIS_URL": "redis://redis:6379/0",
+            "ANTHROPIC_API_KEY": "sk-ant-test",
+            "PATH": "/usr/bin",
+        }
+    )
+    assert scrubbed.get("PUSH_FCM_SERVICE_ACCOUNT_JSON") == ""
+    assert scrubbed.get("DATABASE_URL") == ""
+    assert scrubbed.get("REDIS_URL") == ""
+    assert "ANTHROPIC_API_KEY" not in scrubbed
+    assert "PATH" not in scrubbed

@@ -15,6 +15,6 @@ SKILL = GTMSkill(
     version="0.1.0",
     phase="3D",
     description=(
-        'Model the financial impact on quota if a specific high-value deal slips to next quarter, shrinks, or is lost, computing gap-to-goal and mitigation paths. Trigger when the user says "what if [deal/company] slips", "model deal slip scenario for [account]", "deal risk scenario", or "pipeline gap analysis".'
+        'Model quota impact if a deal slips, shrinks, or is lost, with gap-to-goal and mitigations. Trigger when the user says "what if [deal/company] slips", "deal risk scenario".'
     ),
 )

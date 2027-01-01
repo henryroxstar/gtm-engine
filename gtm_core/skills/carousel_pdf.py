@@ -18,4 +18,5 @@ SKILL = GTMSkill(
     description=(
         'Produce an on-brand LinkedIn portrait carousel PDF and slide PNGs with caption variants from knowledge pack topics. Trigger when the user says "make a carousel about [topic]", "turn this into a carousel", "lead-magnet PDF for [topic]", "make a myth-bust carousel", or "make a how-to carousel".'
     ),
+    local_visibility="pack_stage",
 )

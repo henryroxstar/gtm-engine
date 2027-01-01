@@ -27,6 +27,8 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from gtm_core.observability import audit_write_failed
+
 logger = logging.getLogger(__name__)
 
 
@@ -49,6 +51,27 @@ class SubagentCapDenial(dict):
     """The ``tool_input`` a helper-limit denial hands the sink: ``{"reason": "subagent_cap", "limit": N}``.
 
     Typed for the same reason as :class:`ConfineDenial`: only the limit's own hook builds one."""
+
+
+class ShellDenial(dict):
+    """The ``tool_input`` a PRD-112 shell refusal hands the sink and cockpit notifier (PRD-112 R0).
+
+    Holds the original ``tool_input`` keys for :func:`denial_detail` (the Bash command head),
+    plus typed ``reason`` (closed :class:`agent.permissions.refusal.ShellRefusal` code) and
+    ``reason_message`` attributes. Typed so an ordinary brain-supplied dict carrying a ``reason``
+    key can never forge a ledger reason field.
+    """
+
+    def __init__(
+        self,
+        data: dict[str, object] | None = None,
+        *,
+        reason: str = "",
+        reason_message: str = "",
+    ) -> None:
+        super().__init__(data or {})
+        self.reason = reason
+        self.reason_message = reason_message
 
 
 _MAX_DETAIL = 300
@@ -75,7 +98,7 @@ def denial_detail(tool_name: str, tool_input: dict | None) -> str:
         )
     elif isinstance(tool_input, SubagentCapDenial):
         raw = f"{tool_input.get('reason')} (limit {tool_input.get('limit')})"
-    elif tool_name == "Bash":
+    elif tool_name == "Bash" or (tool_name == "Monitor" and "command" in tool_input):
         raw = str(tool_input.get("command", ""))
     elif tool_name == "Skill":
         raw = str(tool_input.get("skill") or tool_input.get("name") or "")
@@ -95,6 +118,12 @@ def denial_detail(tool_name: str, tool_input: dict | None) -> str:
     return raw
 
 
+def _shell_refusal_codes() -> frozenset[str]:
+    from agent.permissions.refusal import ShellRefusal
+
+    return frozenset(c.value for c in ShellRefusal)
+
+
 def record_permission_event(
     cfg,
     profile: str,
@@ -106,20 +135,25 @@ def record_permission_event(
     source: str,
 ) -> None:
     """Append one permission event to the profile's ``denials.jsonl``; never raises."""
+    from gtm_core.errors import GtmError
+    from gtm_core.runtime_state import RuntimeStateUnavailable
+
     try:
         from gtm_core.ledgers import Ledgers
 
-        Ledgers(cfg, profile).append_denial(
-            {
-                "tool": tool_name,
-                "decision": decision,
-                "outcome": outcome,
-                "detail": denial_detail(tool_name, tool_input),
-                "source": source,
-            }
-        )
-    except Exception:  # noqa: BLE001 — observability must never break the run
-        logger.debug("denials.jsonl append failed (profile=%s)", profile, exc_info=True)
+        row: dict[str, str] = {
+            "tool": tool_name,
+            "decision": decision,
+            "outcome": outcome,
+            "detail": denial_detail(tool_name, tool_input),
+            "source": source,
+        }
+        # PRD-112 R0: stamp typed shell refusal reason code only from a ShellDenial wrapper.
+        if isinstance(tool_input, ShellDenial) and tool_input.reason in _shell_refusal_codes():
+            row["reason"] = tool_input.reason
+        Ledgers(cfg, profile).append_denial(row)
+    except (OSError, ValueError, RuntimeError, RuntimeStateUnavailable, GtmError) as exc:
+        audit_write_failed(exc, f"denial_log.record_permission_event({profile})")
 
 
 def make_denial_sink(cfg, profile: str, source: str) -> Callable[[str, dict, str], None]:

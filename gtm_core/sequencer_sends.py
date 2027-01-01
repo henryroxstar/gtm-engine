@@ -64,8 +64,10 @@ def _int(value) -> int | None:
 
 def sequence_totals(seq: dict) -> dict | None:
     """``{delivered, replied, bounced, unsubscribed}`` or ``None`` when the shape is unknown."""
-    emails = seq.get("emails") if isinstance(seq.get("emails"), dict) else {}
-    status = emails.get("status") if isinstance(emails.get("status"), dict) else {}
+    emails_raw = seq.get("emails")
+    emails = emails_raw if isinstance(emails_raw, dict) else {}
+    status_raw = emails.get("status")
+    status = status_raw if isinstance(status_raw, dict) else {}
     prospects = seq.get("prospects")
     p0 = (
         prospects[0]

@@ -1,0 +1,24 @@
+# packs/market-intelligence/graphs/growth-teardown.toml
+#
+# Read-only public GTM teardown: collection on brain_radar (no tenant PII), synthesis on brain_plan.
+
+pack = "market-intelligence"
+variant = "growth-teardown"
+title = "Read-Only Growth Teardown"
+description = "Analyze a target company's public acquisition spine, pricing, and funnel anatomy."
+
+[[nodes]]
+id = "collect"
+model_role = "brain_radar"
+skill = "growth-teardown"
+mcp_servers = ["firecrawl", "web_extract", "news"]
+prompt = "Run the growth-teardown collection stage in unattended, strictly read-only mode on the requested target domain. Gather dated public positioning, acquisition spine, pricing tiers, and recent GTM moves without submitting forms or collecting PII."
+
+[[nodes]]
+id = "synthesize"
+model_role = "brain_plan"
+skill = "growth-teardown"
+depends_on = ["collect"]
+gate = false
+mcp_servers = []
+prompt = "Synthesize the collected read-only teardown evidence into a structured public GTM teardown with transferable takeaways under content/<active>/teardowns/."

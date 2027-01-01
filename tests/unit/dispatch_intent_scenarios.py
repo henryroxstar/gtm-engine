@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 
-from gtm_core.dispatch_intents import recipient_key
+from gtm_core.dispatch_intents import UnknownRecipients, recipient_key
 
 SEQ = "seq-fictional-001"
 OTHER_SEQ = "seq-fictional-002"
@@ -104,6 +104,30 @@ async def partial_send_resolves_per_recipient(store) -> None:
     assert (await store.claim(SEQ, keys(emails[200], emails[350]), tool="import")).ok  # released
 
 
+async def a_partial_answer_naming_someone_outside_the_batch_changes_nothing(store) -> None:
+    """A typo in "these went out" must not release the recipient who DID get it: the whole answer is
+    refused before any state changes, naming what it could not place. Case and spacing still match."""
+    a = await store.claim(SEQ, keys("pat@acme.example", "sam@acme.example"), tool="import")
+    await store.record_outcome(a.batch_id, "unknown")
+    for listed in (["pat@acme.exmaple"], ["pat@acme.example", "id:999"]):
+        try:
+            await store.resolve(a.batch_id, "sent_recipients", sent_recipients=listed)
+        except UnknownRecipients as exc:
+            assert exc.unknown == (listed[-1],)
+        else:
+            raise AssertionError(f"resolve accepted {listed!r}")
+    assert [b.batch_id for b in await store.unresolved()] == [a.batch_id]
+    assert not (await store.claim(SEQ, keys("pat@acme.example"), tool="import")).ok
+    assert not (await store.claim(SEQ, keys("sam@acme.example"), tool="import")).ok
+
+    done = await store.resolve(
+        a.batch_id, "sent_recipients", sent_recipients=[" PAT@Acme.Example "]
+    )
+    assert done == {"sent": 1, "released": 1}
+    assert not (await store.claim(SEQ, keys("pat@acme.example"), tool="import")).ok
+    assert (await store.claim(SEQ, keys("sam@acme.example"), tool="import")).ok
+
+
 async def a_deliberately_removed_recipient_can_be_enrolled_again(store) -> None:
     a = await store.claim(SEQ, keys("gone@acme.example", "stay@acme.example"), tool="import")
     await store.record_outcome(a.batch_id, "dispatched")
@@ -157,6 +181,7 @@ SCENARIOS = [
     a_claim_with_no_outcome_reads_as_unknown,
     resolve_sent_keeps_it_blocked_and_not_sent_releases_it,
     partial_send_resolves_per_recipient,
+    a_partial_answer_naming_someone_outside_the_batch_changes_nothing,
     a_deliberately_removed_recipient_can_be_enrolled_again,
     sequences_are_independent_scopes,
     plus_addressing_is_a_documented_non_merge,

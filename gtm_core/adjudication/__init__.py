@@ -61,6 +61,7 @@ from .report import (  # noqa: F401
     source_name,
     spec_diff,
 )
+from .rubric import load_compiled_rubric  # noqa: F401
 from .sampling import (  # noqa: F401
     Coverage,
     _stable_key,
@@ -118,4 +119,5 @@ __all__ = [
     "send_set",
     "write_tally",
     "main",
+    "load_compiled_rubric",
 ]

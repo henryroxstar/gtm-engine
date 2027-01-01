@@ -22,6 +22,7 @@ untouched — both paths land on the identical on-disk contract.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from gtm_core.paths import _safe_segment
@@ -37,15 +38,37 @@ def _pending_dir(cfg, profile: str) -> Path:
     return cfg.content_root / profile / "plans" / ".pending"
 
 
-def latest_plan_draft(cfg, profile: str) -> Path | None:
-    """Newest ``.pending/*.draft.json`` for the profile, or ``None``.
+def plan_draft_path(cfg, profile: str, run_id: str, week: str | None = None) -> Path:
+    """This run's plan draft: ``.pending/<YYYY-WW>.<run_id>.draft.json`` (N-28)."""
+    r = _safe_segment(run_id, "run_id")
+    w = _safe_segment(week or datetime.now(UTC).strftime("%G-%V"), "week")
+    return _pending_dir(cfg, profile) / f"{w}.{r}.draft.json"
 
-    Drafts are named ``<YYYY-WW>.draft.json``; the ISO-week stem sorts
-    lexicographically, so max(name) is the newest week. Falls back to mtime only
-    for non-conforming names.
+
+def latest_plan_draft(cfg, profile: str, *, run_id: str | None = None) -> Path | None:
+    """Newest ``.pending/*.draft.json`` for the run (or legacy un-scoped draft), or ``None``.
+
+    A run-scoped draft is named ``<YYYY-WW>.<run_id>.draft.json`` (:func:`plan_draft_path`);
+    the content-plan skill writes the un-scoped ``<YYYY-WW>.draft.json``. The ISO-week stem
+    sorts lexicographically, so the last name is the newest week. With ``run_id``, a draft
+    named for this run wins; failing that, only the un-scoped draft is a candidate, and
+    another run's run-scoped draft never is. The content-plan skill writes only the un-scoped
+    name and nothing outside tests calls :func:`plan_draft_path`, so today every plan gate
+    reads the profile's single un-scoped draft for the week; the ``expected_content`` check
+    in :func:`promote_plan_draft` is what binds an approval to the bytes shown (PRD-080
+    ``BL-R23``).
     """
     pending = _pending_dir(cfg, profile)
-    drafts = sorted(pending.glob("*.draft.json"))
+    if run_id is not None:
+        r = _safe_segment(run_id, "run_id")
+        run_drafts = sorted(pending.glob(f"*.{r}.draft.json"))
+        if run_drafts:
+            return run_drafts[-1]
+    drafts = [
+        p
+        for p in sorted(pending.glob("*.draft.json"))
+        if "." not in p.name.removesuffix(".draft.json")
+    ]
     return drafts[-1] if drafts else None
 
 
@@ -72,27 +95,42 @@ def _plan_markdown(week: str, items: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def promote_plan_draft(cfg, profile: str, *, edited_content: str | None = None) -> Path:
-    """Approve Gate 1: promote the newest pending draft to the final plan.
+def promote_plan_draft(
+    cfg,
+    profile: str,
+    *,
+    edited_content: str | None = None,
+    draft_path: Path | None = None,
+    run_id: str | None = None,
+    expected_content: str | None = None,
+) -> Path:
+    """Approve Gate 1: promote this run's pending draft to the final plan.
 
     With ``edited_content`` (approve-with-edits), the operator's bytes REPLACE the
     draft before promotion — the promoted plan is exactly what was approved, never
-    the original draft. Returns the written ``<YYYY-WW>-plan.json`` path.
+    the original draft. With ``expected_content`` (the bytes the gate showed), a stored
+    draft rewritten since is refused, not promoted (PRD-080 ``BL-R23``). Returns the
+    written ``<YYYY-WW>-plan.json`` path.
 
-    Raises :class:`PlanDraftError` when no draft exists or the draft (or the
-    edited replacement) is not a valid item array — the caller surfaces that as a
-    failed gate, never a silent success.
+    Raises :class:`PlanDraftError` when no draft exists, the stored draft differs from
+    ``expected_content``, or the draft (or the edited replacement) is not a valid item
+    array — the caller surfaces that as a failed gate, never a silent success.
     """
-    draft_path = latest_plan_draft(cfg, profile)
-    if draft_path is None:
+    draft_path = draft_path or latest_plan_draft(cfg, profile, run_id=run_id)
+    if draft_path is None or not draft_path.is_file():
         raise PlanDraftError(f"no pending plan draft found for profile {profile!r}")
+    stored = draft_path.read_text(encoding="utf-8")
+    if expected_content is not None and stored != expected_content:
+        raise PlanDraftError(
+            f"{draft_path.name}: stored plan draft differs from what the gate showed"
+        )
 
-    raw = edited_content if edited_content is not None else draft_path.read_text(encoding="utf-8")
+    raw = edited_content if edited_content is not None else stored
     items = _parse_draft(raw, source=draft_path.name)
     for item in items:
         item["status"] = "planned"
 
-    week = draft_path.name.removesuffix(".draft.json")
+    week = draft_path.name.removesuffix(".draft.json").split(".", 1)[0]
     plans_dir = draft_path.parent.parent  # content/<profile>/plans/
     plan_json = plans_dir / f"{week}-plan.json"
     plan_md = plans_dir / f"{week}-plan.md"
@@ -113,10 +151,12 @@ def promote_plan_draft(cfg, profile: str, *, edited_content: str | None = None) 
     return plan_json
 
 
-def discard_plan_draft(cfg, profile: str) -> bool:
-    """Reject Gate 1: remove the newest pending draft. Returns True if one existed."""
-    draft_path = latest_plan_draft(cfg, profile)
-    if draft_path is None:
+def discard_plan_draft(
+    cfg, profile: str, *, draft_path: Path | None = None, run_id: str | None = None
+) -> bool:
+    """Reject Gate 1: remove the run's pending draft. Returns True if one existed."""
+    draft_path = draft_path or latest_plan_draft(cfg, profile, run_id=run_id)
+    if draft_path is None or not draft_path.exists():
         return False
     draft_path.unlink(missing_ok=True)
     Ledgers(cfg, profile).append_history({"event": "plan_rejected", "via": "gate_actions"})
@@ -190,7 +230,7 @@ def _check_steps(draft: dict, source: str) -> None:
     step_ids = [step["step_id"] for step in steps]
     if len(set(step_ids)) != len(step_ids):
         raise EnrollDraftError(f"{source}: a step appears more than once in 'steps'")
-    if draft["step_id"] not in step_ids:
+    if draft.get("step_id") and draft["step_id"] not in step_ids:
         raise EnrollDraftError(f"{source}: entry 'step_id' is not one of the approved 'steps'")
 
 
@@ -221,8 +261,14 @@ def parse_enroll_draft(raw: str, source: str) -> dict:
         raise EnrollDraftError(
             f"{source}: draft 'tool' must be one of {sorted(_ENROLL_DRAFT_TOOLS)}, got {tool!r}"
         )
-    if not draft.get("sequence_id") or not draft.get("step_id"):
-        raise EnrollDraftError(f"{source}: draft must carry non-empty 'sequence_id' and 'step_id'")
+    # `step_id` is a Saleshandy notion; Instantly, Smartlead and lemlist enroll into a campaign, not a
+    # step. A draft with no provider (staged before the field existed) is a Saleshandy draft.
+    needs_step = str(draft.get("provider") or "saleshandy").strip().casefold() == "saleshandy"
+    if not draft.get("sequence_id") or (needs_step and not draft.get("step_id")):
+        raise EnrollDraftError(
+            f"{source}: draft must carry non-empty 'sequence_id'"
+            + (" and 'step_id'" if needs_step else "")
+        )
     if tool == "add_leads_to_sequence" and not draft.get("lead_ids"):
         raise EnrollDraftError(f"{source}: add_leads_to_sequence draft must carry 'lead_ids'")
     if tool == "import_prospects_to_sequence":
@@ -235,12 +281,41 @@ def parse_enroll_draft(raw: str, source: str) -> dict:
     return draft
 
 
+def _bind_draft_provider(
+    draft: dict, profile: str, profiles_root: Path | None, *, source: str
+) -> None:
+    """Stamp the profile's sequencer into the draft being approved.
+
+    The vendor is decided here, in Python, from the profile's ``email_tool`` — never from the brain's
+    draft, which is untrusted. A brain-supplied ``provider`` that disagrees is refused, so an approval
+    can only ever be for the vendor the profile names. A profile whose ``email_tool`` is not one of the
+    engine's sequencers (or is unreadable) keeps today's behaviour: the draft stays a Saleshandy draft.
+    ``profiles_root`` is the run's own; the default is a folder other workspaces' companies may share.
+    """
+    from gtm_core.capability_preflight import read_email_tool
+    from gtm_core.sequencer_vocab import PROVIDERS
+
+    try:
+        bound = read_email_tool(profile, profiles_root)
+    except (FileNotFoundError, ValueError, OSError):
+        return
+    if bound not in PROVIDERS:
+        return
+    claimed = draft.get("provider")
+    if claimed is not None and str(claimed).strip().casefold() != bound:
+        raise EnrollDraftError(
+            f"{source}: draft names sequencer {claimed!r} but the profile uses {bound!r}"
+        )
+    draft["provider"] = bound
+
+
 def promote_enroll_draft(
     draft_path: Path | None,
     *,
     edited_content: str | None = None,
     profile: str | None = None,
     content_root: Path | None = None,
+    profiles_root: Path | None = None,
 ) -> dict:
     """Approve the `sequence` gate: validate and return the approved enrollment request.
 
@@ -270,11 +345,14 @@ def promote_enroll_draft(
                 eff_root = parent.parent
                 break
     if eff_profile:
+        _bind_draft_provider(draft, eff_profile, profiles_root, source=draft_path.name)
+        from gtm_core.capability_ledger import ensure_gate2_compliance_record
         from gtm_core.send_cards import check_gate2_preview
 
         ok, reason = check_gate2_preview(draft, eff_profile, content_root=eff_root)
         if not ok:
             raise EnrollDraftError(reason or "Gate 2 refused: send-cards review required")
+        ensure_gate2_compliance_record(draft, eff_profile, eff_root)
 
     return draft
 
@@ -374,6 +452,15 @@ def promote_dnc_draft(draft_path: Path | None, *, edited_content: str | None = N
     return parse_dnc_draft(draft_path.read_text(encoding="utf-8"), str(draft_path))
 
 
+def dnc_draft_settled(outcome) -> bool:
+    """Whether an approved DNC draft is finished with and may be discarded (D10).
+
+    Only a clean ``added``. On ``added_ledger_failed`` the provider holds the addresses but the local
+    opt-out ledger does not, so the draft is kept as the record of what still needs repair, and the
+    operator line says so."""
+    return getattr(outcome, "status", None) == "added"
+
+
 def discard_dnc_draft(cfg, profile: str, *, path: Path) -> bool:
     """Remove a declined DNC draft. Returns True if a file was removed."""
     if path.is_file():
@@ -389,18 +476,29 @@ def promote_gate_draft(
     edited_content: str | None,
     *,
     draft_path: Path | None = None,
+    run_id: str | None = None,
+    expected_content: str | None = None,
 ) -> tuple[dict | None, str | None]:
     """Promote whichever draft this gate's kind has, or do nothing for a kind with none.
 
-    Returns ``(enroll_draft, error)`` — ``enroll_draft`` is the validated, approved
-    enrollment request for a ``"enroll"``-kind gate (``None`` for every other kind);
-    ``error`` is a message the caller should fail the run on, else ``None``. Shared by
-    ``backend/services/runs/pack_executor.py`` and ``agent/__main__.py``'s CLI
-    gate-decision verb so both resolve a gate identically.
+    Returns ``(draft, error)`` — ``draft`` is the validated, approved request for an
+    ``"enroll"``- or ``"dnc"``-kind gate (``None`` for every other kind); ``error`` is a
+    message the caller should fail the run on, else ``None``. Shared by the run executor and
+    ``agent/__main__.py``'s CLI gate-decision verb, so both promote through one function.
+    Only the run executor binds the approval to what the gate showed (it passes
+    ``expected_content`` for a plan gate and the shown bytes for an enroll or DNC gate); the
+    CLI verb passes neither and promotes the draft as stored, or the operator's edit file.
     """
     if draft_kind == "plan":
         try:
-            promote_plan_draft(cfg, profile, edited_content=edited_content)
+            promote_plan_draft(
+                cfg,
+                profile,
+                edited_content=edited_content,
+                draft_path=draft_path,
+                run_id=run_id,
+                expected_content=expected_content,
+            )
         except PlanDraftError as exc:
             return None, str(exc)
         return None, None
@@ -411,6 +509,7 @@ def promote_gate_draft(
                 edited_content=edited_content,
                 profile=profile,
                 content_root=getattr(cfg, "content_root", None),
+                profiles_root=getattr(cfg, "profiles_root", None),
             )
         except EnrollDraftError as exc:
             return None, str(exc)
@@ -436,8 +535,9 @@ def gate_draft(
     gate-decision verb, so both resolve a gate identically. ``enroll`` is True for the node
     whose approval dispatches ``email_enroll``: it reads only this run's
     :func:`enroll_draft_path` — never a plan draft, never another run's enroll draft (client
-    issue #245). Every other gate reads the plan draft, and never an enroll draft. Returns
-    ``(path, "plan")`` or ``(path, "enroll")``.
+    issue #245). ``dnc`` reads only this run's DNC draft the same way. Every other gate reads
+    the plan draft through :func:`latest_plan_draft` with this run's id, and never an enroll
+    or DNC draft. Returns ``(path, "plan")``, ``(path, "enroll")`` or ``(path, "dnc")``.
     """
     if dnc:
         # SC9: only this run's DNC draft, never a plan or enroll draft — the same
@@ -447,5 +547,5 @@ def gate_draft(
     if enroll:
         path = enroll_draft_path(cfg, profile, run_id)
         return (path, "enroll") if path.is_file() else None
-    plan_path = latest_plan_draft(cfg, profile)
+    plan_path = latest_plan_draft(cfg, profile, run_id=run_id)
     return (plan_path, "plan") if plan_path is not None else None

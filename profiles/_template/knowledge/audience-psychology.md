@@ -9,7 +9,7 @@ The psychological layer under `icp-personas.md`. Personas say *who the buyer is 
 (Pain·Claim·Gain); this file captures *what they feel, believe, and fear* — and filters it for what this
 company can credibly say.
 
-**Build this with the method:** [`docs/audience-psychology-method.md`](../../../docs/audience-psychology-method.md).
+**Build this with the method:** [`docs/playbooks/audience-psychology-method.md`](../../../docs/playbooks/audience-psychology-method.md).
 `profile-onboard` scaffolds this skeleton; fill it from the real `icp-personas.md`, `company.md`, and
 `case-studies.md`. **Anchor every line to a source — never invent an emotion.** Where the source is thin,
 write "thin — needs a real customer conversation" rather than guessing.

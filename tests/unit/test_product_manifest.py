@@ -58,5 +58,14 @@ def test_tenant_wide_files_are_not_offered_for_a_product_copy():
 
 def test_gift_artifacts_is_shared_by_default():
     """gift-artifacts.txt can be overridden per product while falling back to company wide."""
+    assert run_scope.classify("gift-artifacts.txt") == "shared-by-default"
     assert "gift-artifacts.txt" in run_scope.SHARED_BY_DEFAULT
     assert "gift-artifacts.txt" not in run_scope.TENANT_WIDE
+
+
+def test_prd093_knowledge_files_are_classified():
+    assert run_scope.classify("ai-search-prompts.toml") == "shared-by-default"
+    assert run_scope.classify("product.md") == "shared-by-default"
+    assert run_scope.classify("audience-psychology.md") == "shared-by-default"
+    assert run_scope.classify("company.md") == "tenant-wide"
+    assert run_scope.classify("competitive-positioning.md") == "tenant-wide"

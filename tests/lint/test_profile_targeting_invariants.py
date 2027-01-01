@@ -36,8 +36,10 @@ from gtm_core.email_compliance import normalize_market
 from gtm_core.experiments import list_overlays
 from gtm_core.hook_coverage.fit import _norm_segment
 from gtm_core.hook_coverage.matrix import MatrixShape, parse_matrix
+from gtm_core.icp_gates import normalise_rubric, normalise_topic
 from gtm_core.merge_hygiene import SEGMENTS
 from gtm_core.paths import resolve_knowledge_file
+from gtm_core.profile_readiness_checks import parse_intent_topics_section
 
 REPO = Path(__file__).resolve().parents[2]
 PROFILES = REPO / "profiles"
@@ -310,3 +312,66 @@ def test_geo_bonus_check_rejects_a_missing_market_and_accepts_the_fix() -> None:
     markets = {normalize_market("United States"), normalize_market("Singapore")}
     assert missing_geo_keys({"geo_bonus": {"united states": 5}}, markets) == ["singapore"]
     assert missing_geo_keys({"geo_bonus": {"united states": 5, "singapore": 4}}, markets) == []
+
+
+# --- [exclude] & [intent].topics invariants across root, products/*, and experiments/* ---
+
+
+def _all_rubric_scopes() -> list[tuple[str, str | None, str | None]]:
+    """Every (profile, product, overlay) scope on disk carrying an icp-scoring.toml."""
+    scopes: list[tuple[str, str | None, str | None]] = []
+    for profile in _profiles():
+        if (PROFILES / profile / "knowledge" / "icp-scoring.toml").is_file():
+            scopes.append((profile, None, None))
+        prod_root = PROFILES / profile / "products"
+        if prod_root.is_dir():
+            for pdir in sorted(prod_root.iterdir()):
+                if pdir.is_dir() and (pdir / "icp-scoring.toml").is_file():
+                    scopes.append((profile, pdir.name, None))
+        for slug in list_overlays(profile, PROFILES):
+            if (PROFILES / profile / "experiments" / slug / "icp-scoring.toml").is_file():
+                scopes.append((profile, None, slug))
+    return scopes
+
+
+def intent_topic_mismatches(rubric: dict, scan_config_text: str) -> list[str]:
+    """Topics listed in ``[intent].topics`` that are absent from ``market-scan-config.md ## Intent topics``."""
+    raw_topics = (rubric.get("intent") or {}).get("topics")
+    if not raw_topics:
+        return []
+    scan_topics = parse_intent_topics_section(scan_config_text)
+    if not scan_topics:
+        return []
+    allowed = {normalise_topic(t) for t in scan_topics}
+    return [t for t in raw_topics if normalise_topic(t) not in allowed]
+
+
+@pytest.mark.parametrize("profile,product,overlay", _all_rubric_scopes())
+def test_icp_scoring_exclude_and_intent_blocks_are_valid_across_all_scopes(
+    profile: str, product: str | None, overlay: str | None
+) -> None:
+    """Every root, product, and overlay icp-scoring.toml parses cleanly through normalise_rubric
+    and pins [intent].topics to market-scan-config.md ## Intent topics when both are populated."""
+    path = resolve_knowledge_file(
+        PROFILES, profile, "icp-scoring.toml", product=product, overlay=overlay
+    )
+    rubric = normalise_rubric(tomllib.loads(path.read_text(encoding="utf-8")))
+    inversions = cohort_inversions(rubric)
+    assert not inversions, f"{path}: cohort weight inversions: {inversions}"
+    scan_path = resolve_knowledge_file(
+        PROFILES, profile, "market-scan-config.md", product=product, overlay=overlay
+    )
+    if scan_path.is_file():
+        mismatches = intent_topic_mismatches(rubric, scan_path.read_text(encoding="utf-8"))
+        assert not mismatches, (
+            f"{path} [intent].topics names topic(s) absent from {scan_path} ## Intent topics: {mismatches}"
+        )
+
+
+def test_intent_topic_pinning_discriminates() -> None:
+    """§R18 positive/negative control for intent topic cross-file pinning."""
+    scan = "# Scan\n\n## Intent topics\n\n- Policy Enforcement\n- Runtime Isolation\n"
+    assert intent_topic_mismatches({"intent": {"topics": ["policy enforcement"]}}, scan) == []
+    assert intent_topic_mismatches({"intent": {"topics": ["Cloud Printing"]}}, scan) == [
+        "Cloud Printing"
+    ]

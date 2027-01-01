@@ -1,0 +1,18 @@
+# packs/product-intake/inputs.toml — information requirements for building a product's files.
+#
+# A build run is for ONE declared, non-default product, named by the caller as `inputs.product`
+# and never defaulted. "declared" accepts a product with no files yet (that is the point of the
+# run); "ready" would refuse exactly the products this pack exists to build
+# (issue #412).
+[scope]
+requires = "declared"
+
+# The material the product's files are drafted from: a URL or pasted text. It arrives as run
+# `context`, which the backend wraps in an untrusted-data envelope (§R5); it can shape what is
+# drafted, never where anything is written. 60000 keeps a single item under the 64 KiB total cap
+# (backend/callers/inlet_guard.py) with room for the envelope.
+[[context]]
+name = "source"
+required = true
+max_bytes = 60000
+variants = ["from-source"]

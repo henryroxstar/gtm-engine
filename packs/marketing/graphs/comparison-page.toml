@@ -1,0 +1,16 @@
+# packs/marketing/graphs/comparison-page.toml
+#
+# Honest <Brand> vs <Competitor> or Alternatives page backed by profile knowledge and dated public sources.
+
+pack = "marketing"
+variant = "comparison-page"
+title = "Competitor Comparison Page"
+description = "Build an honest, source-dated comparison or alternatives page for a competitor."
+
+[[nodes]]
+id = "draft"
+model_role = "brain_plan"
+skill = "comparison-pages"
+gate = false
+mcp_servers = ["firecrawl", "web_extract"]
+prompt = "Run the comparison-pages skill in unattended mode for the requested competitor. Check competitors.md, competitors.toml, and competitive-positioning.md first; if absent, run dated §R5 public web lookup via firecrawl/web_extract, or emit a [verify] skeleton if zero verified sources exist. Save under content/<active>/comparisons/."

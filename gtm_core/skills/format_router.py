@@ -22,4 +22,6 @@ SKILL = GTMSkill(
     description=(
         'Route approved hooks and pillars across formats and platforms based on profile mix, budgets, and historical hook scores. Trigger when the user says "route this hook", "which formats should we produce", "cross-modal plan", or during campaign planning.'
     ),
+    local_visibility="pack_stage",
+    latency_class="instant",
 )

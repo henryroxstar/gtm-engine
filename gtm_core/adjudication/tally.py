@@ -173,6 +173,32 @@ def write_tally(rows: Iterable[TallyRow], path: Path) -> Path:
     return out
 
 
+def _calibrated_flag(scored: list[tuple[str, Adjudication]]) -> bool | None:
+    cal_values = [rec.calibrated for _, rec in scored]
+    if any(v is False for v in cal_values):
+        return False
+    if any(v is None for v in cal_values):
+        return None
+    if cal_values:
+        return True
+    return None
+
+
+def _classify_verdicts(
+    scored: list[tuple[str, Adjudication]], verdict_counts: Counter
+) -> tuple[str, str, bool, bool, list[tuple[str, Adjudication]]]:
+    if not scored:
+        return "no-verdict", "", True, False, []
+    most_common = verdict_counts.most_common()
+    tied = len(most_common) > 1 and most_common[0][1] == most_common[1][1]
+    if tied:
+        return "contested", "", True, True, scored
+    verdict = most_common[0][0]
+    policy = "unanimous" if len(verdict_counts) == 1 else "majority"
+    agreeing = [(label, rec) for label, rec in scored if rec.verdict == verdict]
+    return policy, verdict, False, False, agreeing
+
+
 def tally(
     sources: Mapping[str, Sequence[Adjudication]],
     *,
@@ -208,38 +234,21 @@ def tally(
             sorted({rec.rubric_version for _, rec in group if rec.rubric_version})
         )
 
-        cal_values = [rec.calibrated for _, rec in scored]
-        if any(v is False for v in cal_values):
-            calibrated = False
-        elif any(v is None for v in cal_values):
-            calibrated = None
-        elif cal_values:
-            calibrated = True
-        else:
-            calibrated = None
+        calibrated = _calibrated_flag(scored)
 
         is_split = len(verdict_counts) > 1
         if is_split:
             split += 1
 
-        if not scored:
-            policy, verdict, unscored_flag, contested_flag = "no-verdict", "", True, False
+        policy, verdict, unscored_flag, contested_flag, agreeing = _classify_verdicts(
+            scored, verdict_counts
+        )
+        if policy == "no-verdict":
             no_verdict += 1
-            agreeing = []
-        else:
-            most_common = verdict_counts.most_common()
-            tied = len(most_common) > 1 and most_common[0][1] == most_common[1][1]
-            if tied:
-                policy, verdict, unscored_flag, contested_flag = "contested", "", True, True
-                contested += 1
-                agreeing = scored
-            else:
-                verdict = most_common[0][0]
-                policy = "unanimous" if len(verdict_counts) == 1 else "majority"
-                unscored_flag = contested_flag = False
-                if policy == "unanimous":
-                    unanimous += 1
-                agreeing = [(label, rec) for label, rec in scored if rec.verdict == verdict]
+        elif policy == "contested":
+            contested += 1
+        elif policy == "unanimous":
+            unanimous += 1
 
         scores = [rec.score for _, rec in scored]
         score_range = (min(scores), max(scores)) if scores else (0, 0)

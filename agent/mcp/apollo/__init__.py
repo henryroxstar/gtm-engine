@@ -122,7 +122,7 @@ web (unverified)", it never breaks the run or the SDK ↔ MCP connection.
    **If you set ``APOLLO_API_KEY``, treat the first run as a smoke test:** confirm
    each tool returns real data before trusting the enrichment waterfall, and set
    ``APOLLO_MONTHLY_CREDIT_CAP`` at the same time. Tracked in ``PENDING.md``
-   ("Apollo — live verification gap").
+   ("Live Staging Provider Key Verification").
 
 Run it with::
 

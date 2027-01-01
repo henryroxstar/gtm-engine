@@ -13,14 +13,12 @@ functions and produces the same staged bundle under `profiles/.staging/<slug>/`.
 between surfaces is **interaction fidelity** — how the interview and review gate are presented to a
 human — never the output contract. That difference is by design, not a bug to fix.
 
-## The four surfaces
+## Available surfaces
 
 | Surface | Adapter | Interview | Review gate | Notes |
 |---|---|---|---|---|
 | **Claude Code** (default) | `plugin/skills/setup/` + [`agent/onboard_cli.py`](../agent/onboard_cli.py) | `AskUserQuestion` (interactive, gap-only) | voice sample + open staged files in chat | richest surface — this is where a founder should be sent by default |
 | VPS / Telegram | [`cockpit/onboarding.py`](../cockpit/onboarding.py) (`/onboard`, `/onboard_confirm`, `/onboard_cancel`) | text prompts, single-shot (no gap-by-gap interview) | text confirm (`/onboard_confirm <draft_id> <name>`) | inherits every render/placeholder/collision fix for free — same engine, no separate maintenance |
-| API | `backend/routers/onboard.py` (`POST /onboard`, `GET /onboard/{id}/diff`, `POST /onboard/{id}/promote`) | programmatic — no gap-filling Q&A | `GET /onboard/{id}/diff` (staged vs. live) | caller `POST`s a source (`url`/`file`/`text`), the endpoint runs `ingest → extract → render → stage` server-side (same as Telegram) and returns `gaps[]` in the response for the caller to handle |
-| MCP | not built — future ~1-task adapter | programmatic | — | same engine when added; not a new engine |
 
 - **Claude Code** is the only surface with a real gap-interview (`AskUserQuestion`) and inline
   low-confidence flagging at the review gate — see "Step 3 — A few quick questions" and
@@ -29,16 +27,6 @@ human — never the output contract. That difference is by design, not a bug to 
 - **Telegram** collects a URL or pasted text, stages a draft, and asks for a one-line
   `/onboard_confirm` — there is no per-gap interview loop. A founder onboarding over Telegram will
   see more unresolved `gaps[]` in the staged files than one who went through Claude Code.
-- **API** and **MCP** are programmatic: no human interview step at all. The API caller still just
-  posts a source (a URL, an uploaded file, or pasted text) — the same `ingest → extract → render →
-  stage` pipeline runs server-side and hands back `draft_id`, `staged_files`, `confidence`, and
-  `gaps[]` in the response (`OnboardIngestResponse`). There is no endpoint that expects a
-  pre-built `ProfileDraft` JSON from the caller; the caller decides what to do with any returned
-  `gaps[]` (re-call `POST /onboard/{draft_id}/product/{slug}/extract` with another source, or just
-  accept the gaps and promote).
-
-No one should expect the Telegram flow to feel like Claude Code, or the API to prompt for
-anything — same contract and output, different interaction richness.
 
 ## Cross-surface resume
 
@@ -61,15 +49,9 @@ deployment**, because staging lives on a filesystem, not a shared service:
 - **A quick draft from the VPS, no laptop session open** — use Telegram `/onboard <url|text>`,
   then review the staged files yourself before `/onboard_confirm`. Expect more `gaps[]` to remain
   unresolved than the Claude Code path.
-- **Scripted / bulk onboarding, or integrating onboarding into another product** — use the API.
-  `POST` a URL/file/text source per company; there's no interactive interview, so plan to either
-  re-extract on the returned `gaps[]` or accept them and promote as-is.
-- **MCP** — not available yet.
 
 ## `/wizard` vs. `/onboard` (Telegram naming overlap)
 
-These are different flows and don't conflict: `/onboard` (this doc) **creates** a new profile from
-a URL/text source. `/wizard` (also in `cockpit/onboarding.py`) **updates** an existing profile via
-a short guided Q&A. If you already have a profile and want to change a few answers, use `/wizard`;
-if you're standing up a brand-new company profile, use `/onboard` (or, preferably, the Claude Code
-`setup` skill).
+`/wizard` was **permanently removed** as a profile writer (`PRD-075` A1-R19; see [`RULES.md`](RULES.md) "The Telegram `/wizard` no longer writes `profiles/`"). Typing `/wizard` in Telegram refuses immediately and directs operators to the Claude Code `setup` skill on a laptop; on the operator VPS, `./profiles` is mounted read-only into `gtm-agent`.
+
+Use `/onboard <url|text>` (followed by `/onboard_confirm`) when staging a draft from Telegram, the Claude Code `setup` skill for interactive gap-filled onboarding, or the hosted API (`POST /v1/onboard` + `PATCH /v1/profiles/{slug}/structured`) for app-driven onboarding and profile updates.

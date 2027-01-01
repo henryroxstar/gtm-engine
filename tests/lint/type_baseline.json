@@ -1,0 +1,4 @@
+{
+  "_about": "Type-error baseline for tests/lint/type_gate.py: one key per 'file | rule | message' with its count, no line numbers. Regenerate with `uv run python tests/lint/type_gate.py --write-baseline`; it may only grow with a dated reason in the commit message.",
+  "entries": {}
+}

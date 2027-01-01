@@ -16,9 +16,19 @@ from __future__ import annotations
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from gtm_core.capabilities import Entitlement
 from gtm_core.models import resolve_model
+from gtm_core.packs._inputs_parse import (
+    parse_context_section,
+    parse_integrations_section,
+    parse_knowledge_section,
+    parse_settings_section,
+)
+from gtm_core.packs.effort_rules import EffortLevel, LatencyClass, validate_node_effort_and_tier
+from gtm_core.packs.input_limits import LINE_MAX_LENGTH
+from gtm_core.paths import _safe_segment
 from gtm_core.skills.registry import all_skills
 
 _VALID_SETTING_SOURCES = frozenset({"ask", "derive"})
@@ -31,14 +41,11 @@ _VALID_MIN_ENTITLEMENTS = frozenset(e.value for e in Entitlement if e is not Ent
 # (agent/publish_dispatch.py, agent/publish.py) and "email_enroll" (agent/email_dispatch.py,
 # the Saleshandy lead-enrollment PII egress). Adding a third value is the same class of
 # change as adding one of these two: it needs its own Python dispatcher, its own tool-level
-# denial in agent/permissions.py, and backend Gate-2 branching in
-# backend/services/runs/pack_executor.py — never just flipping this set.
+# denial in agent/permissions.py, and Gate-2 branching in the runner — never just flipping this set.
 # The closed set of declared external effects. Widening it is the same class of change as
 # adding a publish path, never a rule tweak: each value pairs with its OWN Python-only
 # dispatcher and its OWN tool-level denial in agent/permissions.py, and it must be widened
-# in all FOUR places that hardcode it — here, `backend/services/runs/gate_kinds.py`, the
-# `run_gates.gate` SQL CHECK, and `schemas/run-event.schema.json`. Widening three of four
-# is a silent approve-and-skip on the fourth (`tests/contracts/test_closed_sets_agree.py`).
+# in all places that hardcode it (`tests/contracts/test_closed_sets_agree.py`).
 #
 # `dnc_add` added 2026-09-21 (SC9), ADD ONLY: no removal effect exists or may be added,
 # because nothing in this system may un-suppress a person who opted out.
@@ -52,7 +59,31 @@ _ALLOWED_EGRESS_SCOPES = frozenset({"capture_manifest"})
 
 # The closed set of third-party integration providers admissible in [[integrations]] (BYOK).
 # Parity held by tests/contracts/test_integration_providers_agree.py against backend ProviderType.
-_VALID_INTEGRATION_PROVIDERS = frozenset({"saleshandy", "apollo", "rocketreach", "syften"})
+_VALID_INTEGRATION_PROVIDERS = frozenset(
+    {"saleshandy", "instantly", "smartlead", "lemlist", "apollo", "rocketreach", "syften"}
+)
+
+#: The closed set of MCP servers admissible in [[nodes]].mcp_servers
+_VALID_MCP_SERVERS = frozenset(
+    {
+        "news",
+        "google",
+        "worker",
+        "vision",
+        "judge",
+        "gemini_image",
+        "higgsfield_video",
+        "tts",
+        "deck",
+        "firecrawl",
+        "rocketreach",
+        "apollo",
+        "saleshandy",
+        "sequencer",
+        "syften",
+        "web_extract",
+    }
+)
 
 
 class PackValidationError(ValueError):
@@ -88,6 +119,13 @@ class PackNode:
     # refusal in `validate_node_semantics` has something to see; they are never satisfiable.
     revisable_from: tuple[str, ...] = ()
     max_visits: int | None = None
+    mcp_servers: tuple[str, ...] | None = None
+    # Files under `content/<profile>/` the node must leave behind; the executor fails the node
+    # when one is missing or empty (client issue #415: a run "completed" having saved nothing).
+    outputs: tuple[str, ...] = ()
+    effort: EffortLevel | None = None
+    latency_class: LatencyClass | None = None
+    role_override_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -95,7 +133,7 @@ class PackGraph:
     """A validated pack graph — pure data, loaded from ``packs/<pack>/graphs/<variant>.toml``.
 
     ``title``/``description``/``min_entitlement`` are optional API-layer annotations
-    (pack-descriptor.schema.json): human display strings and the minimum entitlement tier
+    (graph metadata): human display strings and the minimum entitlement tier
     required to run the variant. Absent on packs that never declare them; enforcement of
     ``min_entitlement`` is the pack API's job — the engine ignores it.
     """
@@ -152,7 +190,8 @@ def validate_node_semantics(nodes: tuple[PackNode, ...]) -> None:
     (unknown skill/role, unsafe gate, side effect on an ungated node, a revision back-edge
     the engine cannot run).
     """
-    known_skill_names = {s.name for s in all_skills()}
+    skills_by_name = {s.name: s for s in all_skills()}
+    known_skill_names = set(skills_by_name)
     for n in nodes:
         if n.revisable_from or n.max_visits is not None:
             raise PackValidationError(
@@ -171,9 +210,20 @@ def validate_node_semantics(nodes: tuple[PackNode, ...]) -> None:
                 "unknown_skill", f"node {n.id!r} references unknown skill {n.skill!r}"
             )
         try:
-            resolve_model(n.model_role)
+            model_spec = resolve_model(n.model_role)
         except ValueError as exc:
             raise PackValidationError("unknown_model_role", f"node {n.id!r}: {exc}") from exc
+        validate_node_effort_and_tier(
+            node_id=n.id,
+            model_role=n.model_role,
+            spec=model_spec,
+            skill_name=n.skill,
+            effort=n.effort,
+            latency_class=n.latency_class,
+            role_override_reason=n.role_override_reason,
+            skills_by_name=skills_by_name,
+            error_cls=PackValidationError,
+        )
         if (
             n.gate
             and n.external_effect is not None
@@ -213,6 +263,26 @@ def validate_node_semantics(nodes: tuple[PackNode, ...]) -> None:
                 "gated, so gate=false nodes are side-effect-free by construction "
                 "(pack-descriptor contract)",
             )
+        if n.mcp_servers is not None:
+            if not isinstance(n.mcp_servers, (tuple, list)) or not all(
+                isinstance(s, str) for s in n.mcp_servers
+            ):
+                raise PackValidationError(
+                    "invalid_mcp_servers", f"node {n.id!r}: mcp_servers must be a list of strings"
+                )
+            for s in n.mcp_servers:
+                if s not in _VALID_MCP_SERVERS:
+                    raise PackValidationError(
+                        "unknown_mcp_server",
+                        f"node {n.id!r}: unknown mcp server {s!r} (must be one of {sorted(_VALID_MCP_SERVERS)})",
+                    )
+        for o in n.outputs:
+            if not isinstance(o, str) or not o or o.startswith(("/", "~")) or ".." in o.split("/"):
+                raise PackValidationError(
+                    "invalid_outputs",
+                    f"node {n.id!r}: outputs must be non-empty relative paths under the "
+                    f"profile's content tree, got {o!r}",
+                )
 
 
 def _read_internal_and_scope(path: Path, raw: dict) -> tuple[bool, str | None]:
@@ -248,6 +318,17 @@ def _build_node(raw: dict) -> PackNode:
     # by the same single rule.
     revisable_from = tuple(raw.get("revisable_from", ()))
     max_visits = raw.get("max_visits")
+    raw_mcp = raw.get("mcp_servers")
+    if raw_mcp is not None and not isinstance(raw_mcp, (list, tuple)):
+        raise PackValidationError(
+            "invalid_mcp_servers", f"node {node_id!r}: mcp_servers must be a list of strings"
+        )
+    mcp_servers = tuple(raw_mcp) if raw_mcp is not None else None
+    raw_outputs = raw.get("outputs", ())
+    if not isinstance(raw_outputs, (list, tuple)):
+        raise PackValidationError(
+            "invalid_outputs", f"node {node_id!r}: outputs must be a list of relative paths"
+        )
     return PackNode(
         id=node_id,
         depends_on=tuple(raw.get("depends_on", ())),
@@ -258,6 +339,11 @@ def _build_node(raw: dict) -> PackNode:
         external_effect=raw.get("external_effect"),
         revisable_from=revisable_from,
         max_visits=max_visits,
+        mcp_servers=mcp_servers,
+        outputs=tuple(raw_outputs),
+        effort=raw.get("effort"),
+        latency_class=raw.get("latency_class"),
+        role_override_reason=raw.get("role_override_reason"),
     )
 
 
@@ -269,7 +355,8 @@ def load_pack_graph(path: Path) -> PackGraph:
     ``model_role``, an unknown ``skill``, any ``revisable_from``/``max_visits``
     declaration (the engine cannot run a revision back-edge), ``gate=true`` combined with an
     ``external_effect`` outside ``_ALLOWED_EXTERNAL_EFFECTS`` (``"publish"``/``"email_enroll"``),
-    an ``external_effect`` on a non-gated node, or an unknown ``min_entitlement``.
+    an ``external_effect`` on a non-gated node, an ``outputs`` entry that is not a relative
+    path inside the content tree, or an unknown ``min_entitlement``.
     """
     with Path(path).open("rb") as f:
         raw = tomllib.load(f)
@@ -329,6 +416,8 @@ class PackInputSetting:
     key: str
     source: str  # "ask" | "derive"
     required: bool = False
+    variants: tuple[str, ...] = ()
+    max_length: int = LINE_MAX_LENGTH  # characters (code points), see input_limits.py
 
 
 @dataclass(frozen=True)
@@ -336,13 +425,23 @@ class PackInputKnowledge:
     topic: str
     required: bool = False
     freshness: str = "evergreen"  # "evergreen" | "90d"
+    variants: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class PackInputContext:
+    """One caller-supplied context slot, declared for the variants named in ``variants``.
+
+    ``variants`` defaults to ``()`` only so a slot can be built in code without naming one; the
+    loader refuses an ``inputs.toml`` entry that does not name at least one
+    (``missing_context_variants``). A slot's text is appended to EVERY node's prompt of each variant
+    it names, so :func:`validate_context_variants` admits only variants whose nodes are all
+    ``brain_plan``."""
+
     name: str
     required: bool = False
     max_bytes: int | None = None
+    variants: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -351,12 +450,43 @@ class PackInputIntegration:
     required: bool = True
 
 
+# The closed set of ``requires`` values a ``[scope]`` table may declare. "ready": the run must name
+# a product that is selectable now (the default product, or a second product holding all its files).
+# "declared": any declared non-default product, however far along (the intake run that builds one).
+_VALID_SCOPE_REQUIRES = frozenset({"ready", "declared"})
+# Every top-level table `inputs.toml` may hold. Anything else used to be ignored silently, which
+# let a misspelt `[sttings]` or a tenant-invented table pass for a declaration it was not.
+_VALID_INPUTS_TABLES = frozenset({"settings", "knowledge", "context", "integrations", "scope"})
+# The run-input key a `[scope]` pack reserves for the product choice; a `settings` entry of the same
+# name would be filled from PROFILE.md, which is exactly the ambient product `scope` exists to avoid.
+_SCOPE_RESERVED_KEY = "product"
+
+
+@dataclass(frozen=True)
+class PackInputScope:
+    """The pack's runs are for ONE product, named by the caller (``inputs.product``), never defaulted."""
+
+    requires: str  # "ready" | "declared"
+
+
 @dataclass(frozen=True)
 class PackInputs:
     settings: tuple[PackInputSetting, ...] = ()
     knowledge: tuple[PackInputKnowledge, ...] = ()
     context: tuple[PackInputContext, ...] = ()
     integrations: tuple[PackInputIntegration, ...] = ()
+    scope: PackInputScope | None = None
+
+    def context_for(self, variant: str) -> tuple[PackInputContext, ...]:
+        """The context slots declared for ``variant`` and no other: the only view a run or a
+        descriptor of that variant may read, so a slot never reaches a variant that did not name it."""
+        return tuple(c for c in self.context if variant in c.variants)
+
+    def knowledge_for(self, variant: str) -> tuple[PackInputKnowledge, ...]:
+        return tuple(k for k in self.knowledge if not k.variants or variant in k.variants)
+
+    def settings_for(self, variant: str) -> tuple[PackInputSetting, ...]:
+        return tuple(s for s in self.settings if not s.variants or variant in s.variants)
 
 
 def capability_slugs_for_pack(pack: PackGraph) -> frozenset[str]:
@@ -378,12 +508,68 @@ def capability_slugs_for_pack(pack: PackGraph) -> frozenset[str]:
     return frozenset(slugs)
 
 
+def _read_scope(path: Path, raw: dict) -> PackInputScope | None:
+    """The optional ``[scope]`` table: exactly one key, ``requires``, from a closed set.
+
+    Also refuses any top-level table ``inputs.toml`` does not define (``unknown_inputs_table``)."""
+    unknown_tables = sorted(set(raw) - _VALID_INPUTS_TABLES)
+    if unknown_tables:
+        raise PackValidationError(
+            "unknown_inputs_table",
+            f"{path}: unknown table(s) {unknown_tables} (must be one of "
+            f"{sorted(_VALID_INPUTS_TABLES)})",
+        )
+    if "scope" not in raw:
+        return None
+    table = raw["scope"]
+    if not isinstance(table, dict) or set(table) != {"requires"}:
+        raise PackValidationError(
+            "invalid_scope", f"{path}: [scope] must be a table holding exactly one key, 'requires'"
+        )
+    requires = table["requires"]
+    if not isinstance(requires, str) or requires not in _VALID_SCOPE_REQUIRES:
+        raise PackValidationError(
+            "invalid_scope",
+            f"{path}: scope.requires={requires!r} not in {sorted(_VALID_SCOPE_REQUIRES)}",
+        )
+    return PackInputScope(requires=requires)
+
+
+def _refuse_reserved_key(
+    path: Path, scope: PackInputScope | None, settings: list[PackInputSetting]
+) -> None:
+    if scope is not None and any(s.key == _SCOPE_RESERVED_KEY for s in settings):
+        raise PackValidationError(
+            "reserved_input_key",
+            f"{path}: settings key {_SCOPE_RESERVED_KEY!r} is reserved by [scope]: the product is "
+            "named by the caller and is never filled from the profile",
+        )
+
+
+def _read_context_variants(path: Path, name: str, raw_variants: object) -> tuple[str, ...]:
+    """A ``[[context]]`` entry's ``variants``: a non-empty list of bare graph-file stems."""
+    if not isinstance(raw_variants, list) or not raw_variants:
+        raise PackValidationError(
+            "missing_context_variants",
+            f"{path}: context.{name} must name the variants it is declared for, "
+            'e.g. variants = ["from-source"]',
+        )
+    for v in raw_variants:
+        try:
+            if not isinstance(v, str):
+                raise ValueError(f"context variant {v!r} must be a string")
+            _safe_segment(v, "context variant")
+        except ValueError as exc:
+            raise PackValidationError("invalid_context_variant", f"{path}: {exc}") from exc
+    return tuple(raw_variants)
+
+
 def load_pack_inputs(path: Path) -> PackInputs:
     """Load and fail-closed-validate a pack's ``inputs.toml`` (§5's two-class inputs).
 
-    A missing ``inputs.toml`` is a declared-no-inputs pack, not an error — two shipped
-    packs (prospecting, solution-architecture) have none, and the pack API must be able
-    to describe them. Malformed content still fails closed.
+    A missing ``inputs.toml`` is a declared-no-inputs pack, not an error: the pack API must be able
+    to describe it. Malformed content still fails closed, and so does a top-level table outside
+    ``_VALID_INPUTS_TABLES`` (``unknown_inputs_table``).
     """
     path = Path(path)
     if not path.exists():
@@ -391,87 +577,94 @@ def load_pack_inputs(path: Path) -> PackInputs:
     with path.open("rb") as f:
         raw = tomllib.load(f)
 
-    settings = []
-    for raw_s in raw.get("settings", []):
-        key = raw_s.get("key")
-        source = raw_s.get("source")
-        if not key:
-            raise PackValidationError("missing_key", f"{path}: a settings entry has no 'key'")
-        if source not in _VALID_SETTING_SOURCES:
-            raise PackValidationError(
-                "unknown_source",
-                f"settings.{key}: source={source!r} not in {sorted(_VALID_SETTING_SOURCES)}",
-            )
-        settings.append(
-            PackInputSetting(key=key, source=source, required=bool(raw_s.get("required", False)))
-        )
+    scope = _read_scope(path, raw)
+    settings = cast(
+        "tuple[PackInputSetting, ...]",
+        parse_settings_section(
+            path,
+            raw.get("settings", []),
+            valid_sources=_VALID_SETTING_SOURCES,
+            setting_cls=PackInputSetting,
+            error_cls=PackValidationError,
+        ),
+    )
+    knowledge = cast(
+        "tuple[PackInputKnowledge, ...]",
+        parse_knowledge_section(
+            path,
+            raw.get("knowledge", []),
+            valid_freshness=_VALID_FRESHNESS,
+            knowledge_cls=PackInputKnowledge,
+            error_cls=PackValidationError,
+        ),
+    )
+    context = cast(
+        "tuple[PackInputContext, ...]",
+        parse_context_section(
+            path,
+            raw.get("context", []),
+            read_variants=_read_context_variants,
+            context_cls=PackInputContext,
+            error_cls=PackValidationError,
+        ),
+    )
+    integrations = cast(
+        "tuple[PackInputIntegration, ...]",
+        parse_integrations_section(
+            path,
+            raw.get("integrations", []),
+            valid_providers=_VALID_INTEGRATION_PROVIDERS,
+            integration_cls=PackInputIntegration,
+            error_cls=PackValidationError,
+        ),
+    )
 
-    knowledge = []
-    for raw_k in raw.get("knowledge", []):
-        topic = raw_k.get("topic")
-        freshness = raw_k.get("freshness", "evergreen")
-        if not topic:
-            raise PackValidationError("missing_topic", f"{path}: a knowledge entry has no 'topic'")
-        if freshness not in _VALID_FRESHNESS:
-            raise PackValidationError(
-                "unknown_freshness",
-                f"knowledge.{topic}: freshness={freshness!r} not in {sorted(_VALID_FRESHNESS)}",
-            )
-        knowledge.append(
-            PackInputKnowledge(
-                topic=topic, required=bool(raw_k.get("required", False)), freshness=freshness
-            )
-        )
-
-    context = []
-    for raw_c in raw.get("context", []):
-        name = raw_c.get("name")
-        if not name:
-            raise PackValidationError(
-                "missing_context_name", f"{path}: a context entry has no 'name'"
-            )
-        from gtm_core.paths import _safe_segment
-
-        try:
-            _safe_segment(name, "context name")
-        except ValueError as exc:
-            raise PackValidationError("invalid_context_name", f"{path}: {exc}") from exc
-        max_bytes = raw_c.get("max_bytes")
-        if max_bytes is not None and (not isinstance(max_bytes, int) or max_bytes <= 0):
-            raise PackValidationError(
-                "invalid_max_bytes",
-                f"context.{name}: max_bytes={max_bytes!r} must be a positive integer",
-            )
-        context.append(
-            PackInputContext(
-                name=name,
-                required=bool(raw_c.get("required", False)),
-                max_bytes=max_bytes,
-            )
-        )
-
-    integrations = []
-    for raw_i in raw.get("integrations", []):
-        provider = raw_i.get("provider")
-        if not provider:
-            raise PackValidationError(
-                "missing_provider", f"{path}: an integrations entry has no 'provider'"
-            )
-        if provider not in _VALID_INTEGRATION_PROVIDERS:
-            raise PackValidationError(
-                "unknown_provider",
-                f"integrations.{provider}: provider={provider!r} not in {sorted(_VALID_INTEGRATION_PROVIDERS)}",
-            )
-        integrations.append(
-            PackInputIntegration(
-                provider=provider,
-                required=bool(raw_i.get("required", True)),
-            )
-        )
+    _refuse_reserved_key(path, scope, list(settings))
 
     return PackInputs(
-        settings=tuple(settings),
-        knowledge=tuple(knowledge),
-        context=tuple(context),
-        integrations=tuple(integrations),
+        settings=settings,
+        knowledge=knowledge,
+        context=context,
+        integrations=integrations,
+        scope=scope,
     )
+
+
+def refuse_context_on_non_brain_plan(variant: str, graph: PackGraph, inputs: PackInputs) -> None:
+    """Refuse ``graph`` when ``inputs`` declare context for ``variant`` and any node is not
+    ``brain_plan``, unless the declared context consists exclusively of non-PII signal slots
+    (e.g., ``signal_brief``). Context is appended to every node's prompt, so each receiving node may see
+    customer data, and a ``brain_radar`` node may run on a worker model."""
+    ctx_slots = inputs.context_for(variant)
+    if not ctx_slots:
+        return
+    if all(getattr(c, "name", str(c)) in {"signal_brief"} for c in ctx_slots):
+        return
+    for node in graph.nodes:
+        if node.model_role != "brain_plan":
+            raise PackValidationError(
+                "context_on_non_brain_plan_variant",
+                f"variant {variant!r} declares context, but node {node.id!r} has "
+                f"model_role={node.model_role!r}: context reaches every node's prompt, so a "
+                "variant that declares it must be brain_plan throughout",
+            )
+
+
+def validate_context_variants(pack_dir: Path, inputs: PackInputs) -> None:
+    """Cross-check a pack's ``[[context]]`` declarations against its graphs (``pack_dir/graphs``).
+
+    ``load_pack_inputs`` sees one file, so the join lives here. Raises
+    :class:`PackValidationError`: ``unknown_context_variant`` when a declared variant has no graph,
+    ``context_on_non_brain_plan_variant`` when any node of a declared variant is not ``brain_plan``.
+    """
+    graphs_dir = Path(pack_dir) / "graphs"
+    variants = {p.stem: p for p in sorted(graphs_dir.glob("*.toml"))} if graphs_dir.is_dir() else {}
+    for decl in inputs.context:
+        for variant in decl.variants:
+            if variant not in variants:
+                raise PackValidationError(
+                    "unknown_context_variant",
+                    f"{pack_dir}: context.{decl.name} names variant {variant!r}, which has no "
+                    f"graph under {graphs_dir}",
+                )
+            refuse_context_on_non_brain_plan(variant, load_pack_graph(variants[variant]), inputs)

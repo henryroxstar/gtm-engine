@@ -8,7 +8,7 @@
 > follow-ups** attached to a campaign (sent to non-repliers on a schedule). There is no separate
 > server-side sequence object the way Saleshandy/Apollo have one — the campaign *is* the unit, and it
 > lives against the mailbox. Because sends originate from the user's own Gmail, deliverability and
-> daily-send limits are Gmail's, and warmup/domain discipline from `docs/email-deliverability.md`
+> daily-send limits are Gmail's, and warmup/domain discipline from `docs/playbooks/email-deliverability.md`
 > matters even more.
 
 ## The one rule (unchanged)

@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import re
 from pathlib import Path
+from typing import TypeGuard
 
 from gtm_core import email_campaign_dashboard as gd
 from tests.contracts.test_dashboard_ps20_trust import _stats, _strip
@@ -33,7 +34,12 @@ _RENDER_PATH = (
     "freshness.py",
     "forecast.py",
     "format.py",
-    "styles.py",
+    # PI-R4.1 Batch 6.10a: styles.py became a package; every submodule stays on the render
+    # path (the css_* halves are pure literals, but the gate reads them like any view).
+    "styles/__init__.py",
+    "styles/css_top.py",
+    "styles/css_bottom.py",
+    "styles/render.py",
     "filters.py",
     "provenance.py",
     "banner.py",
@@ -135,9 +141,10 @@ def _star_modules(tree: ast.AST) -> list[str]:
 
 
 def _str_arg(call: ast.Call, index: int) -> str | None:
-    if len(call.args) > index and isinstance(call.args[index], ast.Constant):
-        value = call.args[index].value
-        return value if isinstance(value, str) else None
+    if len(call.args) > index:
+        arg = call.args[index]
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            return arg.value
     return None
 
 
@@ -158,7 +165,7 @@ class _ClockVisitor(ast.NodeVisitor):
         self.generic_visit(node)
         self.scope.pop()
 
-    def visit_FunctionDef(self, node):
+    def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self._scoped(node.name, node)
 
     visit_AsyncFunctionDef = visit_FunctionDef
@@ -181,7 +188,7 @@ class _ClockVisitor(ast.NodeVisitor):
                     return candidate
         return head + (f".{rest}" if rest else "")
 
-    def _is_getattr(self, node: ast.AST) -> bool:
+    def _is_getattr(self, node: ast.AST) -> TypeGuard[ast.Call]:
         return (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
@@ -211,7 +218,9 @@ class _ClockVisitor(ast.NodeVisitor):
                 parts.append(node.attr)
                 node = node.value
             elif self._is_getattr(node):
-                parts.append(_str_arg(node, 1))
+                attr = _str_arg(node, 1)
+                assert attr is not None  # _is_getattr already checked this
+                parts.append(attr)
                 node = node.args[0]
             else:
                 break
@@ -625,7 +634,7 @@ def test_the_forecast_names_the_start_date_it_assumes(tmp_path):
     s = _schedule(m)
     assert s["starts"] == expected.isoformat()
     sentence, why = when_done(m)
-    assert why is None
+    assert why is None and sentence is not None
     assert expected.isoformat() in sentence
     from gtm_core.email_campaign_dashboard.forecast import _forecast_block
 

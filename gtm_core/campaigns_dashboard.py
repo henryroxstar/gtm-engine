@@ -203,7 +203,7 @@ def _auto_targets(m: dict, seqs: list[dict]) -> tuple[dict, dict]:
         "replies": f"{people:,} people x {rate:.1%}",
     }
     if all(steps for _, steps in loaded):
-        targets["emails"] = sum(n * steps for n, steps in loaded)
+        targets["emails"] = sum(n * steps for n, steps in loaded if steps is not None)
         how["emails"] = " + ".join(f"{n:,} x {steps}" for n, steps in loaded) + " emails"
     return targets, how
 

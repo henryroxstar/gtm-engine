@@ -83,12 +83,19 @@ def input_paths(profile: str, content_root: Path) -> dict[str, Path]:
     same-day edit there can leave a count out of date until the checks run again. That can
     only mislead the lede, never the send: the enrollment gate runs again, on its own, at
     the moment anything is loaded."""
-    return {
+    from .suppression import workspace_ledger_of
+
+    paths = {
         "list": ready_to_load(profile, content_root),
         "sorted": evals_dir(profile, content_root) / "lanes-state.jsonl",
         "ledger": latest_path(profile, content_root),
         "suppression": suppression_ledger(profile, content_root),
     }
+    # On C1 the gate also reads the workspace ledger (PRD-075 A1-R13.6): another company's opt-out
+    # changes the answer.
+    if (ws := workspace_ledger_of(content_root)) is not None:
+        paths["workspace_suppression"] = ws
+    return paths
 
 
 def _fingerprint(path: Path) -> list[int] | None:
@@ -289,9 +296,9 @@ def compute_readiness(
     the gate would refuse. ``groups`` is ``preflight_report._lane_groups(rows)`` — passed
     in, so the partition has one implementation and this module no import cycle."""
     from .finding_budget import WARN_BUDGET
-    from .suppression import load_index
+    from .suppression import load_suppression_index
 
-    index = load_index(suppression_ledger(profile, content_root))
+    index = load_suppression_index(profile, content_root)
     lanes = [
         _lane_readiness(
             lane,

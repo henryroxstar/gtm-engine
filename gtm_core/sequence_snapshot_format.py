@@ -57,8 +57,10 @@ def figures_of(row: dict) -> dict[str, int | None]:
     reports ``delivered`` when it carries ``emails.status.delivered``: that is the counter the
     sends ledger reads, so a fall in it must not go unseen because the rest of the row is thin.
     """
-    emails = row.get("emails") if isinstance(row.get("emails"), dict) else {}
-    status = emails.get("status") if isinstance(emails.get("status"), dict) else {}
+    emails_raw = row.get("emails")
+    emails = emails_raw if isinstance(emails_raw, dict) else {}
+    status_raw = emails.get("status")
+    status = status_raw if isinstance(status_raw, dict) else {}
     if isinstance(row.get("prospects"), list):
         p0 = (
             row["prospects"][0]
@@ -171,12 +173,15 @@ def file_meta(raw) -> dict:
     top = raw.get("fetched")
     meta["file_date"] = top if isinstance(top, str) and top else None
     if raw.get("format") == FORMAT:
-        stamps = raw.get("stamps") if isinstance(raw.get("stamps"), dict) else {}
-        inherited = raw.get("inherited") if isinstance(raw.get("inherited"), list) else []
+        stamps_raw = raw.get("stamps")
+        stamps = stamps_raw if isinstance(stamps_raw, dict) else {}
+        inherited_raw = raw.get("inherited")
+        inherited = inherited_raw if isinstance(inherited_raw, list) else []
         falls, falls_ok = _checked_falls(raw.get("falls"))
         restamped, restamped_ok = _checked_restamped(raw.get("restamped"))
         notes_ok = falls_ok and restamped_ok
-        hashes = raw.get("payload_sha256") if isinstance(raw.get("payload_sha256"), dict) else {}
+        hashes_raw = raw.get("payload_sha256")
+        hashes = hashes_raw if isinstance(hashes_raw, dict) else {}
         meta.update(
             tool_written=True,
             edited=raw.get("body_sha256") != body_digest(raw) or not notes_ok,

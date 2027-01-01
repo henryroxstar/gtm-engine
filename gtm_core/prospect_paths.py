@@ -34,6 +34,8 @@ __all__ = [
     "ready_to_load",
     "needs_verification",
     "suppression_ledger",
+    "workspace_suppression_ledger",
+    "WORKSPACE_DIRNAME",
     "adjudications_dir",
     "adjudication_records",
     "outcomes_jsonl",
@@ -44,6 +46,7 @@ __all__ = [
     "run_summary_json",
     "archive_dir",
     "LEGACY_SUPPRESSION_LEDGERS",
+    "misplaced_suppression_ledgers",
     "main",
 ]
 
@@ -94,6 +97,26 @@ def suppression_ledger(profile: str, content_root: Path | None = None) -> Path:
     return pool_dir(profile, content_root) / "suppression.csv"
 
 
+#: The reserved folder under a hosted (C1) workspace content root that holds workspace-wide state. It can
+#: never be a company slug (``agent/onboard/slug.py``, ``gtm_core.paths._safe_segment``).
+WORKSPACE_DIRNAME = "_workspace"
+
+
+def workspace_suppression_ledger(content_root: Path) -> Path:
+    """The C1 workspace opt-out ledger (PRD-075 A1-R13.4): every company in the workspace honours it.
+
+    ``content_root`` is required, never defaulted: on C2/C3 one content root holds unrelated tenants, and a
+    default would quietly give them a shared ledger. Only a hosted workspace's content root has one.
+
+    Raises ``gtm_core.suppression.WorkspaceLedgerUnsafe`` when the folder or file is a symlink or resolves
+    outside ``content_root``: a planted link would mix two workspaces' opt-outs.
+    """
+    from .suppression import refuse_unsafe_workspace_ledger
+
+    root = Path(content_root)
+    return refuse_unsafe_workspace_ledger(root, root / WORKSPACE_DIRNAME / "suppression.csv")
+
+
 #: Spellings that shipped before this module existed, newest-wrong-guess first.
 #: Only ever *read* from, so an exclusion written to the wrong place still keeps a
 #: person out of a send while the operator reconciles the files. Never written to.
@@ -104,6 +127,16 @@ def legacy_suppression_ledgers(profile: str, content_root: Path | None = None) -
     base = prospects_dir(profile, content_root)
     canonical = suppression_ledger(profile, content_root)
     return [p for name in LEGACY_SUPPRESSION_LEDGERS if (p := base / name) != canonical]
+
+
+def misplaced_suppression_ledgers(profile: str, content_root: Path | None = None) -> list[Path]:
+    """Where opt-outs were *written* before the one path was fixed (PRD-075 A1-R13.1).
+
+    The API, ``dnc_add`` and ``dnc_adapter`` wrote ``prospects/.pool/suppression.csv`` while every gate
+    read :func:`suppression_ledger`. Nothing writes here any more; ``gtm_core.suppression fold`` moves
+    what is left into the canonical file. Never read by a gate.
+    """
+    return [prospects_dir(profile, content_root) / ".pool" / "suppression.csv"]
 
 
 def adjudications_dir(profile: str, content_root: Path | None = None) -> Path:
@@ -179,7 +212,12 @@ def run_state_json(
 
 
 def run_summary_json(profile: str, content_root: Path | None = None) -> Path:
-    """Machine-readable structured summary of the last completed prospect run."""
+    """Machine-readable structured summary of the last completed prospect run.
+
+    One file for every product: it is the prospect step's declared output (the step fails
+    ``outputs_missing`` without it) and the run API reads it, matching on the run id. A per-product
+    name would make every second-product run fail that check after the paid step.
+    """
     return prospects_dir(profile, content_root) / "run_summary.json"
 
 

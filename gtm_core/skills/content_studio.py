@@ -4,7 +4,7 @@ Prompt body: plugin/skills/content-studio/body_template.md (verbatim).
 SKILL.md is generated from this manifest by gtm_core.skills.codegen.
 
 **Direct-response patterns (0.6.0, 2026-09-14).**
-When `item.goal == "conversion"`, Step 1 loads `docs/direct-response-patterns.md`
+When `item.goal == "conversion"`, Step 1 loads `docs/playbooks/direct-response-patterns.md`
 to structure written copy around the 5 B2B desire frameworks and dual-action platform bridges.
 """
 
@@ -19,6 +19,6 @@ SKILL = GTMSkill(
     version="0.6.0",
     phase="2",
     description=(
-        'Draft platform-native social copy across LinkedIn, X, and Instagram matching company voice and approved content plans. Trigger when the user says "write the post", "draft content for [item]", "generate copy for the plan", or as the studio stage of the content pipeline.'
+        'Draft platform-native LinkedIn, X, and Instagram copy matching voice and approved plans. Not for planning. Trigger when the user says "write the post", "draft content for [item]".'
     ),
 )

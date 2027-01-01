@@ -1,27 +1,24 @@
 ---
 name: video-router
 description: >-
-  Single front-door orchestrator for all video creation and clipping: analyzes requirements,
-  existing footage, and engine readiness to route into the optimal production lane. Trigger
-  when the user says "make a video", "create a video", "turn this into a short", "I want a
-  reel", "make a demo clip", "clip my video", "repurpose this recording", "make a product
-  film", or "which video lane should I use".
+  Route any video request to the right production lane based on footage and goals. Trigger
+  when the user says "make a video", "I want a reel", "clip my video", "make a demo clip".
 metadata:
   version: "0.8.0"
   phase: "6"
   capability_tier: core
+  latency_class: instant
 ---
 This capability is part of the hosted GTM Engine and is not included in this copy.
 
 Tell the user in one plain sentence: "Video and visual rendering are part of the hosted
-product, so I can't do this step here. I can still write the script and the storyboard if
-that helps." Then stop. Do not improvise a replacement and do not fall back to another skill
-(an improvised substitute would spend budget on something the pack does not specify).
+product, so I can't do this step here." Then stop. Do not improvise a replacement and do not fall back to
+another skill (an improvised substitute would spend budget on something the pack does not specify).
 
 Its declared interface is above (`video-router`, tier `core`).
 
 See `docs/SKILLS.md` for the full skill roster.
-Docs it draws on that ship in this distribution: `docs/reference/provider-workflows.md`.
+Docs it draws on that ship in this distribution: `docs/reference/provider-workflows.md`, `docs/reference/vfx-content-strategies/README.md`, `docs/reference/vfx-content-strategies/vfx-vault-recipes-and-mechanics.md`.
 
 ## How to close this run (every surface)
 

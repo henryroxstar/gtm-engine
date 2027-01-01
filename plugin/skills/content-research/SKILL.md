@@ -9,6 +9,8 @@ metadata:
   version: "0.1.0"
   phase: "1"
   capability_tier: core
+  local_visibility: pack_stage
+  recommended_role: brain_radar
 ---
 
 # Content Research

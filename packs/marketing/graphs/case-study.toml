@@ -18,4 +18,5 @@ id = "case-study"
 model_role = "brain_plan"
 skill = "case-study"
 gate = true
+mcp_servers = ["firecrawl", "web_extract"]
 prompt = "Run the case-study skill for the named account. Resolve the evidence tier first (deployed / pilot / design-stage), mine the account folder for the solution design, discovery, and dossier, then build the claim ledger and present it for approval before drafting. Do not upgrade the tier on an assumption."

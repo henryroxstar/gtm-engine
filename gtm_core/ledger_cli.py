@@ -232,16 +232,7 @@ def _meter_render(led: Any, args: Any) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if (
-        "dispatch-intents" in argv
-    ):  # the intent ledger's operator CLI (F4) has its own argument grammar
-        i = argv.index("dispatch-intents")
-        root = Path(argv[argv.index("--repo-root") + 1]) if "--repo-root" in argv[:i] else None
-        from gtm_core.dispatch_intents_cli import main as dispatch_intents_main
-
-        return dispatch_intents_main(argv[i + 1 :], repo_root=root)
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gtm_core.ledger_cli",
         description="Write/read the per-profile content ledgers (history / costs / runs).",
@@ -310,132 +301,185 @@ def main(argv: list[str] | None = None) -> int:
     )
     rsv.add_argument("--note", default=None, help="Why this schedule was voided.")
 
+    lr = sub.add_parser("latency-report")
+    lr.add_argument("--profile", required=True)
+    lr.add_argument("--days", type=int, default=30, help="Trailing window in days (default 30).")
+    lr.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON summary.")
+    return parser
+
+
+def _cmd_append_history(led, args) -> int:
+    led.append_history(_load_json(args.payload))
+    print("ok")
+    return 0
+
+
+def _cmd_append_cost(led, args) -> int:
+    # Print the row AS WRITTEN, not "ok": the stamped `ts` is the row's natural key and is
+    # what a render manifest records as `cost_ledger_ts`. Returning "ok" meant the one value
+    # the caller needed next was thrown away at the point it was created.
+    print(json.dumps(led.append_cost(_load_json(args.payload)), ensure_ascii=False))
+    return 0
+
+
+def _cmd_write_run_manifest(led, args) -> int:
+    path = led.write_run_manifest(_load_json(args.payload))
+    print(str(path))
+    return 0
+
+
+def _cmd_denials(led, args) -> int:
+    print(json.dumps(led.denials_summary(days=args.days), ensure_ascii=False))
+    return 0
+
+
+def _cmd_record_manual_publish(led, args) -> int:
+    try:
+        asset = json.loads(args.asset.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise SystemExit(f"[ledger] asset not found: {args.asset}") from exc
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"[ledger] asset is not valid JSON: {exc}") from exc
+    body = asset.get("body")
+    if not isinstance(body, str) or not body.strip():
+        raise SystemExit(f"[ledger] asset {args.asset} has no non-empty 'body' to publish")
+    # Same bytes content-publish would send (the asset body + any media urls, verbatim),
+    # hashed with the same key the automated publisher uses → durable idempotency.
+    media = tuple(args.media)
+    digest = content_hash(body, media)
+    record = {
+        "event": "published",
+        "platform": args.platform,
+        "item_id": args.item_id,
+        "content_sha256": digest,
+        "manual": True,
+    }
+    if media:
+        record["media"] = list(media)
+    if args.source:
+        record["source"] = args.source
+    if args.url:
+        record["url"] = args.url
+    if args.ref:
+        record["ref"] = args.ref
+    led.append_history(record)
+    print(digest)
+    return 0
+
+
+def _cmd_record_schedule_void(led, args) -> int:
+    if args.content_sha256 and args.post:
+        raise SystemExit("[ledger] pass --content-sha256 OR --post, not both")
+    if args.content_sha256:
+        digest = args.content_sha256
+    elif args.post:
+        digest = content_hash(args.post, tuple(args.media))
+    else:
+        raise SystemExit("[ledger] record-schedule-void needs --content-sha256 or --post")
+    record = {"event": "schedule_voided", "content_sha256": digest}
+    if args.note:
+        record["note"] = args.note
+    led.append_history(record)
+    # The cancelled schedule never went out, so it must be re-approvable: release its publish
+    # intent too (F4) — otherwise the dispatch-intent ledger would block those bytes for ever.
+    from gtm_core.dispatch_intents import PUBLISH_SCOPE, FileIntentStore
+
+    asyncio.run(FileIntentStore(led).mark_removed(PUBLISH_SCOPE, [digest], actor="cli"))
+    print(digest)
+    return 0
+
+
+def _cmd_month_units(led, args) -> int:
+    total = led.month_unit_total(args.tool, args.unit, args.month)
+    over = args.cap is not None and total >= args.cap
+    print(
+        json.dumps(
+            {
+                "profile": args.profile,
+                "tool": args.tool,
+                "unit": args.unit,
+                "month": args.month or "current",
+                "total": total,
+                "cap": args.cap,
+                "over_cap": over,
+            }
+        )
+    )
+    return 2 if over else 0
+
+
+def _cmd_month_total(led, args) -> int:
+    total = led.month_cost_total(args.month)
+    over = args.cap is not None and total >= args.cap
+    print(
+        json.dumps(
+            {
+                "profile": args.profile,
+                "month": args.month or "current",
+                "total_usd": round(total, 4),
+                "cap_usd": args.cap,
+                "over_cap": over,
+            }
+        )
+    )
+    return 2 if over else 0
+
+
+def _cmd_reconcile_renders(led, args) -> int:
+    print(
+        json.dumps(
+            reconcile_renders(args.profile, month=args.month, repo_root=args.repo_root),
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _cmd_latency_report(led, args) -> int:
+    from .telemetry import render_latency_report
+
+    print(
+        render_latency_report(
+            led._costs_path,
+            profile=args.profile,
+            days=args.days,
+            as_json=bool(args.as_json),
+        )
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if (
+        "dispatch-intents" in argv
+    ):  # the intent ledger's operator CLI (F4) has its own argument grammar
+        i = argv.index("dispatch-intents")
+        root = Path(argv[argv.index("--repo-root") + 1]) if "--repo-root" in argv[:i] else None
+        from gtm_core.dispatch_intents_cli import main as dispatch_intents_main
+
+        return dispatch_intents_main(argv[i + 1 :], repo_root=root)
+    parser = _build_parser()
     args = parser.parse_args(argv)
     led = _ledgers(args)
-
-    if args.cmd == "append-history":
-        led.append_history(_load_json(args.payload))
-        print("ok")
-        return 0
-
-    if args.cmd == "append-cost":
-        # Print the row AS WRITTEN, not "ok": the stamped `ts` is the row's natural key and is
-        # what a render manifest records as `cost_ledger_ts`. Returning "ok" meant the one value
-        # the caller needed next was thrown away at the point it was created.
-        print(json.dumps(led.append_cost(_load_json(args.payload)), ensure_ascii=False))
-        return 0
-
-    if args.cmd == "meter-render":
-        return _meter_render(led, args)
-
-    if args.cmd == "write-run-manifest":
-        path = led.write_run_manifest(_load_json(args.payload))
-        print(str(path))
-        return 0
-
-    if args.cmd == "denials":
-        print(json.dumps(led.denials_summary(days=args.days), ensure_ascii=False))
-        return 0
-
-    if args.cmd == "record-manual-publish":
-        try:
-            asset = json.loads(args.asset.read_text(encoding="utf-8"))
-        except FileNotFoundError as exc:
-            raise SystemExit(f"[ledger] asset not found: {args.asset}") from exc
-        except json.JSONDecodeError as exc:
-            raise SystemExit(f"[ledger] asset is not valid JSON: {exc}") from exc
-        body = asset.get("body")
-        if not isinstance(body, str) or not body.strip():
-            raise SystemExit(f"[ledger] asset {args.asset} has no non-empty 'body' to publish")
-        # Same bytes content-publish would send (the asset body + any media urls, verbatim),
-        # hashed with the same key the automated publisher uses → durable idempotency.
-        media = tuple(args.media)
-        digest = content_hash(body, media)
-        record = {
-            "event": "published",
-            "platform": args.platform,
-            "item_id": args.item_id,
-            "content_sha256": digest,
-            "manual": True,
-        }
-        if media:
-            record["media"] = list(media)
-        if args.source:
-            record["source"] = args.source
-        if args.url:
-            record["url"] = args.url
-        if args.ref:
-            record["ref"] = args.ref
-        led.append_history(record)
-        print(digest)
-        return 0
-
-    if args.cmd == "record-schedule-void":
-        if args.content_sha256 and args.post:
-            raise SystemExit("[ledger] pass --content-sha256 OR --post, not both")
-        if args.content_sha256:
-            digest = args.content_sha256
-        elif args.post:
-            digest = content_hash(args.post, tuple(args.media))
-        else:
-            raise SystemExit("[ledger] record-schedule-void needs --content-sha256 or --post")
-        record = {"event": "schedule_voided", "content_sha256": digest}
-        if args.note:
-            record["note"] = args.note
-        led.append_history(record)
-        # The cancelled schedule never went out, so it must be re-approvable: release its publish
-        # intent too (F4) — otherwise the dispatch-intent ledger would block those bytes for ever.
-        from gtm_core.dispatch_intents import PUBLISH_SCOPE, FileIntentStore
-
-        asyncio.run(FileIntentStore(led).mark_removed(PUBLISH_SCOPE, [digest], actor="cli"))
-        print(digest)
-        return 0
-
-    if args.cmd == "month-units":
-        total = led.month_unit_total(args.tool, args.unit, args.month)
-        over = args.cap is not None and total >= args.cap
-        print(
-            json.dumps(
-                {
-                    "profile": args.profile,
-                    "tool": args.tool,
-                    "unit": args.unit,
-                    "month": args.month or "current",
-                    "total": total,
-                    "cap": args.cap,
-                    "over_cap": over,
-                }
-            )
-        )
-        return 2 if over else 0
-
-    if args.cmd == "month-total":
-        total = led.month_cost_total(args.month)
-        over = args.cap is not None and total >= args.cap
-        print(
-            json.dumps(
-                {
-                    "profile": args.profile,
-                    "month": args.month or "current",
-                    "total_usd": round(total, 4),
-                    "cap_usd": args.cap,
-                    "over_cap": over,
-                }
-            )
-        )
-        return 2 if over else 0
-
-    if args.cmd == "reconcile-renders":
-        print(
-            json.dumps(
-                reconcile_renders(args.profile, month=args.month, repo_root=args.repo_root),
-                indent=2,
-            )
-        )
-        return 0
-
-    parser.error(f"unknown command {args.cmd!r}")
-    return 1  # unreachable
+    handlers = {
+        "append-history": _cmd_append_history,
+        "append-cost": _cmd_append_cost,
+        "meter-render": _meter_render,
+        "write-run-manifest": _cmd_write_run_manifest,
+        "denials": _cmd_denials,
+        "record-manual-publish": _cmd_record_manual_publish,
+        "record-schedule-void": _cmd_record_schedule_void,
+        "month-units": _cmd_month_units,
+        "month-total": _cmd_month_total,
+        "reconcile-renders": _cmd_reconcile_renders,
+        "latency-report": _cmd_latency_report,
+    }
+    handler = handlers.get(args.cmd)
+    if handler is None:
+        # parser.error raises SystemExit, so the return below is unreachable here.
+        parser.error(f"unknown command {args.cmd!r}")
+    return handler(led, args)
 
 
 if __name__ == "__main__":

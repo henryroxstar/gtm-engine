@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from agent import dnc_dispatch
+from gtm_core.prospect_paths import suppression_ledger
 
 
 @dataclasses.dataclass
@@ -122,7 +123,7 @@ def test_with_the_switch_off_nothing_is_attempted(tmp_path, monkeypatch):
     assert out.status == "disabled"
     assert not seen, "the switch is off and the dispatcher still called the provider"
     assert not ledgers.written
-    assert not (tmp_path / "example" / "prospects" / ".pool" / "suppression.csv").exists()
+    assert not (suppression_ledger("example", tmp_path)).exists()
     assert "switched off" in out.operator_line()
 
 
@@ -297,7 +298,7 @@ def test_an_add_the_read_back_does_not_confirm_records_nothing(tmp_path, monkeyp
     assert out.ok is False
     assert out.status == "dnc_add_failed"
     assert not [r for r in ledgers.written if r.get("event") == "dnc_added"]
-    assert not (tmp_path / "example" / "prospects" / ".pool" / "suppression.csv").exists()
+    assert not (suppression_ledger("example", tmp_path)).exists()
 
 
 def test_an_unreadable_read_back_also_records_nothing(tmp_path, monkeypatch):
@@ -493,10 +494,28 @@ def test_a_confirmed_add_writes_both_records(tmp_path, monkeypatch):
     assert len(rows) == 1
     assert rows[0]["email"] == "dana@acme.example"
     assert rows[0]["confirmed_by_read_back"] is True
-    csv_path = tmp_path / "example" / "prospects" / ".pool" / "suppression.csv"
+    csv_path = suppression_ledger("example", tmp_path)
     assert csv_path.is_file()
     assert "dana@acme.example" in csv_path.read_text()
     assert "dnc-optout" in csv_path.read_text()
+
+
+def test_a_failed_local_write_is_surfaced_not_swallowed(tmp_path, monkeypatch):
+    """PRD-075 A1-R13.8: the provider already has the address, so this is not a failed add, but the
+    local gates do not see it. The outcome says so instead of logging a warning nobody reads."""
+    monkeypatch.setenv("GTM_DNC_ADD_ENABLED", "true")
+    _stub_calls(monkeypatch)
+
+    def boom(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("gtm_core.suppression.writer.record", boom)
+    ledgers = _Ledgers([_optout("dana@acme.example")])
+    out = _run(_Cfg(tmp_path), ledgers, {"addresses": ["dana@acme.example"]})
+    assert out.ok is True and out.status == "added_ledger_failed"
+    assert out.added == ("dana@acme.example",)
+    assert "could not be updated" in out.operator_line()
+    assert "disk full" in out.operator_line()
 
 
 # --- dry run ------------------------------------------------------------------------------
@@ -646,3 +665,133 @@ def test_every_outcome_status_has_its_own_operator_line(tmp_path):
     assert "open opt-out row" in lines["nothing_to_do"]
     assert "Added" in lines["added"]
     assert "failed" in lines["dnc_add_failed"]
+
+
+# --- PRD-075 A1 remediation, Task 25 (audit 7b, D-G): a failed local write is repaired locally -----------
+# The add stays handled (no second approval); the dispatcher records a `dnc.ledger_write_failed` row naming
+# the addresses, and the repair re-runs the local write with NO provider call.
+
+
+def _failing_once(monkeypatch):
+    """`record_optouts` raises on its first call only, then writes as usual."""
+    from gtm_core import suppression
+
+    real, calls = suppression.record_optouts, []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("disk full")
+        return real(*a, **k)
+
+    monkeypatch.setattr(suppression, "record_optouts", flaky)
+
+
+@pytest.fixture
+def c1(tmp_path, monkeypatch):
+    from gtm_core.paths import workspace_content_root
+
+    monkeypatch.setenv("GTM_WORKSPACES_ROOT", str(tmp_path / "workspaces"))
+    root = workspace_content_root("ws-0001")
+    root.mkdir(parents=True)
+    return root
+
+
+def _history(root, profile):
+    path = root / profile / "history.jsonl"
+    return [json.loads(x) for x in path.read_text().splitlines()] if path.is_file() else []
+
+
+def _emails(path):
+    import csv
+
+    with path.open(newline="", encoding="utf-8") as fh:
+        return {r["email"]: r["reason"] for r in csv.DictReader(fh)}
+
+
+def test_a_failed_local_write_records_a_failure_row_naming_the_addresses(tmp_path, monkeypatch):
+    monkeypatch.setenv("GTM_DNC_ADD_ENABLED", "true")
+    _stub_calls(monkeypatch)
+    _failing_once(monkeypatch)
+    ledgers = _Ledgers([_optout("dana@acme.example")])
+    out = _run(_Cfg(tmp_path), ledgers, {"addresses": ["dana@acme.example"]})
+    assert out.status == "added_ledger_failed"
+    failed = [r for r in ledgers.written if r.get("event") == "dnc.ledger_write_failed"]
+    assert len(failed) == 1
+    assert failed[0]["addresses"] == ["dana@acme.example"] and failed[0]["profile"] == "example"
+    assert failed[0]["company_live"] is True and failed[0]["failure_id"]
+
+
+def test_the_repair_writes_both_ledgers_with_no_provider_call(c1, monkeypatch):
+    from agent.dnc_ledger_repair import repair_ledger_writes
+    from agent.ledgers import Ledgers
+    from gtm_core.prospect_paths import workspace_suppression_ledger
+
+    monkeypatch.setenv("GTM_DNC_ADD_ENABLED", "true")
+    seen = _stub_calls(monkeypatch)
+    _failing_once(monkeypatch)
+    ledgers = Ledgers(_Cfg(c1), "acme")
+    ledgers.append_history(_optout("dana@acme.example"))
+    out = _run(_Cfg(c1), ledgers, {"addresses": ["dana@acme.example"]})
+    assert out.status == "added_ledger_failed"
+    assert not suppression_ledger("acme", c1).exists()
+    provider_calls = len(seen)
+
+    assert repair_ledger_writes(c1, "acme") == 1
+    assert len(seen) == provider_calls, "the repair reached the provider"
+    assert _emails(suppression_ledger("acme", c1)) == {"dana@acme.example": "dnc-optout"}
+    assert _emails(workspace_suppression_ledger(c1)) == {"dana@acme.example": "dnc-optout"}
+    repaired = [r for r in _history(c1, "acme") if r.get("event") == "dnc.ledger_write_repaired"]
+    assert len(repaired) == 1
+    assert repair_ledger_writes(c1, "acme") == 0, "a repaired row is not repaired again"
+
+
+def test_a_not_live_failure_lands_in_system_and_repairs_only_the_workspace_ledger(c1, monkeypatch):
+    """D29: the company's own history may already be deleted. The repair writes the workspace ledger only
+    and does not recreate the company's folder."""
+    from agent.dnc_ledger_repair import repair_ledger_writes
+    from gtm_core.prospect_paths import workspace_suppression_ledger
+
+    monkeypatch.setenv("GTM_DNC_ADD_ENABLED", "true")
+    seen = _stub_calls(monkeypatch)
+    _failing_once(monkeypatch)
+    ledgers = _Ledgers(
+        [_optout("dana@acme.example")], profile="acme"
+    )  # in memory: no company folder
+    out = _run(_Cfg(c1), ledgers, {"addresses": ["dana@acme.example"]}, company_live=False)
+    assert out.status == "added_ledger_failed"
+    assert not [r for r in ledgers.written if r.get("event") == "dnc.ledger_write_failed"]
+    failed = [r for r in _history(c1, "_system") if r.get("event") == "dnc.ledger_write_failed"]
+    assert len(failed) == 1 and failed[0]["company_live"] is False
+    provider_calls = len(seen)
+
+    assert repair_ledger_writes(c1) == 1
+    assert len(seen) == provider_calls, "the repair reached the provider"
+    assert _emails(workspace_suppression_ledger(c1)) == {"dana@acme.example": "dnc-optout"}
+    assert not (c1 / "acme").exists(), "the repair recreated the deleted company's folder"
+    events = [r.get("event") for r in _history(c1, "_system")]
+    assert "dnc.ledger_write_repaired" in events
+
+
+def test_the_boot_repair_covers_every_company_and_system_history(c1, monkeypatch):
+    """The C1 boot reconcile's pass: a company row repairs into company + workspace, a `_system` row into the
+    workspace only; neither reaches the provider."""
+    from agent.dnc_ledger_repair import record_failure, repair_all_workspaces
+    from agent.ledgers import Ledgers
+    from gtm_core.prospect_paths import workspace_suppression_ledger
+
+    seen = _stub_calls(monkeypatch)
+    live = Ledgers(_Cfg(c1), "acme")
+    record_failure(_Cfg(c1), live, ["dana@acme.example"], company_live=True, error="OSError")
+    gone = _Ledgers(profile="beta")
+    record_failure(_Cfg(c1), gone, ["lee@beta.example"], company_live=False, error="OSError")
+
+    assert repair_all_workspaces(c1.parent.parent) == 2
+    assert not seen, "the repair reached the provider"
+    assert _emails(suppression_ledger("acme", c1)) == {"dana@acme.example": "dnc-optout"}
+    assert _emails(workspace_suppression_ledger(c1)) == {
+        "dana@acme.example": "dnc-optout",
+        "lee@beta.example": "dnc-optout",
+    }
+    assert not (c1 / "beta").exists()
+    assert repair_all_workspaces(c1.parent.parent) == 0

@@ -84,7 +84,11 @@ def test_settings_drive_profile_md():
 
 
 def test_settings_defaults_when_absent():
-    p = render(_base_draft())["PROFILE.md"]  # no settings key at all
+    draft = _base_draft()  # no settings key at all
+    draft["icp"]["company_size"] = (
+        "1000-5000"  # a band under 1,000 defaults to all startup (PRD 2026-10-30 R4)
+    )
+    p = render(draft)["PROFILE.md"]
     assert "title:           Founder" in p  # sensible default, not a crash
     assert "70% startup / 30% enterprise" in p  # matches setup skill default
     assert "monthly_tool_budget_usd: 50" in p

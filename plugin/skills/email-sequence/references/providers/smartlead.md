@@ -1,0 +1,80 @@
+# Provider adapter — Smartlead
+
+Maps the skill's logical staging flow to Smartlead through the shared sequencer MCP server. **Read this before staging.**
+
+## Tool namespace
+
+Smartlead is reached ONLY through the in-repo `mcp__sequencer__*` server. Its hosted MCP is never wired. **The API key travels in the URL query string**, so the adapter redacts it from every log, error and denial row; never paste a Smartlead URL into chat.
+
+- **Headless (VPS agent / app):** `mcp__sequencer__create_sequence` — the server is started for the profile's `email_tool` with exactly that vendor's key, and only when the vendor is admitted on this deployment.
+- The bare function names below are the same on every sequencer. If no sequencer server is connected, fall back to the skill's manual path.
+
+## The one rule
+
+**Never start a campaign. Smartlead's status endpoint is the send trigger; it is denied for every HTTP method and there is no tool for it. A person starts the campaign in Smartlead's UI.**
+
+A campaign built here is **inert**: its status must be `"DRAFTED"` or `"PAUSED"` for the dispatcher to enroll anyone, and it is read back again immediately before and after the enrol request. Staging is safe by construction: build, hand the plan to the gate, stop.
+
+## Capability map
+
+| Logical step | Tool | Key params | Notes |
+|---|---|---|---|
+| Find a sending account | `list_email_accounts` | `search` | The mailbox list is filtered to non-secret fields (Smartlead returns SMTP and IMAP passwords; none reach the brain). |
+| Create the campaign | `create_sequence` | `title`, optional `email_account_ids`, `schedule_id` | Created `DRAFTED`, then read back; anything but `DRAFTED` or `PAUSED` is an error. |
+| Create a schedule | `create_schedule` | `name`, `timezone`, `time_slots` | Per campaign: the returned id is applied when passed to `create_sequence` or `update_sequence_settings`. |
+| Add one step per touch | `add_sequence_step` | `sequence_id`, `step_type` (`Email`), `absolute_days`, `variants` | The vendor's sequences write REPLACES the whole list, so the adapter reads, extends and resends all steps, then checks the count. One variant per step; **A/B variants are refused for now**. |
+| Attach sending accounts | `add_email_accounts_to_sequence` | `sequence_id`, `email_account_ids` | |
+| Enroll leads | *(none — Python only)* | | At most 1,000 leads per request, with the block-list, unsubscribe, community-bounce and duplicate-elsewhere flags pinned on. A bigger list is split by the dispatcher, one intent per chunk. |
+| Read config / stats | `get_sequence_settings`, `get_sequence_stats`, `get_consolidated_stats`, `list_sequences`, `get_inbox_threads` | | Read-only. The master inbox pages 20 at a time. |
+
+## Compliance preflight — where the address and the opt-out actually live
+
+The adapter returns its settings as one normalised read; `None` means *not readable* and never counts as on.
+
+```bash interactive-only
+uv run python -m agent.sequencer_settings_cli --profile <active> --campaign <campaign-id> > settings.json
+uv run python -m gtm_core.email_compliance preflight --profile <active> --provider smartlead \
+    --normalised-json settings.json --sequence-id <campaign-id>
+```
+
+The CLI read above is an **operator-run step**: a hosted shell never holds the sequencer key, and
+`agent.sequencer_settings_cli` is refused there (`agent/script_exec.py`, TI-R12). **In a hosted run**, call
+`get_sequence_settings` instead, save its whole result unedited to a file under the content root, and pass that
+file as `--normalised-json`; the preflight reads its `normalised` part. When `normalised` is null the read
+failed: the preflight refuses, and the fix is to read again, never to fill the values in.
+
+**The postal address cannot be read yet.** Smartlead's documented mailbox read shows no signature, so the address check fails every Smartlead mailbox. Do not work around it.
+
+The preflight checks the postal address on every sending mailbox, a visible opt-out, and the capabilities below. `--attest <capability>` is accepted **only** for a capability the registry records as unreadable, and only for that run; it renders as `ATTESTED`, never `PASS`. On the Gate-2 card each such setting is named with its Smartlead UI path, and approving the card is the attestation.
+
+## Quirks & limits
+
+- **Smartlead's own docs contradict themselves in several places** (status verb, block-list body, schedule shape, setting tokens, response fields). The adapter takes the conservative reading in each and the live-contract run (L10) settles them; until a registry row is dated, preflight refuses this vendor.
+- **A client-level key may not reach the block list.** If it cannot, Smartlead stops for that workspace — there is **no admin-key fallback**.
+- **The rate limit is stated three different ways** (about 60 a minute is the lowest).
+- **No SOC 2 report was found**: have a signed data processing agreement with Smartlead before connecting.
+- **Enrollment is the PII step.** It pushes prospect identity and email to Smartlead's servers.
+
+## Capability contract — what the PRODUCT does, and what this workspace switched on
+
+Two different facts: a **capability** is a property of Smartlead's product (same for every tenant, dated, in [`gtm_core/sequencers.toml`](../../../../../gtm_core/sequencers.toml)); a **configuration** is a toggle someone can flip in the vendor's UI at any moment and is read live at every preflight. This adapter does not restate the registry's values. A vendor with no dated row refuses every capability, so Smartlead cannot pass preflight until its live-contract run (`scripts/sequencer_live_contract.sh smartlead --profile <test-profile>`) dates its rows; a row also expires (`max_age_days`) and then falls back to attestation.
+
+```bash
+uv run python -m gtm_core.sequencers smartlead
+```
+
+The registry records ten capabilities for every sequencer. The preflight governs four; the other six are
+recorded so a future session does not "discover" one and read its absence as an oversight:
+
+| Capability | Status here |
+|---|---|
+| `stop_on_reply` | Governed (blocking). Read back by ``agent.sequencer_settings_cli`` (operator run) or the ``normalised`` part of ``get_sequence_settings`` (hosted run). |
+| `ooo_auto_pause` | Governed (blocking). Smartlead's out-of-office handling could not be read back in the docs; until the live run dates it, this rests on the Gate-2 approval card naming it. |
+| `reply_categories` | Governed (advisory). The vendor's own reply label — a SECOND witness that may only make routing more conservative; never a suppression trigger (§R5). |
+| `reply_text_unsubscribe` | Governed (advisory). Our own matcher (`gtm_core.optout_watch`) carries the load. |
+| `dnc_read` | Used. `list_dnc_lists` → `get_dnc_items` back the suppression mirror. |
+| `dnc_write_add` | Used, behind a gate, **add only** — written by `agent/dnc_dispatch.py` after approval. |
+| `webhooks` | Phase 2. Unsigned: the receiver authenticates with a per-workspace secret only. |
+| `reply_send` | **The vendor has it; this system must not.** No send tool exists; `reply_to_email` and its relatives are denied on every connector. |
+| `prospect_pause` | The vendor can pause a lead; deliberately out of scope here — one gated write is enough to review. |
+| `behaviour_branching` | Not used. |

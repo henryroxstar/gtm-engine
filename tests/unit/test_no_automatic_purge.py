@@ -18,7 +18,8 @@ BUILD_STEPS = sorted(
         *(GTM_CORE / "prospects_consolidate").rglob("*.py"),
         *(GTM_CORE / "lanes").rglob("*.py"),
         GTM_CORE / "prospects_import.py",
-        GTM_CORE / "prospects_state.py",
+        # Batch 6.9: prospects_state.py became a package — scan every submodule.
+        *(GTM_CORE / "prospects_state").rglob("*.py"),
         GTM_CORE / "prospect_status_cli.py",
     ]
 )

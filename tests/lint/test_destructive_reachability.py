@@ -128,3 +128,36 @@ def test_a_plain_module_still_climbs_one_level() -> None:
     """The other half: the fix must not stop ordinary modules resolving their siblings."""
     refs = refs_from_source("from .score import score_row\n", "gtm_core.scorecard.cli")
     assert "gtm_core.scorecard.score" in refs
+
+
+# ── the company-delete writer (PRD-075 A1-R21, T45) ───────────────────────────────────────────────
+
+
+def test_the_company_delete_writer_is_destructive_and_operator_owned() -> None:
+    from tests.lint.destructive_reachability import OPERATOR_OWNED
+
+    assert "gtm_core.profile_delete" in DESTRUCTIVE_MODULES
+    assert "gtm_core.profile_delete" in OPERATOR_OWNED
+    assert "gtm_core.profile_delete" in import_graph(), "the module must exist to be guarded"
+
+
+def test_a_skill_cited_module_that_imports_the_delete_writer_is_reported() -> None:
+    """Planted control: the day a module a skill cites (``product_declare``, ``knowledge_staging``)
+    grows an import of the company-delete writer, the gate names the route."""
+    poisoned = {
+        **import_graph(),
+        "gtm_core.product_declare": frozenset({"gtm_core.profile_delete"}),
+    }
+    assert reaches(poisoned, "gtm_core.product_declare", DESTRUCTIVE_MODULES) == [
+        "gtm_core.product_declare",
+        "gtm_core.profile_delete",
+    ]
+
+
+def test_no_real_module_a_skill_cites_imports_the_delete_writer() -> None:
+    graph = import_graph()
+    for root in sorted(skill_cited_modules()):
+        chain = reaches(graph, root, frozenset({"gtm_core.profile_delete"}))
+        assert chain is None, (
+            f"{root} reaches the company-delete writer: {' -> '.join(chain or [])}"
+        )

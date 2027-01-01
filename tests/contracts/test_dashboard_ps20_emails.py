@@ -198,6 +198,7 @@ def test_the_table_note_says_when_the_later_emails_land(tmp_path):
     note = re.search(
         r'<p class="note">Each variant tests.*?</p>', section(ve._emails_view(m), "email-table")
     )
+    assert note is not None
     assert "A row opens to its emails" in note.group(0)
 
 

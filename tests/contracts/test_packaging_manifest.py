@@ -15,6 +15,8 @@ list entry a CI failure instead of a container that cannot import its own code. 
 
 from __future__ import annotations
 
+import glob
+import re
 import tomllib
 from pathlib import Path
 
@@ -22,7 +24,16 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 PYPROJECT = REPO / "pyproject.toml"
-SOURCE_ROOTS = ("agent", "gtm_core", "backend", "cockpit", "mcp_server")
+ALL_SOURCE_ROOTS = (
+    "agent",
+    "gtm_core",
+    "backend",
+    "cockpit",
+    "mcp_server",
+    "telegram",
+    "voice_mcp",
+)
+SOURCE_ROOTS = tuple(r for r in ALL_SOURCE_ROOTS if (REPO / r).is_dir())
 SKIP_PARTS = {"__pycache__", ".venv", "node_modules"}
 
 
@@ -67,8 +78,8 @@ def test_no_source_package_is_git_ignored():
     installed package is not merely unlisted but absent.
 
     Found on 2026-09-02: an unanchored runtime-state rule (``runs/``, meant for
-    ``content/<profile>/runs/``) also matched the new source package
-    ``backend/services/runs/``. Nothing failed locally — the tree on disk was complete.
+    ``content/<profile>/runs/``) also matched source packages named ``runs/``.
+    Nothing failed locally — the tree on disk was complete.
     """
     import shutil
     import subprocess
@@ -158,3 +169,89 @@ def _is_generated(path) -> bool:
     if not support.is_file():
         return False
     return path.name in support.read_text(encoding="utf-8")
+
+
+#: Non-code files inside a package dir that are documentation, never opened at runtime.
+NOT_SHIPPED = {
+    "agent/README.md": "documentation",
+    "backend/README.md": "documentation",
+    "cockpit/README.md": "documentation",
+    "gtm_core/README.md": "documentation",
+    "mcp_server/README.md": "documentation",
+}
+
+
+def _package_data_patterns(pyproject: dict) -> dict[str, list[str]]:
+    return pyproject["tool"]["setuptools"].get("package-data", {})
+
+
+def _data_files_by_package() -> list[tuple[str, Path]]:
+    """(owning package, file) for every non-code file in a declared package dir."""
+    pyproject = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+    packages = pyproject["tool"]["setuptools"]["packages"]
+    package_dirs = {REPO / p.replace(".", "/") for p in packages}
+    found = []
+    for pkg in packages:
+        folder = REPO / pkg.replace(".", "/")
+        # Walk data subfolders too (screen_ui/html/, video_craft/html/, mc_video/assets/,
+        # backend/schema/ are read at runtime), but stop at a sub-package: it is listed
+        # under its own name.
+        for f in sorted(folder.rglob("*")):
+            inside = (d for d in f.parents if d != folder and d.is_relative_to(folder))
+            if any(d in package_dirs for d in inside):
+                continue
+            if not f.is_file() or f.suffix in (".py", ".pyc") or f.name.startswith("."):
+                continue
+            if SKIP_PARTS & set(f.parts):
+                continue
+            if f.relative_to(REPO).as_posix() in NOT_SHIPPED:
+                continue
+            found.append((pkg, f))
+    return found
+
+
+def expected_data_files() -> list[str]:
+    """Repo-relative path of every data file the wheel must hold (wheel paths are the same).
+
+    No pytest inside: ci.yml imports it (from the checkout venv) to check the BUILT wheel's
+    namelist."""
+    return [f.relative_to(REPO).as_posix() for _, f in _data_files_by_package()]
+
+
+def _setuptools_glob_matches(path: str, pattern: str) -> bool:
+    """Match a package-relative path the way setuptools expands package-data: glob with
+    recursive=True, so `**` spans zero or more directories and `*` never crosses a `/`."""
+    return re.fullmatch(glob.translate(pattern, recursive=True), path) is not None
+
+
+@pytest.mark.parametrize(
+    ("path", "pattern", "ships"),
+    [
+        ("html/a.html", "html/**/*", True),
+        ("html/x/b.css", "html/**/*", True),
+        ("x.toml", "*.toml", True),
+        ("sub/x.toml", "*.toml", False),
+    ],
+)
+def test_package_data_glob_matches_like_setuptools(path, pattern, ships):
+    if not hasattr(glob, "translate"):
+        pytest.skip("glob.translate needs Python 3.13")
+    assert _setuptools_glob_matches(path, pattern) is ships
+
+
+def test_every_data_file_in_a_package_dir_ships_in_the_wheel():
+    """A data file read via Path(__file__).parent / name must be in package-data, or the wheel
+    imports and then crashes (provider_costs.toml, #567).
+
+    Patterns are matched as setuptools globs them; CI also opens the built wheel and checks
+    expected_data_files() against its namelist."""
+    if not hasattr(glob, "translate"):
+        pytest.skip("glob.translate needs Python 3.13")
+    patterns = _package_data_patterns(tomllib.loads(PYPROJECT.read_text(encoding="utf-8")))
+    missing = []
+    for pkg, f in _data_files_by_package():
+        inner = f.relative_to(REPO / pkg.replace(".", "/")).as_posix()  # package-relative
+        globs = patterns.get(pkg, []) + patterns.get("*", [])
+        if not any(_setuptools_glob_matches(inner, g) for g in globs):
+            missing.append(f.relative_to(REPO).as_posix())
+    assert not missing, f"not in [tool.setuptools.package-data]: {missing}"

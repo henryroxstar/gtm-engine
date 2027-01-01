@@ -22,7 +22,7 @@ rule over free text, which is wrong in a direction nobody can see.
 
 So: every granting value in this package is a **closed list**, and an unrecognised value refuses.
 
-NOT TO BE CONFUSED WITH ``docs/purpose-scorecard.md``
+NOT TO BE CONFUSED WITH ``docs/playbooks/purpose-scorecard.md``
 ----------------------------------------------------
 That document owns the word "scorecard" elsewhere in this repo for something unrelated — a prose
 judgment rubric a model self-fills before presenting a draft. This package scores *accounts*

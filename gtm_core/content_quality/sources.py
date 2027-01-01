@@ -13,7 +13,7 @@ from .model import _PLATFORM_PLAYBOOKS
 def _repo_root() -> Path:
     # parents[2], not [1]: this module sits one level deeper than the pre-split
     # gtm_core/content_quality.py it came from, so the same walk-up would stop at gtm_core/
-    # and every repo-relative lookup below it (tests/linter/content_linter.py) would miss.
+    # and every repo-relative lookup below it (the content linter's denylist) would miss.
     return Path(__file__).resolve().parents[2]
 
 

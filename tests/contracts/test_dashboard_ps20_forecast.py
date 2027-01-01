@@ -53,7 +53,9 @@ def _clocked(m, stamp="2026-09-25 09:00 UTC"):
 def test_when_done_is_the_forecasts_own_arithmetic(tmp_path):
     m = _clocked(gd.build_model(_seed_operational(tmp_path), tmp_path))  # 3 x 3 emails, 90/day
     sentence, why = forecast.when_done(m)
-    assert why is None and "7 working days" in sentence  # the table's "1 + 6"
+    assert (
+        why is None and sentence is not None and "7 working days" in sentence
+    )  # the table's "1 + 6"
     assert "7 working days" in _text(m)
     done_by = re.findall(
         r"<td class='muted'>(?:<strong>)?(\d{1,2} [A-Z][a-z]{2})", forecast._forecast_block(m)
@@ -68,7 +70,8 @@ def test_a_weekend_clock_counts_from_the_next_working_day(tmp_path):
     for stamp in ("2026-09-25 23:00 UTC", "2026-09-26 09:00 UTC", "2026-09-27 09:00 UTC"):
         m = _clocked(gd.build_model(_seed_operational(tmp_path), tmp_path), stamp)
         assert forecast._schedule(m)["finish"] == "6 Oct", stamp
-        assert "by 6 Oct " in forecast.when_done(m)[0], stamp
+        sentence, _ = forecast.when_done(m)
+        assert sentence is not None and "by 6 Oct " in sentence, stamp
     # A clock far from the day the suite runs, so reading `date.today()` cannot pass by luck.
     far = _clocked(gd.build_model(_seed_operational(tmp_path), tmp_path), "2020-02-29 09:00 UTC")
     assert forecast._schedule(far)["finish"] == "10 Mar"  # Sat -> Mon 2 Mar is day 1
@@ -79,6 +82,7 @@ def test_one_working_day_is_singular():
     m = _hand_built(["S1"], packs=0)
     m["messages"][0]["copy"] = [{"day": 0}]
     sentence, _ = forecast.when_done(m)
+    assert sentence is not None
     text = _text(m)
     assert sentence.endswith("— 1 working day.")
     assert "takes 1 working day," in text and "take 1 working day to send" in text
@@ -94,7 +98,7 @@ def test_when_done_refuses_with_the_forecasts_own_reason(tmp_path):
 
     _two(tmp_path, second=BASE.replace("touches = 2", "touches = 3"))
     sentence, why = forecast.when_done(gd.build_model("acme", tmp_path))
-    assert sentence is None and "cadences" in why
+    assert sentence is None and why is not None and "cadences" in why
 
 
 def test_the_arc_sets_the_date_only_when_sending_is_shorter_than_the_arc(tmp_path):

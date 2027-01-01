@@ -23,6 +23,7 @@ GREP = shutil.which("grep")
 
 def old_grep(changed_rel: str, root: Path) -> set[str]:
     """The replaced recipe, verbatim: ``grep -rlF "<dotted>" tests --include='test_*.py'``."""
+    assert GREP is not None
     proc = subprocess.run(
         [GREP, "-rlF", at.dotted_path(changed_rel), "tests", "--include=test_*.py"],
         cwd=root,
@@ -143,6 +144,32 @@ def test_real_tree_this_selector_is_caught_where_the_old_grep_is_not() -> None:
         assert "tests/lint/test_affected_tests.py" not in old_grep(rel, ROOT)
 
 
+def test_real_tree_a_lock_bump_selects_the_voice_sandbox_requirements_check() -> None:
+    """`deploy/voice-sandbox/requirements.txt` mirrors `uv.lock` (`lock.py --check`), but the test that
+    holds them together names neither path and imports no changed module, so a dependency bump
+    selected nothing here and went red only on dev's sharded lane (#734, 2026-11-15)."""
+    target = "tests/voice_mcp/test_sandbox_deploy.py"
+    # The selector drops a selection whose file is absent (`affected_tests.py`, the
+    # `(root / s).is_file()` filter), and `tests/voice_mcp` is withheld from the OSS carve — so in
+    # the cut this assertion would fail on a target that is *correctly* gone. Guarding on the file
+    # keeps the check sharp in the private tree, where the selector's behaviour is what matters,
+    # and silent where the premise does not exist (carve review, 2026-11-16).
+    if not (ROOT / target).is_file():
+        pytest.skip(f"{target} is not present (withheld from the carve)")
+    for rel in ("uv.lock", "deploy/voice-sandbox/requirements.txt", "deploy/voice-sandbox/lock.py"):
+        assert target in at.select([rel]), rel
+
+
+def test_real_tree_systemd_script_selects_backup_and_unit_tests() -> None:
+    """Edits to shell scripts/units under systemd/ or deploy/systemd/ must select their test suites
+    on dev PR shift-left instead of waiting for dev's sharded root-tests lane."""
+    target = "tests/test_backup_freshness.py"
+    if not (ROOT / target).is_file():
+        pytest.skip(f"{target} is not present (withheld from the carve)")
+    for rel in ("systemd/backup-freshness.sh", "deploy/systemd/gtm-sandbox-firewall.service"):
+        assert target in at.select([rel]), rel
+
+
 def _real_from_package_importers(package: str, module: str) -> list[str]:
     hits = []
     for path in sorted((ROOT / "tests").rglob("test_*.py")):
@@ -158,11 +185,11 @@ def _real_from_package_importers(package: str, module: str) -> list[str]:
 
 
 @pytest.mark.skipif(GREP is None, reason="grep not on PATH")
-def test_real_tree_from_backend_services_runs_import_fake() -> None:
-    importers = _real_from_package_importers("backend.services.runs", "fake")
+def test_real_tree_from_email_campaign_dashboard_import_model() -> None:
+    importers = _real_from_package_importers("gtm_core.email_campaign_dashboard", "model")
     if not importers:
-        pytest.skip("no test uses `from backend.services.runs import fake` any more")
-    changed = "backend/services/runs/fake.py"
+        pytest.skip("no test uses `from gtm_core.email_campaign_dashboard import model` any more")
+    changed = "gtm_core/email_campaign_dashboard/model.py"
     missed = set(importers) - old_grep(changed, ROOT)
     assert missed, "the old grep now catches every importer — this control no longer discriminates"
     assert missed <= set(at.select([changed]))
@@ -171,7 +198,8 @@ def test_real_tree_from_backend_services_runs_import_fake() -> None:
 @pytest.mark.skipif(GREP is None, reason="grep not on PATH")
 def test_real_tree_never_selects_less_than_the_old_grep() -> None:
     changed = sorted(
-        p.relative_to(ROOT).as_posix() for p in (ROOT / "backend/services/runs").glob("*.py")
+        p.relative_to(ROOT).as_posix()
+        for p in (ROOT / "gtm_core/email_campaign_dashboard").glob("*.py")
     )
     assert changed, "the sample package moved — point this at another real package"
     old = set().union(*(old_grep(rel, ROOT) for rel in changed))

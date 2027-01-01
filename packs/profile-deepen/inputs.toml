@@ -1,0 +1,14 @@
+# packs/profile-deepen/inputs.toml — information requirements for deepening a profile.
+#
+# The profile-deepen skill resolves a product scope before it reads per-product knowledge, so a
+# run is for ONE ready product, named by the caller as `inputs.product` and never defaulted
+# (issue #412). The research waves run over whichever topics the readiness audit finds missing or
+# stubbed, so no per-topic `knowledge` inputs are declared. It reads the profile's budget cap
+# before any metered fetch.
+[scope]
+requires = "ready"
+
+[[settings]]
+key = "monthly_tool_budget_usd"
+source = "ask"
+required = false

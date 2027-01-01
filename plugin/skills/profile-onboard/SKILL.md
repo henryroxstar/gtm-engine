@@ -1,10 +1,8 @@
 ---
 name: profile-onboard
 description: >-
-  Extract structured profile drafts from company websites, PDFs, or source text to stage new
-  tenant bundles for review. Trigger when onboarding a new company or when the user says
-  "onboard [company]", "set up a profile from this site/PDF", "extract a profile draft", or
-  runs /onboard.
+  Extract structured profile drafts from websites, PDFs, or text for new tenant onboarding.
+  Trigger when the user says "onboard [company]", "set up a profile from this site/PDF".
 metadata:
   version: "0.1.0"
   phase: "onboard"

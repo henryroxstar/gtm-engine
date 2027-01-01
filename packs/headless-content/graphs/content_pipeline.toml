@@ -7,6 +7,7 @@ variant = "content_pipeline"
 id = "scan"
 model_role = "brain_radar"
 skill = "market-scan"
+mcp_servers = ["news", "firecrawl", "worker", "web_extract"]
 prompt = "Run the market-scan skill for the active profile to capture new signals."
 
 [[nodes]]
@@ -15,6 +16,7 @@ depends_on = ["scan"]
 model_role = "brain_plan"
 skill = "content-plan"
 gate = true
+mcp_servers = []
 prompt = "Propose the content plan based on the market scan."
 
 [[nodes]]
@@ -22,6 +24,7 @@ id = "studio"
 depends_on = ["plan"]
 model_role = "brain_plan"
 skill = "content-studio"
+mcp_servers = ["worker", "judge"]
 prompt = "Generate drafts for all approved items."
 
 [[nodes]]

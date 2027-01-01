@@ -20,53 +20,128 @@ api_key_env = "ANTHROPIC_API_KEY"   # NAME of the env var (Doppler-injected), no
 base_url = "https://api.deepseek.com"
 api_key_env = "DEEPSEEK_API_KEY"    # NAME of the env var (Doppler-injected), not the key
 
+[providers.google_genai]
+base_url = "https://generativelanguage.googleapis.com"
+api_key_env = "GEMINI_API_KEY"
+
+[providers.higgsfield]
+base_url = "https://platform.higgsfield.ai"
+api_key_env = "HIGGSFIELD_API_KEY"
+api_secret_env = "HIGGSFIELD_API_SECRET"
+
+[providers.elevenlabs]
+base_url = "https://api.elevenlabs.io"
+api_key_env = "ELEVENLABS_API_KEY"
+
 # Roles map a logical name -> physical model + capabilities + fallback chain.
 # Capability flags gate request params so a swapped-in model can't 400 on an
 # unsupported field (fixes the effort/thinking 400 in agent/session.py).
+#
+# Before bumping a Claude id: the brain runs the CLI bundled inside `claude-agent-sdk`, so that CLI
+# must know the id. SDK 0.2.168 bundles CLI 2.1.301, which knows the 5.5 family and reports
+# claude-sonnet-5-6 / claude-opus-5-6 as unrecognized (checked 2026-12-24). Opus 5.6 also requires
+# 30-day data retention, which Opus 5.5 does not.
+#
+# claude-haiku-5-5 is priced by prompt length: the rates below are for prompts up to 100,000 tokens,
+# and a longer prompt costs 5x ($0.50 / $2.50 per 1M). Runs are billed at the CLI's own reported
+# cost; only the registry-rate estimate used when the CLI reports none would under-count those.
 
 [roles.brain_plan]            # plan, studio, publish  (judgment + gate-critical + PII)
 provider = "anthropic"
-model = "claude-sonnet-4-6"
+model = "claude-sonnet-5-5"
+pii_safe = true
+tier_rank = 2
 supports_effort = true
 supports_adaptive_thinking = true
-input_usd_per_1k = 0.003      # claude-sonnet-4-6 list pricing ($3 / 1M in)
-output_usd_per_1k = 0.015     # claude-sonnet-4-6 list pricing ($15 / 1M out)
+default_effort = "medium"
+input_usd_per_1k = 0.002      # claude-sonnet-5-5 list pricing ($2 / 1M in)
+output_usd_per_1k = 0.01      # claude-sonnet-5-5 list pricing ($10 / 1M out)
 fallbacks = ["brain_cheap"]
+
+[roles.brain_fast_pii]        # fast Anthropic tier for non-context PII-bearing mechanical stages (PRD-102)
+provider = "anthropic"
+model = "claude-haiku-5-5"
+pii_safe = true
+tier_rank = 1
+supports_effort = true
+supports_adaptive_thinking = true
+default_effort = "medium"
+input_usd_per_1k = 0.0001     # claude-haiku-5-5 list pricing ($0.10 / 1M in)
+output_usd_per_1k = 0.0005    # claude-haiku-5-5 list pricing ($0.50 / 1M out)
+fallbacks = ["brain_cheap"]
+
+[roles.brain_deep]            # opt-in deep reasoning tier (requires explicit node_budget_usd <= 1.50; PRD-102)
+provider = "anthropic"
+model = "claude-opus-5-5"
+pii_safe = true
+tier_rank = 3
+supports_effort = true
+supports_adaptive_thinking = true
+default_effort = "high"
+input_usd_per_1k = 0.004      # claude-opus-5-5 list pricing ($4 / 1M in)
+output_usd_per_1k = 0.02      # claude-opus-5-5 list pricing ($20 / 1M out)
+fallbacks = ["brain_plan", "brain_cheap"]
 
 [roles.brain_radar]           # radar, research  (mechanical, untrusted news upstream)
 # NOTE: the Claude Code CLI validates model names against its allowlist; non-Claude model ids
 # (e.g. deepseek-v4-flash) are rejected before the API call even fires. brain_radar therefore
-# uses Haiku (3–5× cheaper than Sonnet, same provider path). DeepSeek cost savings flow through
+# uses Haiku (far cheaper than Sonnet, same provider path). DeepSeek cost savings flow through
 # the worker_draft MCP role (httpx-based, not the SDK subprocess) which is unaffected.
 provider = "anthropic"
-model = "claude-haiku-4-5"
-supports_effort = false
-supports_adaptive_thinking = false
-input_usd_per_1k = 0.001      # claude-haiku-4-5 list pricing ($1 / 1M in)
-output_usd_per_1k = 0.005     # claude-haiku-4-5 list pricing ($5 / 1M out)
+model = "claude-haiku-5-5"
+tier_rank = 1
+supports_effort = true
+supports_adaptive_thinking = true
+default_effort = "medium"
+input_usd_per_1k = 0.0001     # claude-haiku-5-5 list pricing ($0.10 / 1M in)
+output_usd_per_1k = 0.0005    # claude-haiku-5-5 list pricing ($0.50 / 1M out)
 fallbacks = ["brain_cheap"]
 
-[roles.brain_cheap]           # shared cross-provider fallback
+[roles.brain_cheap]           # shared Anthropic PII-safe fallback
 provider = "anthropic"
-model = "claude-haiku-4-5"
-supports_effort = false
-supports_adaptive_thinking = false
-input_usd_per_1k = 0.001      # claude-haiku-4-5 list pricing ($1 / 1M in)
-output_usd_per_1k = 0.005     # claude-haiku-4-5 list pricing ($5 / 1M out)
+model = "claude-haiku-5-5"
+pii_safe = true
+tier_rank = 1
+supports_effort = true
+supports_adaptive_thinking = true
+default_effort = "medium"
+input_usd_per_1k = 0.0001     # claude-haiku-5-5 list pricing ($0.10 / 1M in)
+output_usd_per_1k = 0.0005    # claude-haiku-5-5 list pricing ($0.50 / 1M out)
 
 [roles.worker_draft]          # DeepSeek worker MCP (bulk first drafts)
 provider = "deepseek"
-model = "deepseek-v4-flash"   # pinned off the deprecating `deepseek-chat` alias (retires 2026-07-24)
-input_usd_per_1k = 0.00014    # V4 Flash — consumed by the worker (replaces stale 0.00027 default)
-output_usd_per_1k = 0.00028   # V4 Flash — consumed by the worker (replaces stale 0.00110 default)
+model = "deepseek-flash"      # DeepSeek retired deepseek-v4-flash (changelog 2026-09-10); this is its named successor
+tier_rank = 1
+input_usd_per_1k = 0.0003     # deepseek-flash peak cache-miss rate ($0.30 / 1M in); off-peak is half
+output_usd_per_1k = 0.0012    # deepseek-flash peak rate ($1.20 / 1M out); peak is metered so the cap never under-counts
+
+[roles.mcp_draft]             # public MCP server: draft_post / draft_outreach
+# CONSUMER: mcp_server/server.py (`_draft_model`).
+#
+# MUST resolve to a Claude model. An outreach brief names the recipient, their company and why we
+# are writing, which is prospect PII, and the model-discipline invariant in CLAUDE.md keeps PII on
+# Claude. These two tools ran on `worker_draft` (DeepSeek) until 2026-10-30, which sent that PII to
+# a provider the privacy policy does not list; the `mcp` service now carries no DeepSeek key at all.
+provider = "anthropic"
+model = "claude-haiku-5-5"
+pii_safe = true
+tier_rank = 1
+supports_effort = true
+supports_adaptive_thinking = true
+default_effort = "medium"
+input_usd_per_1k = 0.0001     # claude-haiku-5-5 list pricing ($0.10 / 1M in)
+output_usd_per_1k = 0.0005    # claude-haiku-5-5 list pricing ($0.50 / 1M out)
 
 [roles.vision]                # Haiku vision worker MCP (image->text OCR)
 provider = "anthropic"
-model = "claude-haiku-4-5"
-supports_effort = false
-supports_adaptive_thinking = false
-input_usd_per_1k = 0.001      # claude-haiku-4-5 list pricing ($1 / 1M in); image tokens billed as input
-output_usd_per_1k = 0.005     # claude-haiku-4-5 list pricing ($5 / 1M out)
+model = "claude-haiku-5-5"
+tier_rank = 1
+modality = "vision"
+supports_effort = true
+supports_adaptive_thinking = true
+default_effort = "medium"
+input_usd_per_1k = 0.0001     # claude-haiku-5-5 list pricing ($0.10 / 1M in); image tokens billed as input
+output_usd_per_1k = 0.0005    # claude-haiku-5-5 list pricing ($0.50 / 1M out)
 
 [roles.craft]                 # the second reader — creative-craft notes on a draft or a brief
 # CONSUMER: agent/mcp/judge/server.py's `score_drafts` tool. Registered 2026-09-06 with its
@@ -78,15 +153,22 @@ output_usd_per_1k = 0.005     # claude-haiku-4-5 list pricing ($5 / 1M out)
 # scorer that ranks has to clear an agreement bar against operator picks on real material
 # first, and nothing has measured that yet.
 #
+# Statistical graduation protocol (PRD-074): craft graduates from NOTES MODE ONLY to automated
+# ranker when candidate rubric achieves kappa >= 0.65 (with 95% bootstrap confidence interval
+# lower bound > 0.55), accuracy >= 0.80, and N >= 50 operator picks on real content assets.
+#
 # MUST resolve to a Claude model, for the same reason as `judge`: a creator brief carries the
 # tenant's positioning and, on a live-action run, facts about a real person's shoot. Haiku
 # because a brief is one short document and the notes are short.
 provider = "anthropic"
-model = "claude-haiku-4-5"
-supports_effort = false
-supports_adaptive_thinking = false
-input_usd_per_1k = 0.001      # claude-haiku-4-5 list pricing ($1 / 1M in)
-output_usd_per_1k = 0.005     # claude-haiku-4-5 list pricing ($5 / 1M out)
+model = "claude-haiku-5-5"
+pii_safe = true
+tier_rank = 1
+supports_effort = true
+supports_adaptive_thinking = true
+default_effort = "medium"
+input_usd_per_1k = 0.0001     # claude-haiku-5-5 list pricing ($0.10 / 1M in)
+output_usd_per_1k = 0.0005    # claude-haiku-5-5 list pricing ($0.50 / 1M out)
 fallbacks = ["brain_cheap"]
 
 [roles.judge]                 # email eval — adjudication reading pass + groundedness cascade
@@ -110,9 +192,36 @@ fallbacks = ["brain_cheap"]
 # EVERY row (rather than a sample) affordable — and per-row coverage is the whole point.
 # Rubric refinement and disagreement analysis are judgement work and stay on brain_plan.
 provider = "anthropic"
-model = "claude-haiku-4-5"
-supports_effort = false
-supports_adaptive_thinking = false
-input_usd_per_1k = 0.001      # claude-haiku-4-5 list pricing ($1 / 1M in)
-output_usd_per_1k = 0.005     # claude-haiku-4-5 list pricing ($5 / 1M out)
+model = "claude-haiku-5-5"
+pii_safe = true
+tier_rank = 1
+supports_effort = true
+supports_adaptive_thinking = true
+default_effort = "medium"
+input_usd_per_1k = 0.0001     # claude-haiku-5-5 list pricing ($0.10 / 1M in)
+output_usd_per_1k = 0.0005    # claude-haiku-5-5 list pricing ($0.50 / 1M out)
 fallbacks = ["brain_cheap"]
+
+[roles.image_gen]             # Gemini image worker MCP (PRD-102 ER-R2.1)
+provider = "google_genai"
+model = "gemini-3-pro-image-preview"
+modality = "image_gen"
+tier_rank = 2
+
+[roles.video_gen]             # Higgsfield DoP Standard video worker MCP (PRD-102 ER-R2.1)
+provider = "higgsfield"
+model = "higgsfield-ai/dop/standard"
+modality = "video_gen"
+tier_rank = 2
+
+[roles.tts_voice]             # ElevenLabs long-form podcast TTS worker MCP (PRD-102 ER-R2.1)
+provider = "elevenlabs"
+model = "eleven_multilingual_v2"
+modality = "tts"
+tier_rank = 2
+
+[roles.tts_realtime]          # ElevenLabs low-latency cockpit voice reply TTS (PRD-102 ER-R2.1)
+provider = "elevenlabs"
+model = "eleven_turbo_v2_5"
+modality = "tts"
+tier_rank = 1

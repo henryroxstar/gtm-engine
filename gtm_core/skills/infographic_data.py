@@ -17,6 +17,6 @@ SKILL = GTMSkill(
     version="0.3.0",
     phase="3B",
     description=(
-        'Render postable data-dense editorial infographics with charts and callout stats using Higgsfield based on approved specs. Trigger when the user says "make a data infographic", "visualize this report", "turn these stats into an infographic", or "render the data infographic".'
+        'Render data-dense editorial infographics with charts and callouts using Higgsfield. Not for whiteboard sketches. Trigger when the user says "make a data infographic", "visualize this report".'
     ),
 )

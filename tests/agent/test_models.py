@@ -41,11 +41,11 @@ def _write_registry(tmp_path: Path, body: str) -> Path:
 @pytest.mark.parametrize(
     ("role", "provider", "model"),
     [
-        ("brain_plan", "anthropic", "claude-sonnet-4-6"),
-        ("brain_radar", "anthropic", "claude-haiku-4-5"),
-        ("brain_cheap", "anthropic", "claude-haiku-4-5"),
-        ("worker_draft", "deepseek", "deepseek-v4-flash"),
-        ("vision", "anthropic", "claude-haiku-4-5"),
+        ("brain_plan", "anthropic", "claude-sonnet-5-5"),
+        ("brain_radar", "anthropic", "claude-haiku-5-5"),
+        ("brain_cheap", "anthropic", "claude-haiku-5-5"),
+        ("worker_draft", "deepseek", "deepseek-flash"),
+        ("vision", "anthropic", "claude-haiku-5-5"),
     ],
 )
 def test_each_role_resolves(role, provider, model):
@@ -62,31 +62,42 @@ def test_default_path_resolves_without_explicit_registry(monkeypatch):
     monkeypatch.delenv("GTM_MODELS_REGISTRY", raising=False)
     monkeypatch.delenv("HERMES_MODEL", raising=False)
     spec = resolve_model("brain_plan")
-    assert spec.model == "claude-sonnet-4-6"
+    assert spec.model == "claude-sonnet-5-5"
 
 
-def test_capability_flags_match_the_400_fix():
-    """brain_plan supports effort+thinking; the cheap/mechanical roles do NOT."""
-    plan = resolve_model("brain_plan", registry_path=REAL_REGISTRY)
-    assert plan.supports_effort is True
-    assert plan.supports_adaptive_thinking is True
-    for role in ("brain_radar", "brain_cheap", "vision"):
+def test_every_claude_role_supports_effort_and_adaptive_thinking():
+    """Every pinned Claude model takes both params; a non-Claude role must not claim them."""
+    for role in (
+        "brain_plan",
+        "brain_deep",
+        "brain_fast_pii",
+        "brain_radar",
+        "brain_cheap",
+        "mcp_draft",
+        "vision",
+        "craft",
+        "judge",
+    ):
         spec = resolve_model(role, registry_path=REAL_REGISTRY)
-        assert spec.supports_effort is False, role
-        assert spec.supports_adaptive_thinking is False, role
+        assert spec.supports_effort is True, role
+        assert spec.supports_adaptive_thinking is True, role
+        assert spec.default_effort is not None, role  # unset would run at the model's own default
+    worker = resolve_model("worker_draft", registry_path=REAL_REGISTRY)
+    assert worker.supports_effort is False
+    assert worker.supports_adaptive_thinking is False
 
 
-def test_worker_draft_carries_v4_flash_rates():
+def test_worker_draft_carries_flash_rates():
     spec = resolve_model("worker_draft", registry_path=REAL_REGISTRY)
-    assert spec.input_usd_per_1k == 0.00014
-    assert spec.output_usd_per_1k == 0.00028
+    assert spec.input_usd_per_1k == 0.0003
+    assert spec.output_usd_per_1k == 0.0012
 
 
 def test_brain_roles_fall_back_to_brain_cheap():
     for role in ("brain_plan", "brain_radar"):
         spec = resolve_model(role, registry_path=REAL_REGISTRY)
         assert [fb.role for fb in spec.fallbacks] == ["brain_cheap"]
-        assert spec.fallbacks[0].model == "claude-haiku-4-5"
+        assert spec.fallbacks[0].model == "claude-haiku-5-5"
         assert spec.fallbacks[0].fallbacks == ()  # leaf — no further chain
 
 
@@ -97,13 +108,13 @@ def test_hermes_model_overrides_brain_plan_only(monkeypatch):
     monkeypatch.setenv("HERMES_MODEL", "claude-opus-4-8")
     assert resolve_model("brain_plan", registry_path=REAL_REGISTRY).model == "claude-opus-4-8"
     # Other roles are untouched by the brain_plan break-glass.
-    assert resolve_model("brain_radar", registry_path=REAL_REGISTRY).model == "claude-haiku-4-5"
-    assert resolve_model("vision", registry_path=REAL_REGISTRY).model == "claude-haiku-4-5"
+    assert resolve_model("brain_radar", registry_path=REAL_REGISTRY).model == "claude-haiku-5-5"
+    assert resolve_model("vision", registry_path=REAL_REGISTRY).model == "claude-haiku-5-5"
 
 
 def test_empty_hermes_model_is_ignored(monkeypatch):
     monkeypatch.setenv("HERMES_MODEL", "")
-    assert resolve_model("brain_plan", registry_path=REAL_REGISTRY).model == "claude-sonnet-4-6"
+    assert resolve_model("brain_plan", registry_path=REAL_REGISTRY).model == "claude-sonnet-5-5"
 
 
 # --- errors ------------------------------------------------------------------
@@ -288,7 +299,7 @@ def test_cli_prints_provider_model(capsys, monkeypatch):
     monkeypatch.delenv("HERMES_MODEL", raising=False)
     rc = models.main(["brain_plan", "--registry", str(REAL_REGISTRY)])
     assert rc == 0
-    assert capsys.readouterr().out.strip() == "anthropic/claude-sonnet-4-6"
+    assert capsys.readouterr().out.strip() == "anthropic/claude-sonnet-5-5"
 
 
 def test_cli_json_round_trips(capsys):

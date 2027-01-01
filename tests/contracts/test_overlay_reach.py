@@ -28,7 +28,7 @@ a silence.
 
 **A reader accepting the overlay is not the same as the resolver PATH carrying it.** Found
 2026-10-09: ``role-vocabulary.toml`` was wired — ``role_vocabulary.load`` took ``overlay`` — and
-the one seat resolver (``persona_of`` / ``seat_of`` in ``tests/linter/outreach/roles.py``) called
+the one seat resolver (``persona_of`` / ``seat_of`` in ``gtm_core/linters/outreach/roles.py``) called
 it without one. ``messaging.resolve.angle_for`` then dropped the overlay it was given before
 asking for the seat, so ``--overlay X`` varied the angles, proof and premise vocabulary and never
 who a seat was: an experiment that added a persona refused all of its rows as ``seat-unresolved``.
@@ -43,7 +43,6 @@ from __future__ import annotations
 import ast
 import inspect
 import pathlib
-import sys
 
 import pytest
 
@@ -55,27 +54,37 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 #: the allowlist). Derived by grepping for the literal filename and kept here so the test names
 #: what it checked; a file with NO resolver at all is handled separately below.
 _RESOLVERS: dict[str, tuple[str, ...]] = {
-    "icp-personas.md": ("gtm_core/content_quality/sources.py",),
-    "icp-scoring.toml": ("gtm_core/prospects_backlog.py",),
+    "icp-personas.md": ("gtm_core/content_quality/sources.py", "gtm_core/profile_readiness.py"),
+    "icp-scoring.toml": (
+        "gtm_core/prospects_backlog.py",
+        "gtm_core/profile_readiness.py",
+        "gtm_core/icp_gates.py",
+    ),
     # Overlay-aware from the day it was allowlisted (2026-09-22): `scorecard_path()` passes
     # `overlay=` straight to `resolve_knowledge_file`, and the CLI exposes `--overlay`.
-    "scorecard.toml": ("gtm_core/scorecard/loader.py",),
-    "role-vocabulary.toml": ("gtm_core/role_vocabulary/__init__.py",),
-    "hook-matrix.md": (
-        "gtm_core/hooks.py",
-        "gtm_core/build_eval_sheet.py",
-        "gtm_core/content_quality/sources.py",
+    "scorecard.toml": ("gtm_core/scorecard/loader.py", "gtm_core/profile_readiness.py"),
+    "role-vocabulary.toml": (
+        "gtm_core/role_vocabulary/__init__.py",
+        "gtm_core/profile_readiness.py",
     ),
-    "hooks.toml": ("gtm_core/hooks.py",),
-    "premise-vocab.toml": ("gtm_core/hook_coverage/premise.py",),
-    "kinetic-chains.toml": ("gtm_core/signal_events/kinetic.py",),
+    "hook-matrix.md": (
+        "gtm_core/hooks/store.py",
+        "gtm_core/build_eval_sheet/sources.py",
+        "gtm_core/content_quality/sources.py",
+        "gtm_core/profile_readiness.py",
+    ),
+    # Batch 6.9: hooks.py became a package — the resolvers live in store.py; ops.py's
+    # promote_hooks_toml names hooks.toml as the authoritative sentinel (exempted below).
+    "hooks.toml": ("gtm_core/hooks/store.py", "gtm_core/hooks/ops.py"),
+    "premise-vocab.toml": ("gtm_core/hook_coverage/premise.py", "gtm_core/profile_readiness.py"),
+    "kinetic-chains.toml": ("gtm_core/signal_events/kinetic.py", "gtm_core/profile_readiness.py"),
+    "market-scan-config.md": ("gtm_core/profile_readiness.py",),
+    "case-studies.md": ("gtm_core/profile_readiness.py",),
 }
 
-#: Overlayable files with no resolver outside experiments.py. They are admitted by the allowlist
-#: and copied into the overlay directory, but nothing in gtm_core reads them by name — a skill
-#: reads them through `resolve_knowledge`, which already takes `--overlay`. Listed so the set
-#: below stays exhaustive against OVERLAYABLE.
-_RESOLVED_ONLY_BY_SKILLS = frozenset({"market-scan-config.md", "case-studies.md"})
+#: Overlayable files with no resolver outside experiments.py. Now empty after profile_readiness
+#: resolves both market-scan-config.md and case-studies.md with overlay= support.
+_RESOLVED_ONLY_BY_SKILLS: frozenset[str] = frozenset()
 
 #: The measured gap, 2026-09-21. **Closed 2026-09-23** — the messaging half now resolves
 #: through `overlay=` like the targeting half, so an experiment varies what you say as well
@@ -92,7 +101,7 @@ _UNWIRED: frozenset[str] = frozenset()
 #: contract quietly stops covering the thing it was written for.
 _NOT_RESOLVERS: dict[tuple[str, str], str] = {
     (
-        "gtm_core/hooks.py",
+        "gtm_core/hooks/store.py",
         "_parse_hook_matrix",
     ): (
         "a PARSER, handed an already-resolved path. It names the filename only as the "
@@ -111,7 +120,7 @@ _NOT_RESOLVERS: dict[tuple[str, str], str] = {
         "the only thing this has in common with the overlayable file."
     ),
     (
-        "gtm_core/hooks.py",
+        "gtm_core/hooks/ops.py",
         "promote_hooks_toml",
     ): (
         "a WRITER — it calls `save_hooks`, one of the three key-scoped writers into "
@@ -136,7 +145,7 @@ _NOT_RESOLVERS: dict[tuple[str, str], str] = {
 #: Tracked in PENDING.md. Shrinking this to empty is what finishes P1.
 _NO_CALLER_REACH: dict[str, str] = {
     "load_hooks": (
-        "gtm_core/hooks.py — no caller passes `overlay=`. Its CLI offers `--product` and no "
+        "gtm_core/hooks/store.py — no caller passes `overlay=`. Its CLI offers `--product` and no "
         "`--overlay`, and its in-repo consumers (hooks_lint, gtm_distill, hook_score, "
         "content_quality/script.py and pre.py, cockpit/hooks.py) all omit it. So an overlay "
         "carrying a `hooks.toml` still changes nothing — which is the exact condition the "
@@ -192,7 +201,7 @@ def test_the_two_wired_clis_do_reach_their_readers():
     """
     for module, needle in (
         ("gtm_core/hook_coverage/cli.py", "overlay=args.overlay"),
-        ("gtm_core/build_eval_sheet.py", "overlay=args.overlay"),
+        ("gtm_core/build_eval_sheet/cli.py", "overlay=args.overlay"),
     ):
         src = (ROOT / module).read_text(encoding="utf-8")
         assert '"--overlay"' in src, f"{module} does not offer --overlay"
@@ -428,8 +437,12 @@ _RESOLVER_PATH: tuple[str, ...] = (
     "gtm_core/messaging/resolve.py",
     "gtm_core/hook_coverage/audit.py",
     "gtm_core/hook_coverage/matrix.py",
-    "gtm_core/build_eval_sheet.py",
-    "gtm_core/cells.py",
+    "gtm_core/build_eval_sheet/sources.py",
+    # PI-R4.1 Batch 6.10a: cells.py became a package; the seat resolutions moved into
+    # these three submodules (followed per the re-point rule above).
+    "gtm_core/cells/identity.py",
+    "gtm_core/cells/overlaps.py",
+    "gtm_core/cells/supply.py",
 )
 
 _SEAT_RESOLVERS = frozenset({"seat_of", "persona_of"})
@@ -505,10 +518,7 @@ def test_the_call_extractor_can_tell_a_threaded_call_from_a_dropped_one(tmp_path
 
 def _seat_resolver():
     """The ONE resolver, imported the way `gtm_core.hook_coverage.config` imports it."""
-    linter = ROOT / "tests" / "linter"
-    if str(linter) not in sys.path:
-        sys.path.insert(0, str(linter))
-    from outreach import non_buyer_of, persona_of, seat_of  # noqa: PLC0415
+    from gtm_core.linters.outreach import non_buyer_of, persona_of, seat_of  # noqa: PLC0415
 
     return persona_of, seat_of, non_buyer_of
 

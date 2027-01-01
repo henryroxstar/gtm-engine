@@ -34,8 +34,8 @@ _RATIO_SLUG_TO_COLON = {ratio.replace(":", "x"): ratio for ratio in SAFE_AREAS}
 
 #: LinkedIn/X/Instagram/Facebook optimization playbooks.
 _PLATFORM_PLAYBOOKS = {
-    "linkedin": "docs/linkedin-optimization.md",
-    "x": "docs/x-optimization.md",
-    "instagram": "docs/instagram-optimization.md",
-    "facebook": "docs/facebook-optimization.md",
+    "linkedin": "docs/playbooks/linkedin-optimization.md",
+    "x": "docs/playbooks/x-optimization.md",
+    "instagram": "docs/playbooks/instagram-optimization.md",
+    "facebook": "docs/playbooks/facebook-optimization.md",
 }

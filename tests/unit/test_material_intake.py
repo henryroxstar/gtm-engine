@@ -349,6 +349,33 @@ def test_a_paraphrase_is_missed_and_that_is_the_documented_limit(tree):
     )
 
 
+def test_negation_flip_is_treated_as_correction_not_already_covered(tree):
+    """A claim that overlaps with the corpus but flips negation is not dropped into already_covered."""
+    correction = "Every agent action is not carrying a verifiable credential naming which human delegated it."
+    intake = classify_text(PROFILE, f"# Deck\n\n- {correction}\n", profiles_root=tree)
+    claim = intake.claims[0]
+    assert claim.bucket != "already_covered"
+    assert "polarity flip" in claim.conflict
+
+
+def test_do_not_say_conflict_is_flagged(tmp_path):
+    """A claim matching a claims.toml do_not_say phrase is visibly flagged in the report."""
+    knowledge = tmp_path / "profiles" / PROFILE / "knowledge"
+    knowledge.mkdir(parents=True)
+    (knowledge / "product.md").write_text("# Product\n\nWe provide governance.\n", encoding="utf-8")
+    (knowledge / "case-studies.md").write_text("# Case studies\n", encoding="utf-8")
+    (knowledge / "claims.toml").write_text(
+        '[[claim]]\nid = "audit"\ngroup = "observability"\nstatus = "conditional"\nstatement = "Audit log is plain."\ndo_not_say = ["tamper-evident"]\n',
+        encoding="utf-8",
+    )
+    doc = "# Pitch\n\n- We provide a tamper-evident audit log for all agent calls.\n"
+    intake = classify_text(PROFILE, doc, profiles_root=tmp_path / "profiles")
+    claim = intake.claims[0]
+    assert "do_not_say" in claim.conflict
+    assert "tamper-evident" in claim.conflict
+    assert "Conflicts with claims.toml" in render(intake)
+
+
 def test_cli_accepts_pdf_by_converting_via_docling(tmp_path, monkeypatch, tree):
     import subprocess
 

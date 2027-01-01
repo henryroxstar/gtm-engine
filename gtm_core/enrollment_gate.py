@@ -13,6 +13,8 @@ Addresses review findings PS-R I1 and I2:
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -185,16 +187,26 @@ def _format_parked_refusal(
     )
 
 
+def _unattended_hold_to_lane() -> dict[str, str]:
+    """Only ``unattended-generic`` resolves to an enrollable lane on Gate 2 approval.
+    ``unattended-repair`` holds judge-rejected / ungrounded rows that require rework and
+    must never be enrolled directly."""
+    return {"unattended-generic": "generic"}
+
+
 def _validate_parked_and_disagreements(
     rows: list[dict],
     fieldnames: list[str],
     state_by_email: dict[str, dict],
     want: str,
+    *,
+    allow_unattended_holds: bool = False,
 ) -> str | None:
     unrouted: list[str] = []
     blank_lanes: list[str] = []
     parked: list[tuple[dict, str, str]] = []
     disagreements: list[str] = []
+    unattended_map = _unattended_hold_to_lane() if allow_unattended_holds else {}
 
     for r in rows:
         email = (r.get("email") or "").strip().lower()
@@ -203,18 +215,22 @@ def _validate_parked_and_disagreements(
             continue
         s_rec = state_by_email[email]
         s_lane = (s_rec.get("lane") or "").strip().lower()
-        if "lane" in fieldnames:
-            c_lane = (r.get("lane") or "").strip().lower()
-            if c_lane and c_lane != s_lane:
+        reason = (s_rec.get("reason") or s_rec.get("trigger") or r.get("lane_reason") or "").strip()
+        hold_key = (s_rec.get("trigger") or reason).strip()
+        if s_lane == "hold" and (hold_key in unattended_map or reason in unattended_map):
+            s_lane = unattended_map.get(hold_key) or unattended_map[reason]
+        if "lane" in fieldnames and (c_lane := (r.get("lane") or "").strip().lower()):
+            if c_lane != s_lane and not (
+                allow_unattended_holds
+                and c_lane == "hold"
+                and (hold_key in unattended_map or reason in unattended_map)
+            ):
                 disagreements.append(email)
         r["lane"] = s_lane  # stamp authoritative lane onto row
 
         if not s_lane:
             blank_lanes.append(email)
-        elif s_lane in {"hold", "excluded"}:
-            reason = (
-                s_rec.get("reason") or s_rec.get("trigger") or r.get("lane_reason") or ""
-            ).strip()
+        elif s_lane in {"hold", "excluded", "repair"}:
             parked.append((r, s_lane, reason))
 
     if unrouted:
@@ -243,9 +259,13 @@ def _resolve_effective_lane(
     rows: list[dict],
     state_by_email: dict[str, dict],
     lane: str,
+    *,
+    allow_unattended_holds: bool = False,
 ) -> tuple[str | None, str]:
     effective_lanes = {
-        (state_by_email[(r.get("email") or "").strip().lower()].get("lane") or "").strip().lower()
+        (r.get("lane") or state_by_email[(r.get("email") or "").strip().lower()].get("lane") or "")
+        .strip()
+        .lower()
         for r in rows
     }
     if lane:
@@ -257,14 +277,14 @@ def _resolve_effective_lane(
                 lane,
             )
         return None, lane
-    if len(effective_lanes) > 1:
+    if len(effective_lanes) > 1 and not allow_unattended_holds:
         return (
             f"REFUSED: rows are routed to more than one enrollable lane {sorted(effective_lanes)} "
             f"with no --lane to say which this run is enrolling — name --lane "
             f"(multiple email tracks are mixed in this CSV without a --lane choice to specify which one to enroll)",
             lane,
         )
-    return None, next(iter(effective_lanes)) if effective_lanes else ""
+    return None, ",".join(sorted(effective_lanes)) if effective_lanes else ""
 
 
 def check_enrollment_lanes(
@@ -274,16 +294,20 @@ def check_enrollment_lanes(
     fieldnames: list[str],
     want: str = "send",
     content_root: Path | None = None,
+    *,
+    allow_unattended_holds: bool = False,
 ) -> tuple[str | None, str]:
     """PS-R I1: Under --require-verdict, take each row's lane from lanes-state.jsonl.
 
     Refuse when:
       - lanes-state.jsonl is missing or empty;
       - any row is absent from state;
-      - any row's lane in state is blank, hold, or excluded;
+      - any row's lane in state is blank, hold, or excluded (unless ``allow_unattended_holds``
+        is set at Gate-2 human-approved dispatch and the hold trigger is an unattended wait);
       - the CSV's own lane column disagrees with state;
       - rows route to a lane other than --lane (if specified);
-      - rows route to multiple enrollable lanes when --lane is omitted.
+      - rows route to multiple enrollable lanes when --lane is omitted (unless
+        ``allow_unattended_holds`` is set on a human-approved sequence draft).
 
     Stamps the authoritative lane onto each row (r["lane"]), and returns
     (refusal_message, resolved_lane).
@@ -292,15 +316,68 @@ def check_enrollment_lanes(
     if err or state_by_email is None:
         return err, lane
 
-    err = _validate_parked_and_disagreements(rows, fieldnames, state_by_email, want)
+    err = _validate_parked_and_disagreements(
+        rows, fieldnames, state_by_email, want, allow_unattended_holds=allow_unattended_holds
+    )
     if err:
         return err, lane
 
-    err, resolved_lane = _resolve_effective_lane(rows, state_by_email, lane)
+    err, resolved_lane = _resolve_effective_lane(
+        rows, state_by_email, lane, allow_unattended_holds=allow_unattended_holds
+    )
     if err:
         return err, lane
 
     return None, resolved_lane
+
+
+def promote_enrolled_unattended_holds(content_root: Path | None, profile: str, draft: dict) -> int:
+    """Promote enrolled rows from unattended holds (`unattended-generic`/`unattended-repair`)
+    to their underlying enrollable lane in `evals/lanes-state.jsonl` after Gate 2 approval."""
+    prospects = draft.get("prospect_list")
+    state_file = evals_dir(profile, content_root) / "lanes-state.jsonl" if profile else None
+    if (
+        not isinstance(prospects, list)
+        or not prospects
+        or not state_file
+        or not state_file.is_file()
+    ):
+        return 0
+    enrolled_emails = {
+        str(v).strip().lower()
+        for row in prospects
+        if isinstance(row, dict)
+        for k, v in row.items()
+        if str(k).strip().casefold() in {"email", "work email"} and str(v or "").strip()
+    }
+    if not enrolled_emails:
+        return 0
+    from .lanes.decisions import read_state_records, state_lock
+
+    unattended_map = _unattended_hold_to_lane()
+    promoted = 0
+    with state_lock(profile, content_root):
+        records = read_state_records(state_file)
+        for rec in records:
+            em = str(rec.get("email") or "").strip().lower()
+            lane_ = str(rec.get("lane") or "").strip().lower()
+            reason = str(rec.get("trigger") or rec.get("reason") or "").strip()
+            if em in enrolled_emails and lane_ == "hold" and reason in unattended_map:
+                resolved = unattended_map[reason]
+                rec["lane"], rec["reason"] = resolved, f"decided:{resolved}:{reason}"
+                promoted += 1
+        if promoted:
+            fd, tmp = tempfile.mkstemp(
+                prefix=f".{state_file.name}.", suffix=".tmp", dir=state_file.parent
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.writelines(json.dumps(rec) + "\n" for rec in records)
+                os.replace(tmp, state_file)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
+    return promoted
 
 
 def _extract_blocked_lookups(

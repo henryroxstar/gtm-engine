@@ -1,15 +1,16 @@
 ---
 name: account-plan
 description: >-
-  Build a strategic CRO-grade account plan with MEDDPICC scorecard, buying influence map,
-  value hypothesis, and mutual action plan. Trigger when the user says "build an account plan
-  for [company]", "strategic plan for [account]", "plan my approach to [company]", or "how do
-  I land [company]".
+  Build a CRO account plan with MEDDPICC scorecard, buying map, and mutual action plan. Not
+  for quick dossiers. Trigger when the user says "build an account plan for [company]".
 metadata:
   version: "0.4.0"
   phase: "3"
   capability_tier: core
+  latency_class: marathon
 ---
+> **Heads-up (multi-minute workflow):** Before starting your first tool batch, give the operator a 1-line summary of the scope and expected duration (typically 2–15 minutes).
+
 
 # GTM — Account Plan
 
@@ -29,11 +30,11 @@ Produce a **CRO-grade strategic account plan** for one named company — the art
 > shared knowledge pack always falls back to the profile level, so nothing changes for it.
 
 1. **PROFILE** — `profiles/<active>/PROFILE.md`. Pull: `name`, `title`, `email_signature`, `brand_name`, `target_markets`, `icp_weighting`, `language`.
-2. **`profiles/<active>/knowledge/icp-personas.md`** — segments, qualification criteria, scoring rubrics (Enterprise 0–12, Startup 0–10), persona cards, buying committee roles, "why now" triggers, universal disqualifiers.
-3. **`profiles/<active>/knowledge/case-studies.md`** — four shapes + case-study selection map. Cross-cutting patterns (compliance as wedge; buyer ≠ builder; full stack vs. entry-point install).
-4. **`profiles/<active>/knowledge/product.md`** — product suite, competitive differentiation table (vs. hyperscaler), deployment options, discovery questions, **and commercial/pricing model if one is documented**.
+2. **`icp-personas.md`** (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`) — segments, qualification criteria, scoring rubrics (Enterprise 0–12, Startup 0–10), persona cards, buying committee roles, "why now" triggers, universal disqualifiers.
+3. **`case-studies.md`** (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`) — four shapes + case-study selection map. Cross-cutting patterns (compliance as wedge; buyer ≠ builder; full stack vs. entry-point install).
+4. **`product.md`** (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) — product suite, competitive differentiation table (vs. hyperscaler), deployment options, discovery questions, **and commercial/pricing model if one is documented**.
 5. **`profiles/<active>/knowledge/company.md`** — company narrative, open-source credentials, team, investors, certifications held (never overclaim a cert not listed here — e.g. don't say SOC 2 if only ISO 27001 is held).
-6. **`docs/sales-questions-by-deal-phase.md`** — the evidence-based method behind discovery sequencing, multi-threading, and the indecision/de-risking play used throughout this plan.
+6. **`docs/playbooks/sales-questions-by-deal-phase.md`** — the evidence-based method behind discovery sequencing, multi-threading, and the indecision/de-risking play used throughout this plan.
 7. **`deck-research-*[company]*.md` / `account-dossier-*[company]*` in the account folder** — the reusable Layer 1. Read it before the research sweep; the field map and the three reuse rules are in the next section.
 8. **Prior prospect/outreach files** — look for `prospects-*-[company].md` or `outreach-*-[company].md` in the account folder `content/<active>/accounts/<account-slug>/`. If found, note whether any touch was actually **sent** (not just drafted) — a drafted-but-unsent pack means the account is still genuinely cold; don't treat it as a prior touch.
 
@@ -179,7 +180,7 @@ For every real role in the deal — not a wishlist, only roles that plausibly ex
 - **Win-result** — what personally wins for *them*, not the outcome we want. This is what Strategic Selling calls the difference between the business result and the win-result; missing it is why technically-correct value props don't move people.
 - **Coverage** — Known (we have a real point of contact) / Researched (named, but no contact) / Unknown (role not yet identified, or not yet filled at the account).
 
-Flag **single-threaded risk** explicitly if fewer than two buying influences are at Coverage = Known — deals with only one engaged contact are the ones that stall (`docs/sales-questions-by-deal-phase.md`, Phase 3). Note wherever **control-function influences (security, procurement, TPRM/legal) are in Even Keel or Overconfident mode while business-side influences are in Growth** — that asymmetry is common in regulated enterprise and should shape sequencing in §14: move fast on the receptive side, pre-empt the control functions before they discover the deal unprompted.
+Flag **single-threaded risk** explicitly if fewer than two buying influences are at Coverage = Known — deals with only one engaged contact are the ones that stall (`docs/playbooks/sales-questions-by-deal-phase.md`, Phase 3). Note wherever **control-function influences (security, procurement, TPRM/legal) are in Even Keel or Overconfident mode while business-side influences are in Growth** — that asymmetry is common in regulated enterprise and should shape sequencing in §14: move fast on the receptive side, pre-empt the control functions before they discover the deal unprompted.
 
 **The influence map is a diagram, and the table is its source.** Once the rows above are settled,
 draw them — who reports to whom, who we have reached, where the single thread runs — as Mermaid,
@@ -261,7 +262,7 @@ Sequence actions toward the **commercial event named in §1** — not just "book
 
 Every date is **absolute** (a real calendar date), never relative ("in 2 weeks"). Include an explicit **watch/re-evaluate date** — if key steps stall, state what happens (e.g. revisit Tier classification, drop to monitoring) rather than leaving the plan open-ended.
 
-If the account stalls with warm sentiment but no forward motion, treat it as **indecision, not competitive loss** — most stalled deals die there, not to a named rival (`docs/sales-questions-by-deal-phase.md`, Phase 6). The de-risking response is a scoped pilot, an opt-out clause, or a phased rollout as an explicit plan step — never just a re-pitch of the same value.
+If the account stalls with warm sentiment but no forward motion, treat it as **indecision, not competitive loss** — most stalled deals die there, not to a named rival (`docs/playbooks/sales-questions-by-deal-phase.md`, Phase 6). The de-risking response is a scoped pilot, an opt-out clause, or a phased rollout as an explicit plan step — never just a re-pitch of the same value.
 
 ### Section 15 — Resource Requirements
 
@@ -275,7 +276,7 @@ What this pursuit needs from the seller's own organization to move — the asks 
 
 ### Section 17 — Open Questions
 
-List up to 4 things that would materially change the plan if answered differently. Sequence them per `docs/sales-questions-by-deal-phase.md` (Phase 2/4): situational fact-finding first, then at least one question that surfaces the cost of the status quo — write that specific question out verbatim, ready to ask on the first call.
+List up to 4 things that would materially change the plan if answered differently. Sequence them per `docs/playbooks/sales-questions-by-deal-phase.md` (Phase 2/4): situational fact-finding first, then at least one question that surfaces the cost of the status quo — write that specific question out verbatim, ready to ask on the first call.
 
 ### Section 18 — Honesty Notes
 
@@ -307,8 +308,8 @@ Tell the colleague: "Account plan for [company] saved as `account-plan-[company]
 - Flag disqualifiers, red flags, and commercial-model gaps clearly — do not bury them in prose where a skimming reader would miss them.
 - The action plan must have real dates (absolute, not "in 2 weeks"). If the colleague didn't give a horizon, default to starting from today.
 - Frame discovery questions, multi-threading, and the indecision/de-risking play per the evidence-based
-  method in `docs/sales-questions-by-deal-phase.md` — question *content* still comes from
-  `profiles/<active>/knowledge/product.md` and `icp-personas.md`.
+  method in `docs/playbooks/sales-questions-by-deal-phase.md` — question *content* still comes from
+  `product.md` (resolved above) and `icp-personas.md`.
 - Never assert a certification, deployment option, or capability the account's product knowledge doesn't confirm the company actually holds/ships — check `company.md`/`product.md` before writing any claim into §9–12, not just from memory of a prior plan.
 - If a primary source used for a claim was unreachable during research, say so in §18 rather than presenting a secondary-sourced claim with unqualified confidence.
 

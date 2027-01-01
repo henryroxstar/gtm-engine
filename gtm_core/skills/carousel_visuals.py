@@ -19,4 +19,5 @@ SKILL = GTMSkill(
     description=(
         'Generate AI visuals, cinematic cover art, background cards, and motion teaser videos for carousels using Higgsfield. Trigger when the user says "add visuals to my carousel", "generate cover art for the carousel", "make an image carousel", "create a motion teaser", or "make it visual".'
     ),
+    local_visibility="pack_stage",
 )

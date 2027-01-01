@@ -583,6 +583,32 @@ def test_post_hoc_lip_sync_is_still_absent_from_the_vocabulary_and_refused(tmp_p
         rm.write_render_manifest(unvoiced, out_dir=tmp_path, synthetic=True, repo_root=tmp_path)
 
 
+def test_drawn_visemes_lip_sync_validation(tmp_path):
+    (tmp_path / "asset.mp4").write_bytes(b"x")
+
+    # 1. Valid drawn_visemes on generated asset (no soul, no voice)
+    cartoon = _mk(identity_used=("generated",), lip_sync_source="drawn_visemes")
+    manifest_path = rm.write_render_manifest(
+        cartoon, out_dir=tmp_path, synthetic=True, repo_root=tmp_path
+    )
+    assert manifest_path.exists()
+
+    # 2. Unknown lip_sync_source on generated asset (no voice) is rejected
+    bogus = _mk(identity_used=("generated",), lip_sync_source="wav2lip_bogus")
+    with pytest.raises(rm.ManifestError, match="lip_sync_source"):
+        rm.write_render_manifest(bogus, out_dir=tmp_path, synthetic=True, repo_root=tmp_path)
+
+    # 3. drawn_visemes with soul is rejected
+    with_soul = _mk(identity_used=("generated", "soul"), lip_sync_source="drawn_visemes")
+    with pytest.raises(rm.ManifestError, match="drawn_visemes"):
+        rm.write_render_manifest(with_soul, out_dir=tmp_path, synthetic=True, repo_root=tmp_path)
+
+    # 4. drawn_visemes with voice is rejected
+    with_voice = _mk(identity_used=("generated", "voice"), lip_sync_source="drawn_visemes")
+    with pytest.raises(rm.ManifestError, match="drawn_visemes"):
+        rm.write_render_manifest(with_voice, out_dir=tmp_path, synthetic=True, repo_root=tmp_path)
+
+
 # --- the validator can load what the skill actually writes, and runs the cost gate on it --------
 #
 # Observed 2026-09-03 on a live tenant. `write_render_manifest` refused an unmetered synthetic spend, but

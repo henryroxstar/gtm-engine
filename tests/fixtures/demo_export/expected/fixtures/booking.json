@@ -1,0 +1,6 @@
+{
+  "shipment_id": "SHP-0001",
+  "carrier": "Example Carrier",
+  "booking_ref": "BK-0001",
+  "_staged": true
+}

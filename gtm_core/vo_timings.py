@@ -421,6 +421,21 @@ def _scene_cues(scene: str) -> tuple[PhraseCue, ...]:
     return SCENE_CUES[scene]
 
 
+def _probe_audio_duration(audio: Path) -> float | None:
+    try:
+        from .video_finish import FfmpegUnavailable, _probe_duration
+    except ModuleNotFoundError as exc:
+        if exc.name and not exc.name.startswith("gtm_core.video_finish"):
+            raise
+        print(f"vo-timings: {exc}", file=sys.stderr)
+        return None
+    try:
+        return _probe_duration(audio, stream_selector="a:0")
+    except FfmpegUnavailable as exc:
+        print(f"vo-timings: {exc}", file=sys.stderr)
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m gtm_core.vo_timings")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -443,17 +458,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.cmd == "ingest":
-        from .video_finish import FfmpegUnavailable, _probe_duration
-
         try:
             payload = json.loads(args.raw.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             print(f"vo-timings: could not read --raw: {exc}", file=sys.stderr)
             return 2
-        try:
-            duration = _probe_duration(args.audio, stream_selector="a:0")
-        except FfmpegUnavailable as exc:
-            print(f"vo-timings: {exc}", file=sys.stderr)
+        duration = _probe_audio_duration(args.audio)
+        if duration is None:
             return 3
         try:
             words, provenance = normalize_vendor_words(payload, audio_duration_s=duration)
@@ -461,18 +472,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"vo-timings: {exc}", file=sys.stderr)
             return 4
         out = write_words_sidecar(
-            args.audio,
-            words,
-            audio_duration_s=duration,
-            source=args.source,
-            provenance=provenance,
+            args.audio, words, audio_duration_s=duration, source=args.source, provenance=provenance
         )
         if args.as_json:
-            print(
-                json.dumps(
-                    {"out_path": str(out), "audio_duration_s": duration, **provenance}, indent=2
-                )
-            )
+            body = {"out_path": str(out), "audio_duration_s": duration, **provenance}
+            print(json.dumps(body, indent=2))
         else:
             print(
                 f"vo-timings: wrote {out} ({provenance['word_count']} words, "
@@ -494,21 +498,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"vo-timings: all {len(windows)} cues matched {args.words}")
             return 0
         if args.as_json:
-            print(
-                json.dumps(
-                    {
-                        k: {
-                            "start_s": round(v.start_s, 4),
-                            "end_s": round(v.end_s, 4),
-                            "start_frac": round(v.start_frac, 4),
-                            "end_frac": round(v.end_frac, 4),
-                            "matched": list(v.matched_words),
-                        }
-                        for k, v in windows.items()
-                    },
-                    indent=2,
-                )
-            )
+            mapped = {
+                k: {
+                    "start_s": round(v.start_s, 4),
+                    "end_s": round(v.end_s, 4),
+                    "start_frac": round(v.start_frac, 4),
+                    "end_frac": round(v.end_frac, 4),
+                    "matched": list(v.matched_words),
+                }
+                for k, v in windows.items()
+            }
+            print(json.dumps(mapped, indent=2))
         else:
             for k, v in windows.items():
                 print(

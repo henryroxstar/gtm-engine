@@ -17,6 +17,6 @@ SKILL = GTMSkill(
     version="0.10.1",
     phase="4",
     description=(
-        'Turn field data into an educational intelligence brief for product and engineering teams, synthesizing customer, competitor, and standards signals. Trigger when the user says "run the market-intelligence brief", "market intelligence", "voice of the customer", "what should we build next", or "customer pain report for product".'
+        'Synthesize field, customer, and competitor data into a product intelligence brief. Not for weekly news scans. Trigger when the user says "market intelligence", "what should we build next".'
     ),
 )

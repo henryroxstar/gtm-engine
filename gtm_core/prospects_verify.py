@@ -41,14 +41,13 @@ from pathlib import Path
 
 from .finding_budget import WARN_BUDGET, budget_verdict, render_budget
 from .ledger_integrity import check_verdict_leak
-from .paths import resolve_content_root, resolve_profiles_root
-from .prospect_paths import latest_json, outcomes_jsonl, run_state_json, suppression_ledger
+from .paths import _safe_segment, resolve_content_root, resolve_profiles_root
+from .prospect_paths import latest_json, outcomes_jsonl, run_state_json
 from .prospects_consolidate.paths import ready_to_load_path
 from .prospects_item import _VOCABULARIES
 from .prospects_state import _identity_keys
 from .run_state import load_run_state
-from .suppression import email_key
-from .suppression import load_index as load_suppression_index
+from .suppression import email_key, load_suppression_index
 
 CHECKS = (
     "send-list drift",
@@ -220,7 +219,7 @@ def check_ledger_suppression(
             f"verdict-leak: {finding['company']!r} why_now matched {finding['matched_pattern']!r}",
         )
 
-    index = load_suppression_index(suppression_ledger(profile, content_root))
+    index = load_suppression_index(profile, content_root)
     for item in items:
         if str(item.get("verdict") or "").strip().lower() != "drop":
             continue
@@ -234,23 +233,48 @@ def check_ledger_suppression(
         )
 
 
+_RUN_STATE_PREFIX = "run_state."
+_RUN_STATE_SUFFIX = ".json"
+
+
+def _run_state_files(profile: str, content_root: Path | None) -> list[tuple[Path, str | None]]:
+    """Every run-state file a product could have left, with the second product's slug (``None``
+    for the legacy file the default product owns): ``run_state.json`` first, then each
+    ``run_state.<slug>.json`` in slug order. A name whose middle is not a safe path segment, and
+    anything that is not a regular file, is not a run state and is skipped."""
+    files: list[tuple[Path, str | None]] = []
+    legacy = run_state_json(profile, content_root)
+    if legacy.exists():
+        files.append((legacy, None))
+    for path in sorted(legacy.parent.glob(f"{_RUN_STATE_PREFIX}*{_RUN_STATE_SUFFIX}")):
+        slug = path.name[len(_RUN_STATE_PREFIX) : -len(_RUN_STATE_SUFFIX)]
+        try:
+            _safe_segment(slug, "product")
+        except ValueError:
+            continue
+        if path.is_file():
+            files.append((path, slug))
+    return files
+
+
 def check_run_state_staleness(
     profile: str, content_root: Path | None, report: VerifyReport
 ) -> None:
-    path = run_state_json(profile, content_root)
-    if not path.exists():
-        return
-    state = load_run_state(path)
-    if state is None:
-        report.unreadable.append(f"unreadable: {path}")
-        return
-    for name, stage in state.stages.items():
-        if stage.status == "running" and stage.completed_at is None:
-            report.add(
-                "run-state staleness",
-                f"stale-stage: {name!r} has been running since {stage.started_at} with no "
-                f"completed_at — the run that started it may have died mid-stage",
-            )
+    """A stage left ``running`` in ANY product's run state. Staleness is a property of the run that
+    wrote the file, so this check reads them all and needs no product from the caller."""
+    for path, slug in _run_state_files(profile, content_root):
+        state = load_run_state(path)
+        if state is None:
+            report.unreadable.append(f"unreadable: {path}")
+            continue
+        whose = f" (product {slug})" if slug else ""
+        for name, stage in state.stages.items():
+            if stage.status == "running" and stage.completed_at is None:
+                report.add(
+                    "run-state staleness",
+                    f"stale-stage: {name!r}{whose} has been running since {stage.started_at} "
+                    f"with no completed_at — the run that started it may have died mid-stage",
+                )
 
 
 def check_profile_guard(

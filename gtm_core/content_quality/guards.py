@@ -8,7 +8,6 @@ from pathlib import Path
 
 from ..ledgers import Ledgers
 from ..paths import _safe_segment, resolve_profiles_root
-from .sources import _repo_root
 
 
 def _month_budget_remaining(ledgers: Ledgers, budget: float | None) -> tuple[bool, float]:
@@ -21,13 +20,12 @@ def _month_budget_remaining(ledgers: Ledgers, budget: float | None) -> tuple[boo
 
 
 def _run_linter(asset_path: Path, ban_file: Path | None = None) -> tuple[bool, list[str]]:
-    """Run ``tests/linter/content_linter.py`` on an asset. Return (pass, messages)."""
-    linter = _repo_root() / "tests" / "linter" / "content_linter.py"
-    cmd = [sys.executable, str(linter), str(asset_path)]
+    """Run ``gtm_core.linters.content_linter`` on an asset. Return (pass, messages)."""
+    cmd = [sys.executable, "-m", "gtm_core.linters.content_linter", str(asset_path)]
     if ban_file is not None:
         cmd.extend(["--ban-file", str(ban_file)])
     try:
-        result = subprocess.run(  # nosec B603 — fixed path + item path only
+        result = subprocess.run(  # nosec B603 — fixed module + item path only
             cmd,
             capture_output=True,
             text=True,
@@ -42,10 +40,9 @@ def _run_linter(asset_path: Path, ban_file: Path | None = None) -> tuple[bool, l
 
 
 def _safe_to_share(text: str) -> tuple[bool, list[str]]:
-    linter = _repo_root() / "tests" / "linter" / "content_linter.py"
     try:
-        result = subprocess.run(  # nosec B603 — fixed path + text only
-            [sys.executable, str(linter), "--safe-to-share", text],
+        result = subprocess.run(  # nosec B603 — fixed module + text only
+            [sys.executable, "-m", "gtm_core.linters.content_linter", "--safe-to-share", text],
             capture_output=True,
             text=True,
             timeout=30,

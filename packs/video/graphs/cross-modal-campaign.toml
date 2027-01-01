@@ -19,6 +19,7 @@ variant = "cross-modal-campaign"
 id = "radar"
 model_role = "brain_radar"
 skill = "content-radar"
+mcp_servers = ["news", "firecrawl", "worker", "web_extract"]
 prompt = "Run the content-radar skill for the active profile. Surface hooks worth making content about right now and propose candidate hooks where the signals support a new angle."
 
 [[nodes]]
@@ -27,6 +28,7 @@ depends_on = ["radar"]
 model_role = "brain_plan"
 skill = "format-router"
 gate = true
+mcp_servers = []
 prompt = "Run the format-router skill for the active profile. Given the approved hooks from the radar/plan stage, decide which (format, platform) tuples to produce, run hook_score for each candidate format, respect hook fatigue and the content-priority mix, and emit a fan-out plan with one ContentItem per selected tuple. When video is selected, note the hand-off to video-router inside the report."
 
 [[nodes]]
@@ -34,6 +36,7 @@ id = "text-studio"
 depends_on = ["format-plan"]
 model_role = "brain_plan"
 skill = "content-studio"
+mcp_servers = ["worker", "judge"]
 prompt = "Run the content-studio skill for the active profile. Process only plan items whose `modal_family` is `text` (format: linkedin-text, thread, single). Draft and lint each text asset, run hook_score as the post-lint gate, and report any item that fails to lint or score. Skip image and video items; they are handled by sibling nodes."
 
 [[nodes]]
@@ -41,6 +44,7 @@ id = "image-studio"
 depends_on = ["format-plan"]
 model_role = "brain_plan"
 skill = "content-studio"
+mcp_servers = ["worker", "judge", "gemini_image", "vision"]
 prompt = "Run the content-studio skill for the active profile. Process only plan items whose `modal_family` is `image` (format: carousel, infographic, infographic-handwritten). Draft and lint each image copy/brief, run hook_score as the post-lint gate, and report any item that fails to lint or score. Visual render is an operator-gated Tier-2 hand-off; do not call image generation tools. Skip text and video items."
 
 [[nodes]]
@@ -48,6 +52,7 @@ id = "video-script"
 depends_on = ["format-plan"]
 model_role = "brain_plan"
 skill = "video-script"
+mcp_servers = ["firecrawl", "judge", "web_extract"]
 prompt = "Run the video-script skill for the active profile. Process only plan items whose `modal_family` is `video` (format: reel, short). For each item, write the shot-by-shot script, declare caption_function on narrative captions, run checks 1a/1b/7, save it, run the composite hook_score gate, and refuse to hand off any item that scores low/uncertain. When executing video generation from an approved cross-modal hook, route through Door 2 ('Create from an idea') using the default preset brief or the preflight's `default_lane`. If the source material explicitly supplies a recording, route through Door 1 ('I have footage'). This node is NOT a gate: it takes the preflight route recommendation without presenting an interactive menu, and fails closed if the lane is blocked. In the script .md, also write the `## Clarity` table (per beat: what it teaches, what it assumes, each new term with its gloss) and run its stranger test. On every shot in the .shots.json write an `asset` block naming its kind of picture from the closed list and what it must show, preferring kinds that move; list in the .md `## Asset plan` only what the operator must supply, as requests with their minimum spec. A shot with no `asset` is refused before any spend on this run."
 
 [[nodes]]

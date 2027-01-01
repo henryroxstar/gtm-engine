@@ -2182,7 +2182,7 @@ def test_a_recorded_signal_that_disagrees_is_an_error_not_a_duplicate_warning(tm
 
 
 #: A KNOWN, pre-existing persona-vocabulary gap, recorded as a budget rather than hidden.
-#: `_PERSONA_RULES` (tests/linter/outreach_pack_linter.py) is a single GLOBAL tuple shaped
+#: `_PERSONA_RULES` (gtm_core/linters/outreach/roles.py) is a single GLOBAL tuple shaped
 #: around one tenant's B2B-infra roles — there is no per-profile parameterisation — so a
 #: tenant whose buyers are clinical roles, or independent-operator roles, has personas that
 #: can never normalise, and `hook_coverage` reports persona-unmapped for them today.

@@ -26,6 +26,7 @@ id = "plan"
 model_role = "brain_plan"
 skill = "content-plan"
 gate = true
+mcp_servers = []
 prompt = "Run the content-plan skill for the demo-clips lane, planning from the operator's OWN screen recording and stated intent — not from a radar digest, which this variant does not run. Confirm at this gate: which footage (already on disk under content/<active>/video/demo/<slug>/raw/), the target platform, and the clip angle. Present for approval."
 
 [[nodes]]
@@ -34,6 +35,7 @@ depends_on = ["plan"]
 model_role = "brain_plan"
 skill = "demo-capture"
 gate = true
+mcp_servers = []
 prompt = "Run the demo-capture skill on the approved footage. This node holds BOTH the upload egress decision and the create_clips spend — stay on brain_plan. Get explicit approval on the exact source file before minting an upload URL or touching the network (a separate gate from 'plan', which only approved intent). Upload ONLY through gtm_core.reap_upload, piping the raw request_upload_url tool result on stdin. Treat a create_clips response carrying plannedSettings with no project id as a confirmation request, never a completed job."
 
 [[nodes]]
@@ -41,6 +43,7 @@ id = "score"
 depends_on = ["capture"]
 model_role = "brain_radar"
 skill = "video-score"
+mcp_servers = ["vision", "judge"]
 prompt = "Run the video-score skill on the captured clip(s). The virality predictor is Higgsfield's tool and a Reap clip id will not resolve in that id-space — score on retention-rubric Part B alone and say so plainly, per video-score's own documented handling of an unresolvable id; do not re-render to manufacture one."
 
 [[nodes]]

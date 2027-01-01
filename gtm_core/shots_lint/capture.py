@@ -22,6 +22,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from .vfx import describe_for_set, is_composite, vfx_entries
+
 __all__ = [
     "CAPTURE_FIELDS",
     "_lint_capture_fields_mode",
@@ -104,7 +106,11 @@ def _lint_some_shot_is_locked_off(shots: list, warnings: list[str], *, live_acti
     """If anything in this cut is composited, at least one shot has to be on a tripod."""
     if not live_action or not isinstance(shots, list):
         return
-    composites = [i for i, s in enumerate(shots, 1) if isinstance(s, dict) and _composite_hit(s)]
+    composites = [
+        i
+        for i, s in enumerate(shots, 1)
+        if isinstance(s, dict) and (_composite_hit(s) or is_composite(s))
+    ]
     if composites and not any(isinstance(s, dict) and s.get("lockoff") for s in shots):
         warnings.append(
             f"shot(s) {composites} describe a composite and NO shot in this list is locked off. "
@@ -173,6 +179,9 @@ def render_shotlist_markdown(doc: dict, *, source: str = "") -> str:
         spoken = shot.get("spoken")
         if spoken:
             lines += ["", f"**Line.** “{spoken}”"]
+        vfx_lines = [describe_for_set(e, shot) for e in vfx_entries(shot) if isinstance(e, dict)]
+        if vfx_lines:
+            lines += ["", "**VFX on set.**", *(f"- {text}" for text in vfx_lines)]
         for label, key in (("Wardrobe", "wardrobe"), ("Continuity", "stability")):
             if shot.get(key):
                 lines.append(f"**{label}.** {shot[key]}")

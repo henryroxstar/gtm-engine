@@ -1,23 +1,12 @@
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
-# ``gtm_core`` reaching into ``tests/linter`` is deliberate and pre-existing: see
-# gtm_core/build_eval_sheet.py and gtm_core/cells.py, which take the same import for
-# the same reason. Re-implementing the seat resolver, the spec parser or the overlap
-# tokeniser would mean two definitions of one rule, and the copy gate's definition is
-# the one that ships.
-# parents[2], not .parent.parent: this module sits one level deeper than the pre-split
-# gtm_core/hook_coverage.py, so the old two-step walk-up would stop at gtm_core/.
-_LINTER_DIR = Path(__file__).resolve().parents[2] / "tests" / "linter"
-if str(_LINTER_DIR) not in sys.path:  # pragma: no cover - import plumbing
-    sys.path.insert(0, str(_LINTER_DIR))
-
-# Imported HERE, not at module top: they only resolve once `_LINTER_DIR` is on sys.path.
+# The seat resolver, spec parser and overlap tokeniser live with the copy gate that enforces
+# them (gtm_core/linters/outreach/, relocated from tests/linter/ 2026-11-22, PI-R4.2):
+# re-implementing them here would mean two definitions of one rule, and the copy gate's
+# definition is the one that ships.
 # F401 — config is the package's one home for these; every other module re-imports them
-# from here rather than repeating the sys.path dance.
-from outreach import (  # noqa: E402,F401
+# from here rather than repeating the import.
+from gtm_core.linters.outreach import (  # noqa: F401
     JACCARD_MAX,
     MAX_NGRAM_EMAILS,
     NGRAM_N,
@@ -30,11 +19,8 @@ from outreach import (  # noqa: E402,F401
     seat_of,
 )
 
-from ..cells import load_cell_map  # noqa: E402,F401
-from ..eval_calibration import draft_cell_dirs  # noqa: E402,F401
-
-# Imported HERE, not at module top: they only resolve once `_LINTER_DIR` is on sys.path.
-
+from ..cells import load_cell_map  # noqa: F401
+from ..eval_calibration import draft_cell_dirs  # noqa: F401
 
 #: A persona needs at least this many enrolled recipients before "no spec addresses
 #: it" is a finding rather than a curiosity. Config, not a constant with a view: the

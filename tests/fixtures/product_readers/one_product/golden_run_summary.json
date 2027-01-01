@@ -1,0 +1,38 @@
+{
+  "run_id": "run-20260901-000000-aaaaaa",
+  "profile": "oneprod",
+  "mode": "full",
+  "started_at": "2026-09-01T00:00:00+00:00",
+  "completed_at": null,
+  "accounts_discovered": 20,
+  "accounts_gated": 15,
+  "accounts_dropped": 5,
+  "accounts_enriched": 0,
+  "accounts_ready": 0,
+  "accounts_generic": 0,
+  "accounts_held": 20,
+  "hold_reasons": {
+    "out_of_icp": 5,
+    "pending_enrichment": 15
+  },
+  "counts_source": "run_state",
+  "cost_breakdown": {
+    "vibe": 1.5,
+    "rocketreach": 3.0
+  },
+  "total_cost_usd": 4.5,
+  "cost_scope": "profile_total",
+  "cost_includes_model": false,
+  "connectors": {
+    "vibe": "ok"
+  },
+  "errors": [
+    "gate_score: gate crashed"
+  ],
+  "warnings": [],
+  "stage_durations": {
+    "init": 10.0,
+    "discovery": 120.0,
+    "gate_score": 30.0
+  }
+}

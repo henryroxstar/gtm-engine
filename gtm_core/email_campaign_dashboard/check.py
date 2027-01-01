@@ -186,7 +186,7 @@ def check_all_pages(
     inputs against five pages, which is the difference between a check the operator runs and one
     they skip.
     """
-    from .render import _validate_profile  # deferred: render imports this module's header line
+    from .pages import _validate_profile
 
     _validate_profile(profile, profiles_root=profiles_root, content_root=content_root)
     root, _ = input_globs(profile, content_root)
@@ -226,7 +226,7 @@ def check_one(
     listed by the all-pages check as a retired candidate). A slug whose manifest is merely
     unreadable is a STALE page, named, not an unknown campaign.
     """
-    from .render import _mode, _validate_profile, page_path
+    from .pages import _mode, _validate_profile, page_path
     from .scope import resolve
 
     _validate_profile(profile, profiles_root=profiles_root, content_root=content_root)

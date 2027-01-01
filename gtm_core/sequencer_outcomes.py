@@ -206,6 +206,7 @@ def plan_rows(
                 continue
             cell = UNATTRIBUTED
 
+        assert cell is not None  # a missing cell either continued or became UNATTRIBUTED above
         tags = [f"cell:{cell}", f"seq:{seq}"]
         # The overlay is already the first field of the cell id, but it gets its own tag too:
         # `outcomes.summarize()` groups `by_tag` on the exact string, so an arm-level rollup
@@ -313,7 +314,10 @@ def reconcile(planned: list[dict], existing: list[dict]) -> tuple[list[dict], li
             ),
             None,
         )
-        if tag and latest_tag.get(ref) != tag:
+        # latest_tag only ever holds truthy string refs, so a non-string ref finds nothing —
+        # exactly what a None-keyed lookup returned before.
+        ref_key = ref if isinstance(ref, str) else ""
+        if tag and latest_tag.get(ref_key) != tag:
             reclass.append(
                 {
                     "channel": "email",
@@ -321,7 +325,7 @@ def reconcile(planned: list[dict], existing: list[dict]) -> tuple[list[dict], li
                     "ref": ref,
                     "value": 0,
                     "tags": [t for t in row.get("tags", []) if not t.startswith("seq:")],
-                    "meta": {**row.get("meta", {}), "supersedes_tag": latest_tag.get(ref)},
+                    "meta": {**row.get("meta", {}), "supersedes_tag": latest_tag.get(ref_key)},
                 }
             )
     return new_rows, reclass

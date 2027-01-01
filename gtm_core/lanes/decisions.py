@@ -30,10 +30,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..account_exclusion_keys import ledger_account_keys, row_account_keys
+from ..append_only import append
 from ..eval_calibration import evals_dir
 from ..prospect_paths import suppression_ledger
 from ..prospects_state import ACCOUNT_ID_FIELD, _identity_key, load_latest, set_status
-from ..suppression import EVAL_DISQUALIFIED, Suppression, append
+from ..suppression import EVAL_DISQUALIFIED, Suppression, record
 from .model import ACCOUNT_SCOPED_SUPPRESS, DECISIONS, HOLD_QUESTION, SALVAGE_KINDS, Routed
 from .router import RoutingResult, account_key
 
@@ -131,10 +132,14 @@ def _read_jsonl(path: Path) -> list[dict]:
 
 
 def _append_jsonl(path: Path, rows: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        for row in rows:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    if not rows:
+        return
+    append(
+        path,
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+        torn="terminate",
+        fsync=False,
+    )
 
 
 def read_decisions(path: Path) -> dict[tuple[str, str], dict]:
@@ -487,7 +492,7 @@ def _retire_updates(
 
 def apply(plan: ApplyPlan, profile: str, stamp: str, content_root: Path | None = None) -> dict:
     """Write the ledgers. Suppression first, so a failed second write still protects the person."""
-    ledger = suppression_ledger(profile)
+    ledger = suppression_ledger(profile, content_root)
     added = skipped = 0
     unmatched: list[str] = []
     if plan.suppress:
@@ -502,7 +507,7 @@ def apply(plan: ApplyPlan, profile: str, stamp: str, content_root: Path | None =
             )
             for e in plan.suppress
         ]
-        added, skipped = append(ledger, entries)
+        added, _, skipped = record(ledger, entries)
         # Every suppressed PERSON is on the suppression ledger above. Only the questions whose
         # copy promised it retire the ACCOUNT too — a duplicate contact's colleague stays.
         retiring = [e for e in plan.suppress if retires_account(e)]

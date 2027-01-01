@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 #: Closed allowlist of non-hidden files permitted directly in the repository root
@@ -48,8 +50,10 @@ ALLOWED_ROOT_FILES: frozenset[str] = frozenset(
         "docker-compose.override.yml.example",
         "docker-compose.yml",
         "doppler.yaml",
+        "mkdocs.yml",  # internal-only MkDocs engineering portal config (withheld from OSS carve)
         "pyproject.toml",
         "start.sh",
+        "tach.toml",  # module boundaries; tach reads its config from the repo root
         "uv.lock",
     }
 )
@@ -133,3 +137,34 @@ def test_positive_control_catches_root_py_and_scratch(tmp_path: Path) -> None:
     assert any(".claude-scratch-123" in h for h in hits)
     assert any("scratchpad/" in h for h in hits)
     assert any("__pycache__/" in h for h in hits)
+
+
+@pytest.mark.private_tree
+def test_mcp_bridge_registry_manifest() -> None:
+    """Verify packages/mcp-bridge/server.json and package.json conform to Official MCP Registry schema."""
+    import json
+
+    assert not (REPO_ROOT / "server.json").exists(), (
+        "server.json must not live at repo root; place it in packages/mcp-bridge/server.json"
+    )
+    server_json_path = REPO_ROOT / "packages" / "mcp-bridge" / "server.json"
+    pkg_json_path = REPO_ROOT / "packages" / "mcp-bridge" / "package.json"
+
+    assert server_json_path.is_file(), "packages/mcp-bridge/server.json must exist"
+    assert pkg_json_path.is_file(), "packages/mcp-bridge/package.json must exist"
+
+    server_data = json.loads(server_json_path.read_text(encoding="utf-8"))
+    pkg_data = json.loads(pkg_json_path.read_text(encoding="utf-8"))
+    assert server_data.get("name") == pkg_data.get("mcpName")
+    desc = server_data.get("description")
+    assert isinstance(desc, str) and 0 < len(desc) <= 100, (
+        f"server.json description must be 1..100 chars for Official MCP Registry (got {len(desc or '')})"
+    )
+    assert isinstance(server_data.get("packages"), list) and len(server_data["packages"]) >= 1
+    assert server_data["packages"][0]["identifier"] == pkg_data.get("name")
+    assert server_data["packages"][0]["transport"]["type"] == "stdio"
+    assert isinstance(server_data.get("remotes"), list) and len(server_data["remotes"]) >= 1
+    assert server_data["remotes"][0]["type"] == "streamable-http"
+    assert server_data["remotes"][0]["url"].startswith("https://")
+    assert server_data["remotes"][0]["url"].endswith("/mcp")
+    assert "server.json" in pkg_data.get("files", [])

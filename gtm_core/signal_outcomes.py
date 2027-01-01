@@ -124,7 +124,8 @@ def _class_key(rec: dict) -> str:
 
 
 def _seq_of(row: dict) -> str:
-    meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
+    meta_raw = row.get("meta")
+    meta = meta_raw if isinstance(meta_raw, dict) else {}
     tag = next(
         (t[4:] for t in row.get("tags") or [] if isinstance(t, str) and t.startswith("seq:")), ""
     )
@@ -169,7 +170,8 @@ def report(content_root: Path, profile: str) -> Report:
     stray: dict[bool, set[tuple[str, str]]] = {True: set(), False: set()}
     for rec in read_outcomes(content_root, profile):
         kind = rec.get("outcome")
-        meta = rec.get("meta") if isinstance(rec.get("meta"), dict) else {}
+        meta_raw = rec.get("meta")
+        meta = meta_raw if isinstance(meta_raw, dict) else {}
         if rec.get("channel") != "email" or kind not in (_REPLY, _OPT_OUT, *_POSITIVE):
             continue
         email, seq = str(meta.get("prospect_email") or "").strip().lower(), _seq_of(rec)

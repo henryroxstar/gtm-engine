@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import datetime
 import shutil
 import sys
 import uuid
@@ -42,7 +43,9 @@ def _supersede_visible_stamp(seq_dir: Path, pool_dir: Path, name: str) -> None:
     shutil.move(str(legacy), str(dest))
 
 
-def split_by_signal(profile: str, content_root: Path | None = None) -> dict:
+def split_by_signal(
+    profile: str, content_root: Path | None = None, *, as_of: datetime.date | None = None
+) -> dict:
     """Split ``ready-to-load.csv`` into a signal-led list and a generic one.
 
     A merge sequence can only open on a "why now" that EVERY enrolled row carries — an
@@ -69,6 +72,14 @@ def split_by_signal(profile: str, content_root: Path | None = None) -> dict:
     :func:`~gtm_core.merge_hygiene.signal_is_fresh` judges the age, since the copy opens
     on "saw the news" and a 15-month-old acquisition is not news. A stale or undated
     clause is demoted to the generic arc, which makes no recency claim.
+
+    ``as_of`` pins the day the age is judged against, defaulting to today, so behaviour is
+    unchanged for every caller that omits it. Every other caller of
+    :func:`~gtm_core.merge_hygiene.row_signal_freshness` already threads one
+    (``gtm_core.lanes.router`` passes ``ctx.as_of``); this one did not, so its test had no
+    seam and asserted that a literal signal date still counted as fresh. That date aged past
+    its 90-day limit overnight and turned `dev` red on 2026-11-14 with nothing changed — a
+    test that passes until a given calendar day is a timer, not a test.
     """
     ready = _load_master(ready_to_load_path(profile, content_root))
     signal_rows: list[dict] = []
@@ -77,7 +88,7 @@ def split_by_signal(profile: str, content_root: Path | None = None) -> dict:
     synthetic_rows: list[dict] = []
     stale_signal = 0
     for row in ready:
-        clause, fresh = row_signal_freshness(row)
+        clause, fresh = row_signal_freshness(row, as_of=as_of)
         why_now = str(row.get("why_now") or "").strip()
         if clause and fresh:
             signal_rows.append({**row, "signal_clause": clause})

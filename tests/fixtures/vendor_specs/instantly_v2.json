@@ -1,0 +1,1538 @@
+{
+  "vendor": "instantly",
+  "api_version": "2.0.0",
+  "read_on": "2026-10-30",
+  "operations_count": 255,
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/account-campaign-mappings/{id}",
+      "operation_id": "get_account_campaign_mappings_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/accounts",
+      "operation_id": "get_accounts",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/accounts",
+      "operation_id": "post_accounts",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/analytics/daily",
+      "operation_id": "get_accounts_analytics_daily",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/ctd/status",
+      "operation_id": "get_accounts_ctd_status",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/accounts/move",
+      "operation_id": "post_accounts_move",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/accounts/pause",
+      "operation_id": "post_accounts_pause",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/accounts/test/vitals",
+      "operation_id": "post_accounts_test_vitals",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/accounts/warmup-analytics",
+      "operation_id": "post_accounts_warmup_analytics",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/accounts/warmup/disable",
+      "operation_id": "post_accounts_warmup_disable",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/accounts/warmup/enable",
+      "operation_id": "post_accounts_warmup_enable",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/{id}",
+      "operation_id": "get_accounts_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/accounts/{id}",
+      "operation_id": "patch_accounts_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/accounts/{id}",
+      "operation_id": "delete_accounts_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/accounts/{id}/mark-fixed",
+      "operation_id": "post_accounts_id_mark_fixed",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/accounts/{id}/pause",
+      "operation_id": "post_accounts_id_pause",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/accounts/{id}/resume",
+      "operation_id": "post_accounts_id_resume",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/agent-items",
+      "operation_id": "get_agent_items",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/agent-items/bulk-delete",
+      "operation_id": "post_agent_items_bulk_delete",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/deliverability",
+      "operation_id": "get_ai_agents_deliverability",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/deliverability/deploy",
+      "operation_id": "post_ai_agents_deliverability_deploy",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/deliverability/feed-items/{id}/complete",
+      "operation_id": "post_ai_agents_deliverability_feed_items_id_complete",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/deliverability/feed-items/{id}/pause-affected-accounts",
+      "operation_id": "post_ai_agents_deliverability_feed_items_id_pause_affected_accounts",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/deliverability/feed-items/{id}/pause-campaign-sending",
+      "operation_id": "post_ai_agents_deliverability_feed_items_id_pause_campaign_sending",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/deliverability/run-now",
+      "operation_id": "post_ai_agents_deliverability_run_now",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/ai-agents/deliverability/settings",
+      "operation_id": "patch_ai_agents_deliverability_settings",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/deliverability/state",
+      "operation_id": "get_ai_agents_deliverability_state",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/deliverability/{id}",
+      "operation_id": "get_ai_agents_deliverability_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/ai-agents/deliverability/{id}",
+      "operation_id": "patch_ai_agents_deliverability_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/ai-agents/deliverability/{id}",
+      "operation_id": "delete_ai_agents_deliverability_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/deliverability/{id}/feed-items",
+      "operation_id": "get_ai_agents_deliverability_id_feed_items",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/deliverability/{id}/state",
+      "operation_id": "get_ai_agents_deliverability_id_state",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/inbox-manager",
+      "operation_id": "get_ai_agents_inbox_manager",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/inbox-manager",
+      "operation_id": "post_ai_agents_inbox_manager",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/inbox-manager/{id}",
+      "operation_id": "get_ai_agents_inbox_manager_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/ai-agents/inbox-manager/{id}",
+      "operation_id": "patch_ai_agents_inbox_manager_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/ai-agents/inbox-manager/{id}",
+      "operation_id": "delete_ai_agents_inbox_manager_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/inbox-manager/{id}/analytics/activity",
+      "operation_id": "get_ai_agents_inbox_manager_id_analytics_activity",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/inbox-manager/{id}/analytics/summary",
+      "operation_id": "get_ai_agents_inbox_manager_id_analytics_summary",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/inbox-manager/{id}/analytics/summary-by-date",
+      "operation_id": "get_ai_agents_inbox_manager_id_analytics_summary_by_date",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/inbox-manager/{id}/guidances",
+      "operation_id": "get_ai_agents_inbox_manager_id_guidances",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/inbox-manager/{id}/guidances",
+      "operation_id": "post_ai_agents_inbox_manager_id_guidances",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/inbox-manager/{id}/guidances/{id2}",
+      "operation_id": "get_ai_agents_inbox_manager_id_guidances_id2",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/ai-agents/inbox-manager/{id}/guidances/{id2}",
+      "operation_id": "patch_ai_agents_inbox_manager_id_guidances_id2",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/ai-agents/inbox-manager/{id}/guidances/{id2}",
+      "operation_id": "delete_ai_agents_inbox_manager_id_guidances_id2",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/inbox-manager/{id}/replies",
+      "operation_id": "get_ai_agents_inbox_manager_id_replies",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/inbox-manager/{id}/replies/{id2}",
+      "operation_id": "get_ai_agents_inbox_manager_id_replies_id2",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/ai-agents/inbox-manager/{id}/replies/{id2}",
+      "operation_id": "patch_ai_agents_inbox_manager_id_replies_id2",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/lead-finder",
+      "operation_id": "get_ai_agents_lead_finder",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/lead-finder",
+      "operation_id": "post_ai_agents_lead_finder",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/lead-finder/enrichment-workflows",
+      "operation_id": "get_ai_agents_lead_finder_enrichment_workflows",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/lead-finder/enrichment-workflows",
+      "operation_id": "post_ai_agents_lead_finder_enrichment_workflows",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/ai-agents/lead-finder/enrichment-workflows/{id}",
+      "operation_id": "delete_ai_agents_lead_finder_enrichment_workflows_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/lead-finder/suggest-audience",
+      "operation_id": "post_ai_agents_lead_finder_suggest_audience",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/lead-finder/{id}",
+      "operation_id": "get_ai_agents_lead_finder_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/ai-agents/lead-finder/{id}",
+      "operation_id": "patch_ai_agents_lead_finder_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/ai-agents/lead-finder/{id}",
+      "operation_id": "delete_ai_agents_lead_finder_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/lead-finder/{id}/activities",
+      "operation_id": "get_ai_agents_lead_finder_id_activities",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/lead-finder/{id}/pause",
+      "operation_id": "post_ai_agents_lead_finder_id_pause",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/lead-finder/{id}/resume",
+      "operation_id": "post_ai_agents_lead_finder_id_resume",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/lead-finder/{id}/stats",
+      "operation_id": "get_ai_agents_lead_finder_id_stats",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/sales",
+      "operation_id": "get_ai_agents_sales",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/sales",
+      "operation_id": "post_ai_agents_sales",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/sales/{id}",
+      "operation_id": "get_ai_agents_sales_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/ai-agents/sales/{id}",
+      "operation_id": "patch_ai_agents_sales_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/ai-agents/sales/{id}",
+      "operation_id": "delete_ai_agents_sales_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/sales/{id}/activities",
+      "operation_id": "get_ai_agents_sales_id_activities",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/sales/{id}/activities/approve",
+      "operation_id": "post_ai_agents_sales_id_activities_approve",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/sales/{id}/activities/reject",
+      "operation_id": "post_ai_agents_sales_id_activities_reject",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/sales/{id}/activities/{id2}/approve",
+      "operation_id": "post_ai_agents_sales_id_activities_id2_approve",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/sales/{id}/activities/{id2}/reject",
+      "operation_id": "post_ai_agents_sales_id_activities_id2_reject",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/sales/{id}/analytics",
+      "operation_id": "get_ai_agents_sales_id_analytics",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/sales/{id}/guidance-rules",
+      "operation_id": "get_ai_agents_sales_id_guidance_rules",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/ai-agents/sales/{id}/guidance-rules",
+      "operation_id": "post_ai_agents_sales_id_guidance_rules",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/ai-agents/sales/{id}/guidance-rules/{id2}",
+      "operation_id": "patch_ai_agents_sales_id_guidance_rules_id2",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/ai-agents/sales/{id}/guidance-rules/{id2}",
+      "operation_id": "delete_ai_agents_sales_id_guidance_rules_id2",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/sales/{id}/leads/activity",
+      "operation_id": "get_ai_agents_sales_id_leads_activity",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/sales/{id}/leads/activity/summary",
+      "operation_id": "get_ai_agents_sales_id_leads_activity_summary",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/sales/{id}/leads/{id2}/research",
+      "operation_id": "get_ai_agents_sales_id_leads_id2_research",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/ai-agents/sales/{id}/opportunities/summary",
+      "operation_id": "get_ai_agents_sales_id_opportunities_summary",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/api-keys",
+      "operation_id": "get_api_keys",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/api-keys",
+      "operation_id": "post_api_keys",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api-keys/{id}",
+      "operation_id": "delete_api_keys_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/audit-logs",
+      "operation_id": "get_audit_logs",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/background-jobs",
+      "operation_id": "get_background_jobs",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/background-jobs/{id}",
+      "operation_id": "get_background_jobs_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/block-lists-entries",
+      "operation_id": "get_block_lists_entries",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/block-lists-entries",
+      "operation_id": "post_block_lists_entries",
+      "classification": "allowed"
+    },
+    {
+      "method": "DELETE",
+      "path": "/block-lists-entries",
+      "operation_id": "delete_block_lists_entries",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/block-lists-entries/bulk-create",
+      "operation_id": "post_block_lists_entries_bulk_create",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/block-lists-entries/bulk-delete",
+      "operation_id": "post_block_lists_entries_bulk_delete",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/block-lists-entries/download",
+      "operation_id": "get_block_lists_entries_download",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/block-lists-entries/{id}",
+      "operation_id": "get_block_lists_entries_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/block-lists-entries/{id}",
+      "operation_id": "patch_block_lists_entries_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/block-lists-entries/{id}",
+      "operation_id": "delete_block_lists_entries_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns",
+      "operation_id": "get_campaigns",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns",
+      "operation_id": "post_campaigns",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns/analytics",
+      "operation_id": "get_campaigns_analytics",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns/analytics/daily",
+      "operation_id": "get_campaigns_analytics_daily",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns/analytics/overview",
+      "operation_id": "get_campaigns_analytics_overview",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns/analytics/steps",
+      "operation_id": "get_campaigns_analytics_steps",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns/count-launched",
+      "operation_id": "get_campaigns_count_launched",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns/search-by-contact",
+      "operation_id": "get_campaigns_search_by_contact",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns/{id}",
+      "operation_id": "get_campaigns_id",
+      "classification": "allowed"
+    },
+    {
+      "method": "PATCH",
+      "path": "/campaigns/{id}",
+      "operation_id": "patch_campaigns_id",
+      "classification": "allowed"
+    },
+    {
+      "method": "DELETE",
+      "path": "/campaigns/{id}",
+      "operation_id": "delete_campaigns_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/activate",
+      "operation_id": "post_campaigns_id_activate",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/duplicate",
+      "operation_id": "post_campaigns_id_duplicate",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/export",
+      "operation_id": "post_campaigns_id_export",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/from-export",
+      "operation_id": "post_campaigns_id_from_export",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/pause",
+      "operation_id": "post_campaigns_id_pause",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns/{id}/sending-status",
+      "operation_id": "get_campaigns_id_sending_status",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/share",
+      "operation_id": "post_campaigns_id_share",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/variables",
+      "operation_id": "post_campaigns_id_variables",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/crm-actions/phone-numbers",
+      "operation_id": "get_crm_actions_phone_numbers",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/crm-actions/phone-numbers/{id}",
+      "operation_id": "delete_crm_actions_phone_numbers_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/custom-tag-mappings",
+      "operation_id": "get_custom_tag_mappings",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/custom-tags",
+      "operation_id": "get_custom_tags",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/custom-tags",
+      "operation_id": "post_custom_tags",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/custom-tags/toggle-resource",
+      "operation_id": "post_custom_tags_toggle_resource",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/custom-tags/{id}",
+      "operation_id": "get_custom_tags_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/custom-tags/{id}",
+      "operation_id": "patch_custom_tags_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/custom-tags/{id}",
+      "operation_id": "delete_custom_tags_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/dfy-email-account-orders",
+      "operation_id": "get_dfy_email_account_orders",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/dfy-email-account-orders",
+      "operation_id": "post_dfy_email_account_orders",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/dfy-email-account-orders/accounts",
+      "operation_id": "get_dfy_email_account_orders_accounts",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/dfy-email-account-orders/accounts/cancel",
+      "operation_id": "post_dfy_email_account_orders_accounts_cancel",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/dfy-email-account-orders/domains/check",
+      "operation_id": "post_dfy_email_account_orders_domains_check",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/dfy-email-account-orders/domains/pre-warmed-up-list",
+      "operation_id": "post_dfy_email_account_orders_domains_pre_warmed_up_list",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/dfy-email-account-orders/domains/similar",
+      "operation_id": "post_dfy_email_account_orders_domains_similar",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/domains/{id}/forwarding",
+      "operation_id": "get_domains_id_forwarding",
+      "classification": "denied"
+    },
+    {
+      "method": "PUT",
+      "path": "/domains/{id}/forwarding",
+      "operation_id": "put_domains_id_forwarding",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/domains/{id}/forwarding",
+      "operation_id": "delete_domains_id_forwarding",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/email-verification",
+      "operation_id": "post_email_verification",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/email-verification/{id}",
+      "operation_id": "get_email_verification_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/emails",
+      "operation_id": "get_emails",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/emails/forward",
+      "operation_id": "post_emails_forward",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/emails/reply",
+      "operation_id": "post_emails_reply",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/emails/test",
+      "operation_id": "post_emails_test",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/emails/threads/{id}/mark-as-read",
+      "operation_id": "post_emails_threads_id_mark_as_read",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/emails/unread/count",
+      "operation_id": "get_emails_unread_count",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/emails/{id}",
+      "operation_id": "get_emails_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/emails/{id}",
+      "operation_id": "patch_emails_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/emails/{id}",
+      "operation_id": "delete_emails_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/inbox-placement-analytics",
+      "operation_id": "get_inbox_placement_analytics",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/inbox-placement-analytics/deliverability-insights",
+      "operation_id": "post_inbox_placement_analytics_deliverability_insights",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/inbox-placement-analytics/stats-by-date",
+      "operation_id": "post_inbox_placement_analytics_stats_by_date",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/inbox-placement-analytics/stats-by-test-id",
+      "operation_id": "post_inbox_placement_analytics_stats_by_test_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/inbox-placement-analytics/{id}",
+      "operation_id": "get_inbox_placement_analytics_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/inbox-placement-reports",
+      "operation_id": "get_inbox_placement_reports",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/inbox-placement-reports/{id}",
+      "operation_id": "get_inbox_placement_reports_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/inbox-placement-tests",
+      "operation_id": "get_inbox_placement_tests",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/inbox-placement-tests",
+      "operation_id": "post_inbox_placement_tests",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/inbox-placement-tests/email-service-provider-options",
+      "operation_id": "get_inbox_placement_tests_email_service_provider_options",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/inbox-placement-tests/{id}",
+      "operation_id": "get_inbox_placement_tests_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/inbox-placement-tests/{id}",
+      "operation_id": "patch_inbox_placement_tests_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/inbox-placement-tests/{id}",
+      "operation_id": "delete_inbox_placement_tests_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/lead-labels",
+      "operation_id": "get_lead_labels",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/lead-labels",
+      "operation_id": "post_lead_labels",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/lead-labels/ai-reply-label",
+      "operation_id": "post_lead_labels_ai_reply_label",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/lead-labels/{id}",
+      "operation_id": "get_lead_labels_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/lead-labels/{id}",
+      "operation_id": "patch_lead_labels_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/lead-labels/{id}",
+      "operation_id": "delete_lead_labels_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/lead-lists",
+      "operation_id": "get_lead_lists",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/lead-lists",
+      "operation_id": "post_lead_lists",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/lead-lists/{id}",
+      "operation_id": "get_lead_lists_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/lead-lists/{id}",
+      "operation_id": "patch_lead_lists_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/lead-lists/{id}",
+      "operation_id": "delete_lead_lists_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/lead-lists/{id}/verification-stats",
+      "operation_id": "get_lead_lists_id_verification_stats",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads",
+      "operation_id": "post_leads",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/leads",
+      "operation_id": "delete_leads",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/add",
+      "operation_id": "post_leads_add",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/bulk-assign",
+      "operation_id": "post_leads_bulk_assign",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/list",
+      "operation_id": "post_leads_list",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/merge",
+      "operation_id": "post_leads_merge",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/move",
+      "operation_id": "post_leads_move",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/subsequence/move",
+      "operation_id": "post_leads_subsequence_move",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/subsequence/remove",
+      "operation_id": "post_leads_subsequence_remove",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/update-interest-status",
+      "operation_id": "post_leads_update_interest_status",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/leads/{id}",
+      "operation_id": "get_leads_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/leads/{id}",
+      "operation_id": "patch_leads_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/leads/{id}",
+      "operation_id": "delete_leads_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/google/init",
+      "operation_id": "post_oauth_google_init",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/microsoft/init",
+      "operation_id": "post_oauth_microsoft_init",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth/session/status/{id}",
+      "operation_id": "get_oauth_session_status_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/subsequences",
+      "operation_id": "get_subsequences",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/subsequences",
+      "operation_id": "post_subsequences",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/subsequences/analytics",
+      "operation_id": "get_subsequences_analytics",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/subsequences/{id}",
+      "operation_id": "get_subsequences_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/subsequences/{id}",
+      "operation_id": "patch_subsequences_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/subsequences/{id}",
+      "operation_id": "delete_subsequences_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/subsequences/{id}/analytics/steps",
+      "operation_id": "get_subsequences_id_analytics_steps",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/subsequences/{id}/duplicate",
+      "operation_id": "post_subsequences_id_duplicate",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/subsequences/{id}/pause",
+      "operation_id": "post_subsequences_id_pause",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/subsequences/{id}/resume",
+      "operation_id": "post_subsequences_id_resume",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/subsequences/{id}/sending-status",
+      "operation_id": "get_subsequences_id_sending_status",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/supersearch-enrichment",
+      "operation_id": "post_supersearch_enrichment",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/supersearch-enrichment/ai",
+      "operation_id": "post_supersearch_enrichment_ai",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/ai/{id}/in-progress",
+      "operation_id": "get_supersearch_enrichment_ai_id_in_progress",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/company-lists",
+      "operation_id": "get_supersearch_enrichment_company_lists",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/supersearch-enrichment/company-lists",
+      "operation_id": "post_supersearch_enrichment_company_lists",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/company-lists/filter-options",
+      "operation_id": "get_supersearch_enrichment_company_lists_filter_options",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/company-lists/recipes",
+      "operation_id": "get_supersearch_enrichment_company_lists_recipes",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/company-lists/sources",
+      "operation_id": "get_supersearch_enrichment_company_lists_sources",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/company-lists/{id}",
+      "operation_id": "get_supersearch_enrichment_company_lists_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/supersearch-enrichment/company-lists/{id}",
+      "operation_id": "patch_supersearch_enrichment_company_lists_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/supersearch-enrichment/company-lists/{id}",
+      "operation_id": "delete_supersearch_enrichment_company_lists_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/company-lists/{id}/companies",
+      "operation_id": "get_supersearch_enrichment_company_lists_id_companies",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/supersearch-enrichment/count-leads-from-supersearch",
+      "operation_id": "post_supersearch_enrichment_count_leads_from_supersearch",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/supersearch-enrichment/enrich-leads-from-supersearch",
+      "operation_id": "post_supersearch_enrichment_enrich_leads_from_supersearch",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/history/{id}",
+      "operation_id": "get_supersearch_enrichment_history_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/integrations/providers",
+      "operation_id": "get_supersearch_enrichment_integrations_providers",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/supersearch-enrichment/integrations/run",
+      "operation_id": "post_supersearch_enrichment_integrations_run",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/supersearch-enrichment/preview-leads-from-supersearch",
+      "operation_id": "post_supersearch_enrichment_preview_leads_from_supersearch",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/supersearch-enrichment/run",
+      "operation_id": "post_supersearch_enrichment_run",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/saved-searches",
+      "operation_id": "get_supersearch_enrichment_saved_searches",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/supersearch-enrichment/saved-searches",
+      "operation_id": "post_supersearch_enrichment_saved_searches",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/saved-searches/{id}",
+      "operation_id": "get_supersearch_enrichment_saved_searches_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/supersearch-enrichment/saved-searches/{id}",
+      "operation_id": "patch_supersearch_enrichment_saved_searches_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/supersearch-enrichment/saved-searches/{id}",
+      "operation_id": "delete_supersearch_enrichment_saved_searches_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/supersearch-enrichment/signal-keywords-facet",
+      "operation_id": "post_supersearch_enrichment_signal_keywords_facet",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/supersearch-enrichment/{id}",
+      "operation_id": "get_supersearch_enrichment_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/supersearch-enrichment/{id}/settings",
+      "operation_id": "patch_supersearch_enrichment_id_settings",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/webhook-events",
+      "operation_id": "get_webhook_events",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/webhook-events/summary",
+      "operation_id": "get_webhook_events_summary",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/webhook-events/summary-by-date",
+      "operation_id": "get_webhook_events_summary_by_date",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/webhook-events/{id}",
+      "operation_id": "get_webhook_events_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks",
+      "operation_id": "get_webhooks",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks",
+      "operation_id": "post_webhooks",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/event-types",
+      "operation_id": "get_webhooks_event_types",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/webhooks/{id}",
+      "operation_id": "get_webhooks_id",
+      "classification": "allowed"
+    },
+    {
+      "method": "PATCH",
+      "path": "/webhooks/{id}",
+      "operation_id": "patch_webhooks_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/webhooks/{id}",
+      "operation_id": "delete_webhooks_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/{id}/resume",
+      "operation_id": "post_webhooks_id_resume",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/webhooks/{id}/test",
+      "operation_id": "post_webhooks_id_test",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/workspace-billing/plan-details",
+      "operation_id": "get_workspace_billing_plan_details",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/workspace-billing/subscription-details",
+      "operation_id": "get_workspace_billing_subscription_details",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/workspace-group-members",
+      "operation_id": "get_workspace_group_members",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/workspace-group-members",
+      "operation_id": "post_workspace_group_members",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/workspace-group-members/admin",
+      "operation_id": "get_workspace_group_members_admin",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/workspace-group-members/{id}",
+      "operation_id": "get_workspace_group_members_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/workspace-group-members/{id}",
+      "operation_id": "delete_workspace_group_members_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/workspace-members",
+      "operation_id": "get_workspace_members",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/workspace-members",
+      "operation_id": "post_workspace_members",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/workspace-members/{id}",
+      "operation_id": "get_workspace_members_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/workspace-members/{id}",
+      "operation_id": "patch_workspace_members_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/workspace-members/{id}",
+      "operation_id": "delete_workspace_members_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/workspaces/current",
+      "operation_id": "get_workspaces_current",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/workspaces/current",
+      "operation_id": "patch_workspaces_current",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/workspaces/current/change-owner",
+      "operation_id": "post_workspaces_current_change_owner",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/workspaces/current/schedule-for-removal",
+      "operation_id": "post_workspaces_current_schedule_for_removal",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/workspaces/current/schedule-for-removal",
+      "operation_id": "delete_workspaces_current_schedule_for_removal",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/workspaces/current/whitelabel-domain",
+      "operation_id": "get_workspaces_current_whitelabel_domain",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/workspaces/current/whitelabel-domain",
+      "operation_id": "post_workspaces_current_whitelabel_domain",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/workspaces/current/whitelabel-domain",
+      "operation_id": "delete_workspaces_current_whitelabel_domain",
+      "classification": "denied"
+    }
+  ]
+}

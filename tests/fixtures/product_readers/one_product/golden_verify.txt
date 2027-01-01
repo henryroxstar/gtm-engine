@@ -1,0 +1,5 @@
+  WARNINGS — 4 finding(s) across 3 class(es), within the readability budget of 15. Needs one explicit operator acknowledgment.
+
+  [UNACKED] send-list-drift: 2/4 findings (50.0%)  <- SATURATED: a property of this list, not a finding about its members
+  [UNACKED] stale-stage: 1/4 findings (25.0%)
+  [UNACKED] unsuppressed-drop: 1/4 findings (25.0%) Exit 1.

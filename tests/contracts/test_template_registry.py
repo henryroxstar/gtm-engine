@@ -60,6 +60,7 @@ REGISTRY_FILES: tuple[str, ...] = (
 def _load_lint(name: str):
     """Load a ``tests/lint`` helper by path — that tree is not an importable package."""
     spec = importlib.util.spec_from_file_location(name, REPO_ROOT / f"tests/lint/{name}.py")
+    assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

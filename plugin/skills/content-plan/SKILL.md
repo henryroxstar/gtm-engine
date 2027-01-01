@@ -1,10 +1,9 @@
 ---
 name: content-plan
 description: >-
-  Propose the week's multi-platform content plan from radar digests, platform playbooks, and
-  hook banks behind Gate 1 approval. Trigger when the user says "plan this week's content",
-  "make a content plan", "what should we post this week", "draft the plan", or after a radar
-  run.
+  Propose the week's multi-platform content plan from radar digests behind Gate 1 approval.
+  Not for drafting posts. Trigger when the user says "plan this week's content", "make a
+  content plan".
 metadata:
   version: "0.7.0"
   phase: "2"
@@ -26,13 +25,13 @@ approval in Telegram. Nothing is finalized until the user approves — this skil
   `wedge`, and the budget fields.
 - The last ~3 radar digests + clusters: `content/<active>/radar/*-clusters.json` (most recent
   first). These carry the scored `StoryCluster[]` — your ideas must reference real `cluster.id`s.
-- The platform playbooks: `docs/linkedin-optimization.md`, `docs/x-optimization.md`,
-  `docs/instagram-optimization.md` (Phase 1 ships LinkedIn only — see Guardrails).
+- The platform playbooks: `docs/playbooks/linkedin-optimization.md`, `docs/playbooks/x-optimization.md`,
+  `docs/playbooks/instagram-optimization.md` (Phase 1 ships LinkedIn only — see Guardrails).
 - `content/<active>/history.jsonl` — what's already been published; don't repeat a recent angle.
-- **`profiles/<active>/knowledge/hooks.toml` — the hook bank, and the only source of a
+- **`hooks.toml` (`python -m gtm_core.resolve_knowledge hooks.toml --profile <active> [--product <slug>]`) — the hook bank, and the only source of a
   `hook_id`.** List it rather than reading the file:
   ```bash
-  uv run python -m gtm_core.hooks list --profile <active>
+  uv run python -m gtm_core.hooks list --profile <active> [--product <slug>]
   ```
   Each row is `id · status · formats · angle`. When a planned item matches a hook's angle, copy the
   hook's `id` into the item's `hook_id`; this becomes the attribution key in `outcomes.jsonl`
@@ -46,7 +45,7 @@ approval in Telegram. Nothing is finalized until the user approves — this skil
 
   **A fatigued hook is not assignable.** List them before you assign anything:
   ```bash
-  uv run python -m gtm_core.hooks fatigued --profile <active> --content-root content/<active>
+  uv run python -m gtm_core.hooks fatigued --profile <active> [--product <slug>] --content-root content/<active>
   ```
   This gate lives here because this is where a `hook_id` is *chosen*. `format-router` runs it on the
   cross-modal lane and `video-script` runs it on the three script-bearing video lanes, but
@@ -79,7 +78,7 @@ approval in Telegram. Nothing is finalized until the user approves — this skil
   cannot copy — and the STRUCTURE is lifted while the CONTENT never is. A structure you can only
   gesture at is a preference wearing a rubric's clothes; if it cannot be named in a sentence, it
   has not been extracted yet.
-- `docs/direct-response-patterns.md` — the 5 B2B Direct-Response Desire Frameworks and dual-action
+- `docs/playbooks/direct-response-patterns.md` — the 5 B2B Direct-Response Desire Frameworks and dual-action
   platform bridge rules. Read whenever planning items with `goal: "conversion"` (lead magnets,
   calculators, prompt packs, teardowns).
 
@@ -127,13 +126,13 @@ Each idea is a `ContentItem` (schema: `schemas/content-item.schema.json`) — re
 - `status` — `planned`
 - `brief` — pre-generation steering (operator can edit at Gate 1):
   - `angle` — the specific take or argument (e.g. "why enterprises stall on AI agents — it's a trust gap, not a model problem"). When `audience-psychology.md` covers the target persona, pick an angle the persona *feels* (its emotional stakes / believed-but-never-said) **and** that passes the persona's **founder-fit** filter — never a **do-not-drive** angle, and honour any **partial** constraint.
-  - `hook_direction` — how to open (e.g. "stat-first → reframe as a solvable infra problem"); archetypes in `docs/hook-craft.md`. On conversion items (`goal: "conversion"`), name the direct-response pattern from `docs/direct-response-patterns.md` (e.g. `dr-symptom-root-cause`, `dr-earned-authority`, `dr-gap-roadblock`, `dr-empirical-test`, `dr-industry-benchmark`).
-  - `trigger_stack` — the 2–3 emotional triggers this item should stack (from `docs/virality-engineering.md`, e.g. "curiosity + productive discomfort"), so studio drafts for a felt experience, not just an informative one
+  - `hook_direction` — how to open (e.g. "stat-first → reframe as a solvable infra problem"); archetypes in `docs/playbooks/hook-craft.md`. On conversion items (`goal: "conversion"`), name the direct-response pattern from `docs/playbooks/direct-response-patterns.md` (e.g. `dr-symptom-root-cause`, `dr-earned-authority`, `dr-gap-roadblock`, `dr-empirical-test`, `dr-industry-benchmark`).
+  - `trigger_stack` — the 2–3 emotional triggers this item should stack (from `docs/playbooks/virality-engineering.md`, e.g. "curiosity + productive discomfort"), so studio drafts for a felt experience, not just an informative one
   - `key_points` — 3–5 bullets the asset must land. On conversion items, explicitly name the giveaway or lead-magnet asset and its format (template, sheet, repo, PDF brief).
   - `tone` — voice note specific to this item (e.g. "strategic informality, peer not vendor")
   - `avoid` — phrases, claims, or framings to exclude
   - `audience` (optional) — who this piece is for: a segment name from
-    `profiles/<active>/knowledge/icp-personas.md` (e.g. "CISO / security lead") or a short
+    `icp-personas.md` (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`; e.g. "CISO / security lead") or a short
     free-form description. Steers studio drafting; the operator can set or change it at Gate 1.
   - `core_value`, `opposite`, `protagonist` (optional, all three or none) — the story spine, when
     this item is meant to carry one. Derive them in order rather than inventing them: the **pillar**
@@ -142,7 +141,7 @@ Each idea is a `ContentItem` (schema: `schemas/content-item.schema.json`) — re
     opposite is giving up); then name **who the journey from opposite to value costs most**
     (`protagonist` — someone expected to embody the value and privately living its opposite).
     `opposite` is not yours to invent: it is the persona's **believed-but-never-said** line in
-    `profiles/<active>/knowledge/audience-psychology.md`, read per persona — a security lead who
+    `audience-psychology.md` (`python -m gtm_core.resolve_knowledge audience-psychology.md --profile <active> [--product <slug>]`), read per persona — a security lead who
     privately believes "I cannot attribute an agent's action" is a protagonist expected to embody
     control and living its absence. The persona block is the protagonist template. `core_value` must
     be one the company can **honestly claim**; that judgement is the operator's edit at Gate 1.
@@ -181,6 +180,23 @@ underperform on reach, so ranking on score alone will collapse the week onto one
 shares as targets for the set, not a rule per item — and when the set cannot hit them (too few
 candidates for a stage), say which quota you missed in the gate message instead of silently
 ignoring it.
+
+**For video items, plan with the 3 Pillars and test with a Tournament** (method in
+[`docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md`](../../../docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md)).
+A hook rests on three pillars: the **Concept** (the idea and its emotional truth), the **Messaging**
+(the exact words), and the **Visual** (what the first frame shows). Your `brief.angle` is the Concept
+and `brief.hook_direction` the Messaging; the Visual is settled later at `creator-brief`, so say at
+the gate if you expect it to carry the item. When an item remakes something that already performed,
+keep its proven pillars and plan the upgrade of exactly one (the Single-Variable Upgrade).
+
+The Tournament is how a format earns a place in the plan over weeks, not per post. A **format** is
+one content type (myth-bust, before/after, step-by-step, costly mistake, tool secret) crossed with
+one delivery style (for example a clone dialogue, a walk-by text reveal, a screen demo). Run three
+formats, post each at least weekly for six weeks, and never judge one on one or two posts. At the end
+of the window keep the top two, drop the third and bring in one challenger. `content-outcomes-sync`
+reads the numbers in strict order (views, then saves, then profile visits, then shares and comments)
+and names the one stage a hook is losing at, so when you pick formats for the week, prefer the ones
+still inside their six-week window over a fresh idea, and say so in the gate message.
 
 ## Step 2 — Write the DRAFT (do NOT finalize)
 
@@ -240,8 +256,11 @@ then reply with a **rich, scannable brief** the user can steer before approving.
    Tone: <tone>
    Audience: <audience — omit the line if unset>
    Hook id: <hook_id · declared formats — omit the line if unset>
+   Track / info gain: <Searchable|Shareable> · <1 compact line citing radar SERP angle or interactive WebSearch fallback; never WebFetch>
    Avoid: <avoid item 1>, <avoid item 2>
 ```
+
+Keep `Track / info gain` to **one compact line per item** (`<= 100` chars) so the full Gate 1 brief stays comfortably inside Telegram's `4,096`-char message limit. In headless pack runs (`mcp_servers = []`), rely strictly on upstream `content-radar` SERP-angle evidence rather than live fetches.
 
 When the profile declares a mix, follow the items with one line showing the **set** against quota
 (e.g. `Mix: reach 2/3 · engagement 1/1 · conversion 0/1 — short a conversion item, no candidate

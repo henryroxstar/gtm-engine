@@ -52,8 +52,10 @@ def _log_reply_mark_history(
         if error:
             record["error"] = error
         ledgers.append_history(record)
-    except Exception:
-        pass  # nosec B110
+    except Exception as exc:  # noqa: BLE001
+        from gtm_core.observability import audit_write_failed
+
+        audit_write_failed(exc, f"reply_mark._log_reply_mark_history({event})")
 
 
 def _extract_keys_a_first(item_or_row: dict) -> list[str]:

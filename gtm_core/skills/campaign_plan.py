@@ -20,6 +20,6 @@ SKILL = GTMSkill(
     version="0.5.0",
     phase="4",
     description=(
-        'Build or refresh an executive-facing outbound campaign plan grounded in live prospect data, market signals, and message portfolios. Trigger when the user says "build the campaign plan", "outbound program plan", "plan the outbound campaign", "refresh the campaign plan", or "present the outbound program to execs".'
+        'Build an executive outbound campaign plan from prospect data, signals, and messaging. Not for quarterly GTM plans. Trigger when the user says "build the campaign plan", "outbound program plan".'
     ),
 )

@@ -128,6 +128,9 @@ def view_at(actions: Sequence[Action], t: float) -> list[tuple[int, float, float
             break
         e = _ease_in_out(_window(t, a.start_s, a.end_s))
         if a.kind == "scroll":
+            # Resolved scroll actions carry both: to_y is required, from_y is bound by
+            # _resolve_scroll before any view_at call.
+            assert a.from_y is not None and a.to_y is not None
             pos = _lerp(a.from_y, a.to_y, e)
         elif a.kind == "swap":
             if t < a.end_s:
@@ -305,6 +308,7 @@ def _check_target(a: Action, fit: ScreenFit, resolved: Sequence[Action]) -> None
                 f"(screen {a.screen} is {w}x{h})"
             )
     else:
+        assert a.point is not None  # a target without a rect is a tap, which requires a point
         x0, y0 = a.point
         y1 = y0
         if not (0 <= x0 <= w and 0 <= y0 <= h):
@@ -315,6 +319,7 @@ def _check_target(a: Action, fit: ScreenFit, resolved: Sequence[Action]) -> None
 
 
 def _resolve_scroll(a: Action, fit: ScreenFit, pos: float) -> Action:
+    assert a.to_y is not None  # scroll actions require to_y
     from_y = pos if a.from_y is None else a.from_y
     if abs(from_y - pos) > 0.5:
         raise SceneError(
@@ -350,6 +355,7 @@ def _resolve_screens(actions: Sequence[Action], fits: Sequence[ScreenFit]) -> tu
             a = replace(a, screen=screen)
             if a.kind == "scroll":
                 a = _resolve_scroll(a, fits[screen], pos)
+                assert a.to_y is not None  # scroll actions require to_y
                 pos = a.to_y
             elif a.kind in _SCREEN_BOUND:
                 _check_target(a, fits[screen], resolved)

@@ -12,9 +12,9 @@ from .base import GTMSkill
 SKILL = GTMSkill(
     name="events-tracker",
     capability_tier=Tier.CORE,
-    version="1.0.0",
+    version="1.1.0",
     phase="2",
     description=(
-        'Scan upcoming industry events and meetups, compute travel budgets, track conference pipelines, and extract attendees into prospect stores. Trigger when the user says "run my events scan", "track events", "what events are coming up", "update my events spreadsheet", "what conferences should I attend", or "pull the guest list".'
+        'Scan upcoming industry events, compute travel budgets, track ROI, and extract attendees. Trigger when the user says "run my events scan", "track events", "what events are coming up".'
     ),
 )

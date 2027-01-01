@@ -22,6 +22,7 @@ import pytest
 from agent import email_dispatch
 from gtm_core.copy_words import COPY_DIGEST_ALGO, copy_digests
 from gtm_core.ledgers import Ledgers
+from tests.support_dnc import saleshandy_list
 
 PROFILE = "acme"
 SEQ = "seqAAAA1111"
@@ -73,6 +74,7 @@ class Harness:
         monkeypatch.setattr(f"{server}._add_leads_to_sequence_request", add)
         monkeypatch.setattr(email_dispatch, "_lane_refusal", lambda *_a, **_k: None)
         monkeypatch.setattr(email_dispatch, "_live_copy_refusal", live_copy)
+        saleshandy_list(monkeypatch)
         monkeypatch.setattr(email_dispatch, "_import_rows", rows)
 
     # the tenant's records -------------------------------------------------
@@ -194,6 +196,11 @@ def test_the_lead_id_tool_is_held_to_the_same_rule(h):
         "step_id": "st-1",
         "steps": STEPS,
         "lead_ids": [1, 2],
+        # PRD-081 GE-R9(b): each lead id is checked against the suppression list through its row.
+        "leads": [
+            {"Lead ID": "1", "Email": "lead.one@example.test"},
+            {"Lead ID": "2", "Email": "lead.two@example.test"},
+        ],
     }
     assert not h.run(draft).ok and h.calls == []
     h.history(_pre("PASS"))

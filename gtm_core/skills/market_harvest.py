@@ -14,10 +14,10 @@ from .base import GTMSkill
 SKILL = GTMSkill(
     name="market-harvest",
     capability_tier=Tier.CORE,
-    version="0.8.1",
+    version="0.8.2",
     phase="4",
     description=(
-        'Continuously harvest competitor, ecosystem, customer, and regulatory market signals into structured knowledge topics. Trigger when the user says "harvest market signals", "run market harvest", "collect competitor intel", or "update ecosystem tracking".'
+        'Harvest competitor, ecosystem, customer, and regulatory signals into knowledge topics. Not for weekly briefs. Trigger when the user says "harvest market signals", "run market harvest".'
     ),
     fallback_note=(
         "Lanes degrade independently — a harvest is never all-or-nothing. If the Firecrawl "
@@ -34,4 +34,5 @@ SKILL = GTMSkill(
         "plainly which lanes did not and why — a partial harvest reported honestly is useful; a "
         "partial harvest reported as complete silently overstates the brief's coverage."
     ),
+    latency_class="marathon",
 )

@@ -9,8 +9,6 @@ use case** — for that, see the README "Getting started" section (just `ANTHROP
 > config — `docker-compose.override.yml`, a private runbook, or your secret manager —
 > never in a committed file.
 
-To host the **backend API and MCP server** (Postgres, Redis, queue worker) instead, see
-[`DEPLOY-BACKEND.md`](DEPLOY-BACKEND.md).
 
 ---
 

@@ -5,12 +5,14 @@ review: 90d
 ---
 # Messaging & Hook Intake
 
-This document is the human-facing front door for updating messaging, capability claims, proof points, and outbound hooks. Fill in or edit the sections below in plain English. 
+Write what you want to say about your product, what it can do, what proves it, and how you open a message. Fill in or edit the sections below in plain English.
 
+<!-- operator -->
 When ready, an operator or agent compiles this document into the live knowledge registry:
 ```bash
 uv run python -m gtm_core.messaging_intake stage --profile <active> --file <path-to-this-file>
 ```
+<!-- /operator -->
 
 ---
 

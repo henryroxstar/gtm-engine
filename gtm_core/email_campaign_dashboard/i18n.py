@@ -53,8 +53,3 @@ def map_term(term: str, default: str | None = None) -> str:
         return TERMINOLOGY_MAP[normalized]
 
     return default if default is not None else term
-
-
-def format_founder_label(key: str) -> str:
-    """Convenience helper to translate a term or fall back to title-cased key."""
-    return map_term(key, key.replace("_", " ").replace("-", " ").title())

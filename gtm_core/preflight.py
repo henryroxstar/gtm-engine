@@ -47,7 +47,14 @@ import sys
 # plugin/skills/prospect/references/discovery-and-budget.md.
 CAPABILITIES: dict[str, dict] = {
     "discovery": {
-        "providers": ["vibe", "web"],
+        # RocketReach company search is credit-free and filters on size, industry and country
+        # (issue #1005: a workspace cannot connect Vibe, so web was its only source). It is the
+        # same rate-limited action the intent axis spends, hence the action name here.
+        "providers": ["vibe", "rocketreach", "web"],
+        "actions": {"rocketreach": "company_search"},
+        # A workspace cannot connect Vibe, so its waterfall starts at RocketReach: no Vibe there
+        # is the standard path, not a fall to a fallback.
+        "workspace_unavailable": ["vibe"],
         "why": "find net-new ICP accounts",
         "degraded_note": "web-only discovery: ~30 rows/pass, no firmographics, no topic-intent",
     },
@@ -70,7 +77,7 @@ CAPABILITIES: dict[str, dict] = {
         "degraded_note": "NO CONTACTS — output is accounts only and cannot be sequenced",
     },
     "sequencing": {
-        "providers": ["saleshandy"],
+        "providers": ["saleshandy", "sequencer"],
         "why": "stage a paused email sequence",
         "degraded_note": "cannot stage a sequence; drafts stay on disk",
     },
@@ -118,6 +125,7 @@ def adjudicate(
     no_fallback: bool = False,
     limits: dict | None = None,
     workspace_mode: bool | None = None,
+    stage_servers: list[str] | None = None,
 ) -> dict:
     """Return a verdict: per-capability availability + whether the run should proceed.
 
@@ -127,7 +135,13 @@ def adjudicate(
     locked out of looking.
 
     In workspace mode (or when WORKSPACE_ID / GTM_WORKSPACE_ID is set in env), web discovery
-    auto-proceeds as degraded rather than blocking on the web floor offer (Issue #337).
+    auto-proceeds as degraded rather than blocking on the web floor offer (Issue #337), and
+    discovery's primary is RocketReach, because a workspace cannot connect Vibe (issue #1005).
+
+    ``stage_servers`` names the MCP servers THIS step loaded. A capability none of whose providers
+    is among them is ``not_in_stage`` — a later step loads it — never missing or degraded (client
+    issue #415: the prospect step reported the sequencer absent). Web is always loaded, so a
+    capability with a web floor is always in the stage.
     """
     if workspace_mode is None:
         workspace_mode = bool(os.environ.get("WORKSPACE_ID") or os.environ.get("GTM_WORKSPACE_ID"))
@@ -135,6 +149,14 @@ def adjudicate(
     caps, blocking, degraded = {}, [], []
     for name, spec in CAPABILITIES.items():
         actions = spec.get("actions", {})
+        parts = [p for provider in spec["providers"] for p in provider.split("+")]
+        if stage_servers is not None and "web" not in parts and not set(parts) & set(stage_servers):
+            caps[name] = {
+                "status": "not_in_stage",
+                "note": f"{', '.join(parts)} is not loaded in this step; it is used in a later "
+                "step — not a gap, do not report it as absent",
+            }
+            continue
 
         def usable(provider: str, _actions=actions) -> bool:
             """Live, and not locked out of the action this capability needs from it."""
@@ -168,11 +190,13 @@ def adjudicate(
             )
             if observed.get(p) == RATE_LIMITED or (p in actions and (p, actions[p]) in spent)
         ]
-        primary = spec["providers"][0]
+        skip = spec.get("workspace_unavailable", ()) if workspace_mode else ()
+        primary = next(p for p in spec["providers"] if p not in skip)
         # "degraded" means ANY fall down the waterfall, not just total absence. A run that
         # silently drops from RocketReach to Vibe for contacts produces materially worse
         # data (no phone, lower match rate) and the operator must be told before spending.
-        fell_back = winner is not None and winner != primary
+        rank = spec["providers"].index
+        fell_back = winner is not None and rank(winner) > rank(primary)
         # Say WHICH action is spent and for how long. "rocketreach unavailable" sends an
         # operator to reconnect a connector that is working fine.
         rate_note = "; ".join(
@@ -205,8 +229,8 @@ def adjudicate(
             # Hard stop only when the capability is gone or down to the free web floor.
             # A paid-fallback is a warning the operator must acknowledge, not a block.
             # If no_fallback is True, ANY degradation is a blocking error.
-            # In workspace mode, discovery on web is the standard path (Vibe is unavailable
-            # for tenants), so web discovery degrades (warns) rather than blocks.
+            # In workspace mode, web discovery (no RocketReach key, and Vibe is unavailable
+            # for tenants) degrades (warns) rather than blocks.
             is_web_floor_block = winner == "web" and not (workspace_mode and name == "discovery")
             if not caps[name]["available"] or is_web_floor_block or no_fallback:
                 blocking.append(name)
@@ -241,12 +265,18 @@ def render(verdict: dict) -> str:
         mark = "OK  " if status == OK else "FAIL"
         lines.append(f"  [{mark}] {name:14s} {status}")
     lines.append("-" * 62)
+    later = [n for n, c in verdict["capabilities"].items() if c.get("status") == "not_in_stage"]
     for name, cap in verdict["capabilities"].items():
+        if name in later:
+            continue
         flag = "OK  " if not cap["degraded"] else ("GONE" if not cap["available"] else "WEAK")
         want = " <- REQUESTED" if name in verdict["needed"] else ""
         lines.append(f"  [{flag}] {name:14s} via {str(cap['via']):16s}{want}")
         if cap["degraded"] and cap["note"]:
             lines.append(f"         {cap['note']}")
+    if later:
+        lines.append("  Not loaded in this step (used later):")
+        lines += [f"         {n}: {verdict['capabilities'][n]['note']}" for n in later]
     lines.append("=" * 62)
     if verdict.get("web_floor_offer"):
         from gtm_core.refusal_copy import Refusal
@@ -319,6 +349,12 @@ def main(argv: list[str] | None = None) -> int:
         default=False,
         help="evaluate in workspace/tenant mode: web discovery auto-proceeds without blocking",
     )
+    ap.add_argument(
+        "--stage-servers",
+        default=os.getenv("GTM_STAGE_MCP_SERVERS"),
+        help="comma-separated MCP servers this step loaded (default: $GTM_STAGE_MCP_SERVERS); "
+        "a capability none of them serves is reported as used in a later step, not absent",
+    )
     args = ap.parse_args(argv)
 
     needed = [c.strip() for c in args.need.split(",") if c.strip()]
@@ -332,6 +368,11 @@ def main(argv: list[str] | None = None) -> int:
         no_fallback=args.no_fallback,
         limits=json.loads(args.limits) if args.limits else None,
         workspace_mode=True if args.workspace else None,
+        stage_servers=(
+            [s.strip() for s in args.stage_servers.split(",") if s.strip()]
+            if args.stage_servers is not None
+            else None
+        ),
     )
     verdict["profile"] = args.profile
     print(render(verdict), file=sys.stderr)

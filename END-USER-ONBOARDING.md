@@ -179,7 +179,7 @@ The engine works right away using free web search. Connecting real data tools up
 | Tool | What it gives you | Website |
 |---|---|---|
 | **Syften** | Live social-listening — finds people online asking about problems your product solves | [syften.com](https://syften.com) |
-| **Email Sequencer** (e.g. Saleshandy) | Multi-step outbound email campaigns — always staged **paused**; a human reviews and activates each one | [saleshandy.com](https://saleshandy.com) |
+| **Email Sequencer** (e.g. Saleshandy, Instantly, Smartlead, lemlist) | Multi-step outbound email campaigns — always staged **paused**; a human reviews and activates each one. Switch vendors with *"set email tool to [vendor]"* | [saleshandy.com](https://saleshandy.com) · [instantly.ai](https://instantly.ai) · [smartlead.ai](https://smartlead.ai) · [lemlist.com](https://lemlist.com) |
 
 > **Prefer fewer, more personal emails over an automated sequencer?** Connect your own **Gmail** account instead (Claude **Settings → Connectors** → search "Gmail") and ask the assistant to draft an email to a specific prospect. It writes the draft; you copy or forward it from your own inbox to actually send. This suits reps doing smaller, highly targeted outreach rather than big campaigns — and Gmail is still never sent from automatically, same rule as everything else.
 
@@ -211,6 +211,9 @@ Just say these in plain English:
 - *"Build a carousel about [topic]"* · *"make a how-to carousel"*
 - *"Draw an architecture diagram for [product]"*
 - *"Audit our SEO for [domain]"* · *"find keyword clusters for [topic]"*
+- *"Audit AI search visibility for [domain]"* — check crawler access, entity schema, and answer-block readiness
+- *"Write homepage copy"* · *"audit page CRO on [URL or draft]"* — draft conversion web copy or audit page friction
+- *"Build a comparison page for [competitor]"* — honest `<Brand> vs <Competitor>` or Alternatives page backed by dated sources
 - *"Make a one-pager for [account]"*
 
 **Make a short video (scripting & storyboards)**
@@ -230,15 +233,16 @@ Just say these in plain English:
 **Plan & stay current**
 - *"Run my market scan"* — this week's signals in your space
 - *"What's my budget?"* — see your current month tool spend and monthly budget cap in one sentence
+- *"Deepen my profile"* — audits your starter profile for template stubs and stages outside-in exclusions, regulators, competitor facts, and buyer-intent topics for your approval (Wave 1 takes ~2–3 minutes; full Waves 1–5 cover every knowledge file)
 - *"Learn from my new material"* — update your company profile and knowledge when documents, products, or ICP change
 - *"Update my messaging from my intake file"* — stage new email hooks, buyer pains, and verified claims behind your approval
 - *"Show me our current messaging"* — reads back your active hooks and verified claims (from your profile's golden source)
 - *"Check CRM hygiene"* · *"review team pipeline"*
 - *"Build a deck for [company]"*
-- *"Plan my quarter"*
-- *"Schedule my weekly market scan and prospecting"* — runs automatically each Monday
+- *"Plan my quarter"* · *"Build our annual territory and quota plan"* (three required numbers — target ARR, ACV, and sales cycle — with optional TAM/SAM, pod capacity, and P&L layers)
 
 **Not sure what to ask?** Type *"what can you help me with?"* — the engine knows its own abilities and what tools are connected.
+
 
 ---
 
@@ -287,6 +291,8 @@ ledger every time.
 ## If the check fails
 
 Windows ships a placeholder `python` that opens the Microsoft Store. The bootstrap installs its own Python, so usually there is nothing to do. If the check still doesn't end with `Ready`, switch the placeholder off: Settings → Apps → Advanced app settings → App execution aliases, turn off `python.exe` and `python3.exe`, open a new window, and ask Claude to run the bootstrap again. The engine's safety checks are small Python programs; this is why a real Python matters.
+
+If your local IDE warns that too many skills are loaded (or hides some slash commands), ask your assistant to run `bash scripts/sync-claude-skills.sh --profile <your-profile>` (or `--bundle core --bundle marketing`) so only your active workflows are synced, or `--all` to load every skill.
 
 ---
 

@@ -38,9 +38,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import health
 from .config import BENCHMARKS_RESEARCHED, FIGURES_MAX_AGE_DAYS, input_globs
 from .format import _e
+from .health import FIGURES_STATES, figures_date
 
 #: The group's id in ``config.OPS_GROUPS``. The group is ALWAYS open (``views_ops._ops_view``): a
 #: collapsed copy of the one table that says what is stale defeats it. A card with no declared
@@ -80,7 +80,7 @@ def _day(raw) -> str | None:
     "nothing to check"."""
     if raw is None or (isinstance(raw, str) and not raw.strip()):
         return None
-    day = health.figures_date(raw)
+    day = figures_date(raw)
     if day is None:
         raise DateUnreadable(str(raw)[:40])
     return day
@@ -259,7 +259,7 @@ def _figures_state(m: dict) -> str:
     state = fig.get("state")
     if state == "none":
         return "missing"
-    if state not in health.FIGURES_STATES or state == "unreadable":
+    if state not in FIGURES_STATES or state == "unreadable":
         return "unknown"  # not in SOURCE_STATES on purpose: we cannot say, and say so
     return "old" if fig.get("over_limit") else "current"
 
@@ -451,7 +451,7 @@ def sources_table(m: dict) -> str:
         rows += (
             f"<tr><td>{_e(src['label'])}</td>"
             f"<td class='muted'>{_e(_as_of_words(got))}</td>"
-            f"<td class='muted'>{_e(_STATE_WORDS.get(state, 'unknown'))}</td></tr>"
+            f"<td class='muted'>{_e(_STATE_WORDS.get(state if isinstance(state, str) else '', 'unknown'))}</td></tr>"
         )
     return f"""
       <div class="card glass-panel animate-on-load anim-up-lg" style="--anim-delay: 50ms;">

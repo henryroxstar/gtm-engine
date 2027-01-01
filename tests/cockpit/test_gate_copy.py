@@ -52,7 +52,9 @@ def _get_registered_commands(tmp_path) -> list[str]:
     for h in app.handlers.get(0, []):
         if isinstance(h, CommandHandler):
             cmds.extend(h.commands)
-    return sorted(cmds)
+    # `/wizard` is answered when typed (it refuses, PRD-075 A1-R19) but is deliberately not
+    # advertised: it is registered outside `registered_commands()`, so /help does not list it.
+    return sorted(c for c in cmds if c != "wizard")
 
 
 def test_publish_preview_has_no_warning_glyph_and_uses_pause_glyph(monkeypatch, tmp_path):

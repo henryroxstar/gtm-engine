@@ -194,7 +194,7 @@ def test_ledger_suppression_verdict_leak_and_unsuppressed_drop(tmp_path):
 
 
 def test_ledger_suppression_clean_when_drop_account_is_suppressed(tmp_path):
-    from gtm_core.suppression import Suppression, append
+    from gtm_core.suppression import Suppression, record
 
     content_root = tmp_path
     _write_latest(
@@ -210,7 +210,7 @@ def test_ledger_suppression_clean_when_drop_account_is_suppressed(tmp_path):
         ],
     )
     _write_ready(content_root, "acme", [])
-    append(
+    record(
         suppression_ledger("acme", content_root),
         [Suppression(email="suppressed@example.com", reason="out-of-market")],
     )

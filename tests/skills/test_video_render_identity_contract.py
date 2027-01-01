@@ -313,3 +313,45 @@ def test_manifest_bumped_for_phase_19():
     from gtm_core.skills.video_render import SKILL
 
     assert SKILL.version not in ("0.1.0", "0.5.0", "0.7.0", "0.10.0")
+
+
+# --- 2026-10-22: a generated asset with no trained identity must still record `generated` -----
+
+
+def _identity_used_paragraph(body: str) -> str:
+    start = body.index("`identity_used` — the list of render-identity handles")
+    return body[start : start + 1400]
+
+
+def test_body_template_records_generated_for_any_ai_generated_picture_or_voice():
+    """The gap: the body used to list only soul/element/voice and say `[]` for none, so a fully
+    AI-generated render with a stock voice recorded `[]` and `validate_disclosure` (which clears
+    on empty) let it reach Gate 2 undisclosed. `generated` is the token that closes it."""
+    para = _identity_used_paragraph(_text(SKILL_DIR / "body_template.md"))
+    assert '"generated"' in para
+    assert '["generated"]' in para
+    assert "never `[]`" in para
+    assert "stock" in para and "voice" in para
+
+
+def test_body_template_no_longer_offers_empty_identity_used_for_a_render():
+    para = _identity_used_paragraph(_text(SKILL_DIR / "body_template.md"))
+    assert "or `[]` for none" not in para
+
+
+def test_skill_md_is_in_sync_with_the_generated_token():
+    skill_md = _text(SKILL_DIR / "SKILL.md")
+    assert '["generated"]' in skill_md
+    assert "or `[]` for none" not in skill_md
+
+
+def test_generated_is_an_accepted_identity_value_in_the_manifest_vocabulary():
+    from gtm_core.render_manifest import KNOWN_IDENTITY_VALUES
+
+    assert "generated" in KNOWN_IDENTITY_VALUES
+
+
+def test_manifest_bumped_for_the_generated_token():
+    from gtm_core.skills.video_render import SKILL
+
+    assert SKILL.version not in ("0.1.0", "0.5.0", "0.7.0", "0.10.0", "1.2.1")

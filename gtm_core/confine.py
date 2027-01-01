@@ -132,13 +132,10 @@ def within_any_root(resolved: Path, roots: tuple[Path, ...]) -> bool:
     few read-only repo directories, so one root is not enough. The caller resolves (symlinks followed) —
     this is only the containment test, kept here so it is written once (docs/RULES.md §R13).
     """
-    for root in roots:
-        try:
-            resolved.relative_to(root)
-            return True
-        except ValueError:
-            continue
-    return False
+    # Compare path parts. ``Path.relative_to`` tests ``root in resolved.parents``, which builds a Path per
+    # ancestor: one very deep operand then cost time quadratic in its depth (about 8 s for a 56 KiB word).
+    parts = resolved.parts
+    return any(parts[: len(root.parts)] == root.parts for root in roots)
 
 
 def _first_symlink_under_root(raw_path: Path, root: Path) -> Path | None:

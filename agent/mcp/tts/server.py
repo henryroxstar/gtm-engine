@@ -47,13 +47,15 @@ from pathlib import Path
 import httpx
 from mcp.server.fastmcp import FastMCP
 
-# --- ElevenLabs wiring ------------------------------------------------------ #
-_TTS_BASE_URL = os.getenv("ELEVENLABS_BASE_URL", "https://api.elevenlabs.io").rstrip("/")
-# Stable, high-quality long-form model. Override via env if a newer one is preferred.
-_TTS_MODEL = (
-    os.getenv("ELEVENLABS_TTS_MODEL", "eleven_multilingual_v2").strip() or "eleven_multilingual_v2"
-)
-_DEFAULT_VOICE_ID = "Fahco4VZzobUeiPqni1S"  # mirrors agent.config.DEFAULT_VOICE_ID
+from agent.config import DEFAULT_VOICE_ID
+from agent.mcp import media_allowance
+from gtm_core.models import resolve_model
+
+# --- ElevenLabs wiring (registry-resolved, PRD-102 ER-R2.1) ----------------- #
+_TTS_SPEC = resolve_model("tts_voice")
+_TTS_BASE_URL = os.getenv("ELEVENLABS_BASE_URL", _TTS_SPEC.base_url).rstrip("/")
+_TTS_MODEL = os.getenv("ELEVENLABS_TTS_MODEL", _TTS_SPEC.model).strip() or _TTS_SPEC.model
+_DEFAULT_VOICE_ID = DEFAULT_VOICE_ID
 # Per-request character ceiling. ElevenLabs accepts several thousand chars per
 # call; we chunk well under that on paragraph boundaries to keep prosody clean
 # and concatenation seams between natural pauses.
@@ -61,12 +63,10 @@ _CHUNK_CHARS = 2200
 _HTTP_TIMEOUT_S = 90.0  # synthesis of one chunk; long-form chunks can be slow
 
 # --- Per-render USD estimate (env-overridable) ------------------------------ #
-# ElevenLabs bills in credits, not USD on the wire. Effective rate measured from
-# the account's Creator plan (2026-06-24): 121k credits / $22/mo ≈ $0.18 per 1k
-# credits, confirmed by the usage dashboard ($0.157 / 865 credits = $0.000181).
-# The pinned TTS model `eleven_multilingual_v2` is 1 credit/char, so ≈ $0.18 per
-# 1k chars. (A flash/turbo model is 0.5 credit/char → ≈ $0.09 per 1k chars — halve
-# this if the model is switched.) Override via env if the plan changes.
+# ElevenLabs bills in credits, not USD on the wire. Reference rate:
+# Creator plan ($22/mo for ~121k credits ≈ $0.18 per 1k credits). The pinned TTS
+# model `eleven_multilingual_v2` is 1 credit/char, so ≈ $0.18 per 1k chars.
+# Override via env if the plan changes.
 _USD_PER_1K_CHARS = float(os.getenv("ELEVENLABS_TTS_USD_PER_1K_CHARS") or "0.18")
 _CHAR_ESTIMATE_NOTE = "char-estimated-elevenlabs-creator"
 
@@ -160,28 +160,42 @@ def chunk_text(text: str, limit: int = _CHUNK_CHARS) -> list[str]:
     return [c for c in chunks if c]
 
 
-def _meter(chars: int) -> None:
-    """Log a char-estimated cost record for one render. Best-effort."""
+#: The ``tool`` on this worker's cost rows, and the name its per-run allowance is kept under.
+_TOOL = "tts-worker"
+
+
+def _price(chars: int) -> float:
+    """One render's estimated fee for ``chars`` spoken characters."""
+    return chars / 1000.0 * _USD_PER_1K_CHARS
+
+
+def _meter(chars: int) -> bool:
+    """Log a char-estimated cost record for one render. Best-effort; returns whether the row was
+    written, so the per-run allowance (PRD-080 BL-R18) knows the ledger now holds it."""
     profile = (os.getenv("GTM_PROFILE") or "").strip()
     if not profile or chars <= 0:
-        return
+        return False
     try:
         from agent.config import Config
         from agent.ledgers import Ledgers
 
         Ledgers(Config.from_env(), profile).append_cost(
             {
-                "tool": "tts-worker",
+                "tool": _TOOL,
                 "op": "render_podcast",
                 "model": _TTS_MODEL,
                 "units": chars,
                 "unit_kind": "tts_char",
-                "cost_usd": round(chars / 1000.0 * _USD_PER_1K_CHARS, 6),
+                "cost_usd": round(_price(chars), 6),
                 "note": _CHAR_ESTIMATE_NOTE,
             }
         )
-    except Exception:  # noqa: BLE001 — metering is best-effort
-        return
+    except Exception as exc:  # noqa: BLE001 — metering is best-effort
+        from gtm_core.observability import audit_write_failed
+
+        audit_write_failed(exc, "tts._meter")
+        return False
+    return True
 
 
 def _default_output_path(script_path: Path) -> Path:
@@ -205,6 +219,28 @@ async def _synthesize(client: httpx.AsyncClient, text: str, voice_id: str, key: 
     )
     resp.raise_for_status()
     return resp.content
+
+
+def _load_podcast(script_path: str) -> tuple[str, list[str], Path, str]:
+    src = Path(script_path).expanduser()
+    if not src.is_file():
+        return "", [], Path(), f"[tts-error] script file not found: {src}"
+    try:
+        markdown = src.read_text(encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001 — surface, never raise
+        return "", [], Path(), f"[tts-error] could not read script: {type(exc).__name__}."
+    spoken = script_to_speech(markdown)
+    if not spoken:
+        return (
+            "",
+            [],
+            Path(),
+            ("[tts-error] script has no spoken prose after stripping directions/headings."),
+        )
+    chunks = chunk_text(spoken)
+    if not chunks:
+        return "", [], Path(), "[tts-error] script produced no synthesizable chunks."
+    return spoken, chunks, src, ""
 
 
 @mcp.tool()
@@ -236,28 +272,21 @@ async def render_podcast(
     if not key:
         return "[tts-error] ELEVENLABS_API_KEY is not set — cannot render audio."
 
-    src = Path(script_path).expanduser()
-    if not src.is_file():
-        return f"[tts-error] script file not found: {src}"
-
-    try:
-        markdown = src.read_text(encoding="utf-8")
-    except Exception as exc:  # noqa: BLE001 — surface, never raise
-        return f"[tts-error] could not read script: {type(exc).__name__}."
-
-    spoken = script_to_speech(markdown)
-    if not spoken:
-        return "[tts-error] script has no spoken prose after stripping directions/headings."
-
-    chunks = chunk_text(spoken)
-    if not chunks:
-        return "[tts-error] script produced no synthesizable chunks."
+    spoken, chunks, src, err = _load_podcast(script_path)
+    if err:
+        return err
 
     vid = (voice_id or "").strip()
     if not re.match(r"^[A-Za-z0-9]{16,40}$", vid):
         vid = _voice_id()
 
     out = Path(output_path).expanduser() if output_path.strip() else _default_output_path(src)
+
+    # PRD-080 BL-R18: the whole render's price against this run's allowance, BEFORE the first chunk
+    # is sent. A claimed render counts whatever happens to it: chunks sent before a failure are billed.
+    over = media_allowance.claim(_TOOL, _price(len(spoken)))
+    if over:
+        return f"[tts-error] {over}"
 
     audio_parts: list[bytes] = []
     try:
@@ -281,5 +310,5 @@ async def render_podcast(
     except Exception as exc:  # noqa: BLE001 — surface, never raise
         return f"[tts-error] could not write audio: {type(exc).__name__}."
 
-    _meter(len(spoken))
+    media_allowance.landed(_TOOL, _price(len(spoken)), _meter(len(spoken)))
     return f"audio:{out} chars:{len(spoken)} chunks:{len(chunks)}"

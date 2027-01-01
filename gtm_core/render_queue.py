@@ -104,6 +104,7 @@ class QueueEntry:
     def to_operator_summary(self) -> str:
         """Human-readable cockpit message shielding the operator from raw provider traces."""
         if self.status == "failed":
+            assert self.normalized_error is not None  # a failed result always normalizes its error
             return f"Shot {self.shot_id} failed: {self.normalized_error.replace('_', ' ').capitalize()}"
         return f"Shot {self.shot_id} — {self.status} ({self.elapsed_s:.1f}s)"
 

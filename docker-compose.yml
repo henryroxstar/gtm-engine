@@ -44,6 +44,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-}
     image: gtm-agent:local
     container_name: gtm-agent
     restart: unless-stopped
@@ -86,6 +88,10 @@ services:
       ROCKETREACH_API_KEY: ${ROCKETREACH_API_KEY:-}
       APOLLO_API_KEY: ${APOLLO_API_KEY:-}
       SALESHANDY_API_KEY: ${SALESHANDY_API_KEY:-}
+      INSTANTLY_API_KEY: ${INSTANTLY_API_KEY:-}
+      SMARTLEAD_API_KEY: ${SMARTLEAD_API_KEY:-}
+      LEMLIST_API_KEY: ${LEMLIST_API_KEY:-}
+      GTM_SEQUENCER_PROVIDERS_ENABLED: ${GTM_SEQUENCER_PROVIDERS_ENABLED:-saleshandy}
       SYFTEN_API_KEY: ${SYFTEN_API_KEY:-}
       SALESHANDY_DNC_LIST_ID: ${SALESHANDY_DNC_LIST_ID:-}
       # Both closed by default. GTM_DNC_ADD_ENABLED gates the write to the provider's
@@ -94,6 +100,7 @@ services:
       # unrecognised value also means off.
       GTM_DNC_ADD_ENABLED: ${GTM_DNC_ADD_ENABLED:-}
       GTM_CAPABILITY_AUTOSET_ENABLED: ${GTM_CAPABILITY_AUTOSET_ENABLED:-}
+      GTM_PII_HASH_KEY: ${GTM_PII_HASH_KEY:-}
 
       # Headless image/video generation workers — gated on presence, so leaving these
       # unset disables that MCP server rather than breaking the container.
@@ -131,6 +138,13 @@ services:
       # Default profile (per-chat /profile overrides this; no global switch).
       # `template` = profiles/_template — replace with your own profile slug.
       ACTIVE_PROFILE: ${ACTIVE_PROFILE:-template}
+
+      # Observability (Sentry error tracking & structured logs)
+      ENV: ${ENV:-production}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-${GIT_SHA:-}}
+      SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-0.0}
+      SENTRY_LOGS_ENABLED: ${SENTRY_LOGS_ENABLED:-true}
 
       # Deck renderer sidecar (headless export).
       DECK_RENDERER_URL: ${DECK_RENDERER_URL:-http://deck-renderer:3000}
@@ -220,7 +234,7 @@ services:
         target: /app/docs
         read_only: true
 
-      # SOURCE — pack graphs. `agent/__main__.py` (--pack) and `agent/onboard.py` (the
+      # SOURCE — pack graphs. `agent/__main__.py` (--pack) and `agent/onboard/` (the
       # wizard's pack roster) both resolve `cfg.repo_root / "packs"`, which is /app in
       # this container — so without this mount BOTH fail outright, and every pack graph,
       # the fail-closed loader and the tenant-override layer are unreachable from the
@@ -231,13 +245,11 @@ services:
         target: /app/packs
         read_only: true
 
-      # SOURCE — the project settings the Agent SDK is told to load. `agent/session.py`
-      # sets cwd=cfg.repo_root and setting_sources=["project"], which loads CLAUDE.md.
-      # Without this mount the runtime invariants in CLAUDE.md never reach the container
-      # even though the session declares them. (The private tree also mounts `.claude/`
-      # beside this for the settings.json permission backstop; that directory is withheld
-      # from this distribution, so agent/permissions.py is the sole control here — it is
-      # the primary control in both trees, and this is the defence-in-depth layer.)
+      # SOURCE — the project settings the Agent SDK is told to load. `agent/session/`
+      # sets cwd=cfg.repo_root and setting_sources=["project"], which loads CLAUDE.md
+      # and .claude/settings.json. Without this mount the runtime invariants in CLAUDE.md
+      # never reach the container even though the session declares them. `agent/permissions/`
+      # remains the primary control, with `.claude/` as defence-in-depth when mounted.
       - type: bind
         source: ./CLAUDE.md
         target: /app/CLAUDE.md

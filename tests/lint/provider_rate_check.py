@@ -52,8 +52,8 @@ ALLOWLIST = Path(__file__).with_name("provider_rate_allow.txt")
 RATE_HOMES = frozenset(
     {
         "gtm_core/heygen_cost.py",  # HeyGen: per-second band, engine-dependent
-        "gtm_core/video_preflight.py",  # Reap: published per-billed-minute rate card
-        "agent/mcp/apollo/server.py",  # Apollo: 1 credit/page, stated at the connector
+        "gtm_core/video_preflight/lanes.py",  # Reap: published per-billed-minute rate card
+        "agent/mcp/apollo/server/tools.py",  # Apollo: 1 credit/page, stated at the connector
         "agent/mcp/apollo/__init__.py",
     }
 )

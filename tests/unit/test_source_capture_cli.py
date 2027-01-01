@@ -28,6 +28,7 @@ SCRAPE = "mcp__firecrawl__firecrawl_scrape"
 
 @pytest.fixture
 def cfg(signal_world) -> Config:
+    signal_world.use_real_clock()
     (signal_world.profiles_root / signal_world.profile / "packs.toml").write_text(
         'active = ["prospecting"]\n', encoding="utf-8"
     )

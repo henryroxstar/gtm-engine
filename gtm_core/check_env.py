@@ -19,11 +19,11 @@ it doubles as a CI / setup-skill gate.
 
 from __future__ import annotations
 
-import os
 import sys
 from dataclasses import dataclass
 
 from gtm_core.runtime_kind import is_desktop_session
+from gtm_core.secret_names import env_present
 
 
 @dataclass(frozen=True)
@@ -81,7 +81,7 @@ _MISSING = "·"
 
 
 def _is_set(name: str) -> bool:
-    return bool((os.getenv(name) or "").strip())
+    return env_present(name)  # also true for a key the operator brain's shell was started without
 
 
 def render(stream=sys.stdout) -> bool:

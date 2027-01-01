@@ -91,7 +91,7 @@ than in §5.
 - A **DO / DON'T two-column table** (3–4 rows each side).
 
 ### 9. Questions to ask
-Sequenced by **SPIN question type** per `docs/sales-questions-by-deal-phase.md` (Phase 2 + Phase 4)
+Sequenced by **SPIN question type** per `docs/playbooks/sales-questions-by-deal-phase.md` (Phase 2 + Phase 4)
 and its anchor-first technique — three groups built on **one anchored finding** from earlier in the
 document (§5 the gap, §6 regulatory, §7 tech stack, §8 persona), not three stages of small talk on
 the general topic:

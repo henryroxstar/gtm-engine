@@ -1,51 +1,27 @@
-# agent/ — the brain (Claude Code + Agent SDK)
+# `agent/` — Orchestration Brain, Permissions & Gate Dispatchers
 
-The orchestrator app. Headless Claude Code via the **Python Claude Agent SDK**, loading the
-de-branded plugin in `../plugin/` and the MCP servers. The SDK model is **always Claude
-(Anthropic API)** — DeepSeek is only a *downstream worker reached as an MCP tool*
-(`mcp_config.py`), never the Claude Code model itself (spec §4).
+Headless Claude Agent SDK runtime, deterministic DAG pipeline runner, fail-closed tool/shell permission policy, path confinement, and Python-only external-effect dispatchers.
 
-## Responsibilities
+**Import boundary (CI-enforced):** `agent/` imports `gtm_core/` and must **never** import `cockpit/` (cockpit consumes `agent/`, never the reverse).
 
-- Resolve the active profile **per Telegram chat** (session-bound; no global mutable
-  `ACTIVE_PROFILE`) and load `../profiles/<company>/` — `PROFILE.md` + `knowledge/` +
-  `products/<slug>/`. Company/product/ICP/brand/voice facts are read from the profile,
-  **never** from `plugin/`.
-- Run skills; call tools **only via MCP** (spec §4B) — never raw HTTP.
-- Maintain a **session per Telegram chat** (`SessionStore` in `session.py`).
-- Enforce the three gates (Plan, Podcast script/voice, Publish) — see `../cockpit/`.
-- Write the run manifest + history/cost ledgers under `content/<profile>/` (spec §10),
-  via `ledgers.py`.
+## Subsystem Map
 
-## Module map
+| Area | Key Modules | Role |
+|---|---|---|
+| **CLI & Sessions** | `__main__.py`, `config.py`, `session.py`, `profiles.py`, `readiness.py`, `node_time_limit.py` | Headless CLI (`python -m agent`), `Config.from_env()`, `build_agent_options()` (`permission_mode="default"` + `can_use_tool`), per-session profile binding. |
+| **DAG Pipeline & Packs** | `graph.py`, `pipeline.py`, `pipeline_executor.py`, `packs.py`, `signal_dispatch.py`, `locks.py`, `run_ids.py`, `inflight.py` | Frontier-based concurrent DAG scheduler (`PipelineRunner`), pack executor, structural `gate=true` pausing, per-profile run locks, signal dispatch. A profile carrying the `MOVED_TO_BACKEND` marker (`gtm_core/freeze_marker.py`) is refused by the host CLI (`agent/main_cli/cli.py`) and the cron gate-1 runner (`cockpit/cron_gate1.py`) for its weekly run (PRD-104). |
+| **Permissions & Shell Hardening** | `permissions.py`, `hosted_shell.py`, `shell_normalise.py`, `shell_programs.py`, `shell_egress.py`, `shell_git.py`, `shell_ledger.py`, `shell_paths.py`, `protected_state.py`, `path_confinement.py`, `operator_allowlist.py`, `hosted_verdict.py`, `operator_verdict.py`, `denial_log.py` | Fail-closed tool/Bash classifier, shell normalizer, `DESTRUCTIVE_COMMANDS` / `PROMOTING_COMMANDS` denial, protected ledger `PreToolUse` hook, workspace path confinement, strike-based retry guard. |
+| **Tenant Process Isolation** | `tenant_identity.py`, `model_key_relay.py`, `model_relay_attach.py` | Deterministic workspace UID/GID (`20000–29999`) provisioning and ephemeral loopback `ModelKeyRelay` (withholds `ANTHROPIC_API_KEY` from tenant CLI subprocesses). |
+| **External-Effect Dispatchers (Python-only)** | `publish.py`, `publish_dispatch.py`, `reply.py`, `email_dispatch.py`, `enroll_adapter.py`, `enroll_intents.py`, `enroll_provider.py`, `enroll_suppression.py`, `dnc_dispatch.py`, `dnc_adapter.py`, `dnc_sync.py`, `optout_sweep.py`, `optout_auto_add.py`, `sequencer_cfg.py`, `sequencer_tools.py` | Gate parsers (`⟦GATE:publish⟧`, `⟦GATE:reply⟧`, `⟦SCHEDULE⟧`, `⟦IDENTITY⟧`), Article 50 disclosure checks, repeat-safe dispatch intents, and Python-only publish / lead enrollment / add-only DNC dispatchers. |
+| **Ledgers & Budget** | `ledgers.py`, `ledger_cli.py`, `ledger_guard.py`, `budget.py` | Append-only `history.jsonl` / `costs.jsonl` / `denials.jsonl`, run manifests, pre-call monthly cap enforcement (`§R2`). |
+| **MCP Wiring & In-Repo Workers** | `mcp_config.py`, `mcp/` (`judge/`, `vision/`, etc.) | Env-gated stdio MCP server assembly and in-repo FastMCP workers (email judge, vision OCR, DeepSeek draft worker). |
+| **Onboarding & Cockpit State** | `onboard/` (`staging.py`, `card_save.py`, ...), `onboard_cli.py`, `cockpit_state.py`, `cockpit_pending.py`, `cockpit_io.py`, `gate1_buttons.py`, `gate_actions.py`, `gate_notify.py` | Staged profile onboarding, card-save key-scoped updates, and restart-safe cockpit state persistence. |
+| **Test Seams & Replay** | `fake_brain.py`, `cassette.py`, `capture_hook.py` | Deterministic zero-spend fake brain and boundary-trace cassette replay for tests. |
 
-| File | Role |
-|---|---|
-| `config.py` | `Config` dataclass + `Config.from_env()` — env → typed config (repo paths, tokens, DSNs, OAuth). |
-| `profiles.py` | `list_profiles` / `profile_dir` / `load_products` / `system_prompt_for` — profile resolution + the per-profile system-prompt injection. |
-| `ledgers.py` | `Ledgers` — append-only `history.jsonl` / `costs.jsonl`, per-run manifest JSON, monthly cost rollups + cap check. Pure stdlib. |
-| `mcp_config.py` | `build_mcp_servers` — assembles the Agent SDK `mcp_servers` dict; each server is gated on its env being present (`news`, `google`, `worker`). |
-| `session.py` | `AgentSession` (one persistent `ClaudeSDKClient`) + `SessionStore` (per-`chat_id` session, profile-bound). |
-| `__main__.py` | argparse CLI for headless / cron runs (one-shot `query()`). |
-
-## Run headless (one-shot — for cron skill runs)
-
-The brain runs unattended for cadence skills (e.g. the weekly `market-scan`). It uses the
-one-shot `claude_agent_sdk.query()` path with the *same* `ClaudeAgentOptions` an interactive
-`AgentSession` builds:
+## Running Headless
 
 ```bash
-# pick a profile explicitly; falls back to $ACTIVE_PROFILE, default "template"
-python -m agent --profile acme "run the market-scan skill and summarize the top 3 stories"
-
-# list the available company profiles (dirs under profiles/ containing PROFILE.md)
-python -m agent --list-profiles
+uv run python -m agent --list-profiles
+uv run python -m agent --profile <profile> "<prompt>"
+uv run python -m agent --pack marketing --variant linkedin-post --profile <profile>
 ```
-
-The CLI streams assistant text to stdout, which is what cron/systemd timers capture into logs.
-
-## Secrets
-
-All secrets come from the environment (Doppler injects them at runtime on the VPS). Nothing is
-hardcoded; `Config.from_env()` is the single ingestion point. See `../.env.example` for the
-full set and `../profiles/<company>/PROFILE.md` for **config only — never keys**.

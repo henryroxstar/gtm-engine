@@ -18,6 +18,12 @@ key = "brand_name"
 source = "ask"
 required = true
 
+[[settings]]
+key = "target_domain"
+source = "ask"
+required = true
+variants = ["seo-aeo-audit"]
+
 [[knowledge]]
 topic = "voice"
 required = true
@@ -53,8 +59,54 @@ topic = "social-tuning"
 required = false
 freshness = "evergreen"
 
+[[knowledge]]
+topic = "company"
+required = false
+freshness = "evergreen"
+variants = ["seo-aeo-audit", "web-copy-sprint", "comparison-page", "creator-partnerships"]
+
+[[knowledge]]
+topic = "product"
+required = false
+freshness = "evergreen"
+variants = ["seo-aeo-audit", "web-copy-sprint", "comparison-page", "creator-partnerships"]
+
+[[knowledge]]
+topic = "competitive-positioning"
+required = false
+freshness = "evergreen"
+variants = ["seo-aeo-audit", "web-copy-sprint", "comparison-page"]
+
+[[knowledge]]
+topic = "competitors"
+required = false
+freshness = "evergreen"
+variants = ["comparison-page"]
+
 # `company` and `product` were declared here but read by NO marketing-pack node skill (checked
 # against docs/knowledge-usage.md across content-radar/content-plan/content-research/
 # content-studio/content-publish/case-study) — a required 90d-freshness topic nothing consumes
 # just fails pack readiness on an unused file. Removed 2026-08-15; re-add only alongside a node
 # that reads it.
+
+# Notes a caller hands in by reference for a case study (a prior agent's output, or pasted text).
+# It arrives as run `context`, wrapped in an untrusted-data envelope (§R5), and is appended to
+# EVERY node's prompt of the variants named here, so only an all-`brain_plan` variant may name it:
+# `linkedin-post` and `long-form-blog` have `brain_radar` nodes and must never be listed.
+[[context]]
+name = "source_notes"
+required = false
+max_bytes = 32768
+variants = ["case-study"]
+
+[[context]]
+name = "signal_brief"
+required = false
+max_bytes = 32768
+variants = ["linkedin-post", "long-form-blog"]
+
+[[context]]
+name = "page_brief"
+required = false
+max_bytes = 32768
+variants = ["web-copy-sprint", "comparison-page", "creator-partnerships"]

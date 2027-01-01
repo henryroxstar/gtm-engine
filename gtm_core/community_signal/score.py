@@ -74,7 +74,8 @@ def _verdict(match: dict) -> str:
     version of this function read only the top-level field and so returned ``unscored``
     for every real match). Top-level ``analysis`` is kept as a fallback for older/synthetic
     records that carry it there. Missing/unparseable ⇒ ``unscored``."""
-    item = match.get("item") if isinstance(match.get("item"), dict) else {}
+    item_raw = match.get("item")
+    item = item_raw if isinstance(item_raw, dict) else {}
     analysis = _parse_analysis(item.get("analysis"))
     if analysis is None:
         analysis = _parse_analysis(match.get("analysis"))
@@ -107,6 +108,44 @@ def _sorted_counts(counts: dict[str, float]) -> list[tuple[str, float]]:
     return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
 
 
+def _filter_off_tenant(
+    pulls: list[list[dict]], tenant_filters: dict[str, dict]
+) -> tuple[list[list[dict]], int]:
+    dropped = 0
+    kept_pulls: list[list[dict]] = []
+    for pull in pulls:
+        kept: list[dict] = []
+        for m in pull:
+            if not isinstance(m, dict):
+                continue
+            flt = str(m.get("filter", "") or "(unlabelled)")
+            if flt not in tenant_filters:
+                dropped += 1
+                continue
+            kept.append(m)
+        kept_pulls.append(kept)
+    return kept_pulls, dropped
+
+
+def _momentum(pulls: list[list[dict]], ranked: list, mapping: dict[str, dict]) -> list[dict]:
+    momentum: list[dict] = []
+    if len(pulls) > 1:
+        top_entities = [name for name, _ in ranked[:6]]
+        for name in top_entities:
+            series = []
+            for pull in pulls:
+                c = 0
+                for m in pull:
+                    if not isinstance(m, dict) or not _relevant(m):
+                        continue
+                    ent, _cat = _bucket(str(m.get("filter", "") or ""), mapping)
+                    if ent == name:
+                        c += 1
+                series.append(c)
+            momentum.append({"name": name, "series": series})
+    return momentum
+
+
 def score_pulls(
     pulls: list[list[dict]],
     mapping: dict[str, dict] | None = None,
@@ -135,23 +174,11 @@ def score_pulls(
         mapping = dict(tenant_filters) if tenant_filters else {}
     dropped_off_tenant = 0
     if strict and tenant_filters is not None:
-        kept_pulls: list[list[dict]] = []
-        for pull in pulls:
-            kept: list[dict] = []
-            for m in pull:
-                if not isinstance(m, dict):
-                    continue
-                flt = str(m.get("filter", "") or "(unlabelled)")
-                if flt not in tenant_filters:
-                    dropped_off_tenant += 1
-                    continue
-                kept.append(m)
-            kept_pulls.append(kept)
-        pulls = kept_pulls
+        pulls, dropped_off_tenant = _filter_off_tenant(pulls, tenant_filters)
 
     merged: list[dict] = [m for pull in pulls for m in pull if isinstance(m, dict)]
 
-    per_filter: dict[str, dict[str, int]] = {}
+    per_filter: dict[str, dict[str, int | float]] = {}
     entity_counts: dict[str, float] = {}
     entity_category: dict[str, str] = {}
     category_counts: dict[str, float] = {}
@@ -176,7 +203,8 @@ def score_pulls(
         entity_counts[entity] = entity_counts.get(entity, 0) + 1
         entity_category.setdefault(entity, category)
         category_counts[category] = category_counts.get(category, 0) + 1
-        item = m.get("item") if isinstance(m.get("item"), dict) else {}
+        item_raw = m.get("item")
+        item = item_raw if isinstance(item_raw, dict) else {}
         backend = str(item.get("backend", "") or "unknown")
         backend_counts[backend] = backend_counts.get(backend, 0) + 1
 
@@ -205,21 +233,7 @@ def score_pulls(
         {"name": name, "value": int(count)} for name, count in _sorted_counts(backend_counts)
     ]
 
-    momentum: list[dict] = []
-    if len(pulls) > 1:
-        top_entities = [name for name, _ in ranked[:6]]
-        for name in top_entities:
-            series = []
-            for pull in pulls:
-                c = 0
-                for m in pull:
-                    if not isinstance(m, dict) or not _relevant(m):
-                        continue
-                    ent, _cat = _bucket(str(m.get("filter", "") or ""), mapping)
-                    if ent == name:
-                        c += 1
-                series.append(c)
-            momentum.append({"name": name, "series": series})
+    momentum = _momentum(pulls, ranked, mapping)
 
     total_relevant = accepted + unscored
     overall_noise = round(rejected / (len(merged) or 1) * 100, 1)
@@ -323,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
         filters_cfg = json.loads(Path(args.filters).read_text(encoding="utf-8"))
         tenant_filters = filters_cfg.get("filters") or {}
         strict = bool(filters_cfg.get("strict", False))
-        mapping.update(tenant_filters)  # filters' own {entity, category} double as labels
+        mapping.update(tenant_filters or {})  # filters' own {entity, category} double as labels
     if args.map:
         mapping.update(json.loads(Path(args.map).read_text(encoding="utf-8")))
 

@@ -20,12 +20,14 @@ from unittest.mock import patch
 import pytest
 
 from agent import email_dispatch
-from agent.email_dispatch import dispatch_approved_enrollment
+from agent.email_dispatch import EnrollDispatchOutcome, dispatch_approved_enrollment
+from agent.enroll_intents import call_provider, refusal_reasons, without_refused
 from agent.ledgers import Ledgers
 from agent.publish import LinkedInPublisher, PublishResult, PublishSettings
 from agent.publish_dispatch import dispatch_approved_publish
 from gtm_core.dispatch_intents import PUBLISH_SCOPE, FileIntentStore, recipient_key
 from gtm_core.publish_hash import content_hash
+from tests.support_dnc import saleshandy_list
 
 REPO = Path(__file__).resolve().parents[2]
 SERVER = "agent.mcp.saleshandy.server"
@@ -44,6 +46,8 @@ LEADS_DRAFT = {
     "step_id": "step-1",
     "steps": [],
     "lead_ids": [101],
+    # PRD-081 GE-R9(b): a lead id is checked against the suppression list through its approved row.
+    "leads": [{"Lead ID": "101", "Email": "lead.101@acme.example"}],
 }
 
 
@@ -93,6 +97,19 @@ def test_f4_1_a_repeat_publish_is_refused_with_zero_publisher_calls(tmp_path):
     again = _publish(tmp_path, pub)
     assert not again.ok and again.status == "already_dispatched"
     assert pub.calls == 1
+
+
+@pytest.fixture(autouse=True)
+def _stub_public_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, *a, **kw: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))
+        ],
+    )
 
 
 def _real_publisher(transport):
@@ -277,6 +294,7 @@ def _prechecks_pass(monkeypatch):
         return [{"fields": [{"id": "f", "value": r["Email"]}]} for r in prospects], None
 
     monkeypatch.setattr(email_dispatch, "_import_rows", rows)
+    saleshandy_list(monkeypatch)
 
 
 def _enroll(tmp_path, draft=DRAFT, **kw):
@@ -305,7 +323,9 @@ def test_f4_1_approving_the_same_enrollment_twice_makes_zero_provider_calls_the_
     assert imp.call_count == 1
 
 
-def test_f4_2_an_overlapping_batch_is_refused_whole_naming_the_recipient(tmp_path):
+def test_f4_2_an_overlapping_batch_is_refused_whole_counting_the_recipients(tmp_path):
+    """Refused whole. The refusal counts the overlap and names no one: it is written to history.jsonl
+    ``detail``, which no erasure can redact (PRD-081 verify C-F4)."""
     overlapping = {
         **DRAFT,
         "prospect_list": [{"Email": "  A@ACME.example "}, {"Email": "new@acme.example"}],
@@ -316,9 +336,40 @@ def test_f4_2_an_overlapping_batch_is_refused_whole_naming_the_recipient(tmp_pat
         _enroll(tmp_path)
         out = _enroll(tmp_path, overlapping)
         disjoint = _enroll(tmp_path, {**DRAFT, "prospect_list": [{"Email": "z@acme.example"}]})
-    assert out.code == "already_dispatched" and "a@acme.example" in out.detail
+    assert out.code == "already_dispatched" and "1 of these recipients" in out.detail
+    assert "a@acme.example" not in out.detail
     assert disjoint.ok
     assert imp.call_count == 2
+
+
+def test_an_import_that_added_nobody_is_not_recorded_as_enrolled(tmp_path):
+    """Saleshandy answers 201 "have been imported" even when it refused every person."""
+    rows = [{"email": e, "status": 10800} for e in ("a@acme.example", "b@acme.example")]
+    raw = json.dumps({"message": "Prospects have been imported", "payload": rows})
+    with patch(f"{SERVER}._import_prospects_to_sequence_request", return_value=raw):
+        out = _enroll(tmp_path)
+    assert out.ok is False and out.sent_state == "not_sent"
+    assert "Saleshandy added nobody: 2 unsubscribed" in out.operator_line()
+    h = [x for x in _history(tmp_path) if x["skill"] == "email-sequence"][0]
+    assert h["event"] == "enroll_failed" and "acme.example" not in json.dumps(h)
+
+
+def test_a_reply_that_leaves_people_out_never_reads_as_nobody_added(tmp_path):
+    rows = [{"fields": []}, {"fields": []}]
+    short = json.dumps({"payload": [{"email": "pat@example.com", "status": 10800}]})
+    with patch(f"{SERVER}._import_prospects_to_sequence_request", return_value=short):
+        _, state = asyncio.run(call_provider("k", "import_prospects_to_sequence", {}, rows))
+    assert state == "unknown"
+
+
+def test_only_the_people_who_went_in_are_recorded_as_enrolled():
+    codes = {"in@example.com": 10000, "out@example.com": 10800, "there@example.com": 10200}
+    raw = json.dumps({"payload": [{"email": e, "status": c} for e, c in codes.items()]})
+    draft = {"prospect_list": [{"Email": e.upper()} for e in codes]}
+    kept = [r["Email"] for r in without_refused(raw, draft)["prospect_list"]]
+    assert kept == ["IN@EXAMPLE.COM", "THERE@EXAMPLE.COM"]
+    line = EnrollDispatchOutcome(True, "enrolled", left_out=refusal_reasons(raw)).operator_line()
+    assert "Not added: 1 unsubscribed, 1 already in this sequence." in line
 
 
 @pytest.mark.parametrize(

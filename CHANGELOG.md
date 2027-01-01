@@ -16,6 +16,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.0] - 2027-01-01
+
+**Upgrading:** the multi-tenant backend has left this repository (see Removed). If you run the
+agent, the Telegram cockpit or the plugin on your own machine or server, follow `docs/DEPLOY.md`
+as before.
+
+### Added
+- **Three more email sequencers.** Instantly, Smartlead and lemlist now work beside Saleshandy, behind one shared server (`agent/mcp/sequencer`). To use one, set its key and add it to `GTM_SEQUENCER_PROVIDERS_ENABLED` in `.env`, and name it as `email_tool` in your profile; only Saleshandy is on by default. A sequence is always staged paused, and a person turns it on in the sequencer's own screen.
+- **Opt-outs reach the sequencer.** A detected opt-out is suppressed at once, and enrolment re-checks suppression and the sequencer's Do Not Contact list just before any lead is added. If that list cannot be read, nobody is enrolled. Writing to the list is off until you set `GTM_DNC_ADD_ENABLED`; the engine only ever adds people to it.
+- **Ten new skills.** `ai-search-visibility`, `comparison-pages`, `creator-partnerships`, `growth-teardown`, `offer-design`, `page-cro`, `product-launch`, `web-copywriting`, `profile-deepen` and `implementation-runbook`. The SEO skills gained reference material.
+- **List-only prospecting (`prospecting/prospect-list`).** Finds, qualifies and scores accounts from public web sources and stops there: no contact provider and no enrolment.
+- **Free web page reading (`web_extract`).** A built-in worker fetches public pages, refuses private network addresses, and marks everything it returns as untrusted text. It never falls back to a paid service.
+- **Record and replay for agent runs (`agent/cassette.py`).** Replay a recorded run in tests with no network calls and no model spend.
+- **Profile readiness audit & `profile-deepen` skill (`gtm_core.profile_readiness`, `profile-deepen/profile-deepen`).** Deterministic 18-topic scanner classifying every knowledge file as `MISSING`, `TEMPLATE_STUB`, `STARTER_SCRAPE`, or `DEEP_VERIFIED` (with `# refreshed: YYYY-MM-DD` `.toml` freshness and `staged_pending` status), plus a 5-wave outside-in deepening workflow (starting with a ~2–3 min Wave 1 fast path) backed by atomic batch staging (`knowledge_staging diff --all` and `promote --all`) and stub-safe `hook-matrix.md` regeneration.
+- **AE-legible Negative ICP exclusions & scoped buying-intent gating (`gtm_core.icp_gates`, `icp-scoring.toml`).** Optional `[exclude]` rules (`keywords`, `domains`, `tlds`, `exclude_competitors`, `exclude_regulators`) and scoped `[intent].topics` filter non-ICP accounts before paid enrichment credits are spent, with strict fail-closed validation and zero changes to existing `enrichment-queue.csv` column shapes.
+- **Annual territory, capacity & quota planning (`gtm_core.gtm_capacity`, `gtm-planning` Mode B, `planning/annual-territory-plan`).** Progressive deterministic revenue and capacity model starting from 3 core inputs (`target_arr`, `acv`, `sales_cycle_months`) and expanding to full CRO `TAM → SAM → Regulated Sub-SAM → SOM`, pod closing vs. PoV bottleneck diagnosis, Month-6 Reality Check curve, P&L payback/burn check, and 3×3 territory tiering.
+
+### Changed
+- **Stricter shell rules for the agent.** Commands that read secrets, print the environment, open network connections or act on a remote host are refused on every run. `gh` is limited to an allowlist, and `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` are withheld from the agent's shell.
+- **`gateway-runbook` is now `implementation-runbook`.** It works for any product and can export a demo scenario.
+- **Craft guides moved to `docs/playbooks/`.** The email, LinkedIn, X, Facebook, Instagram, hook and prose guides were in `docs/`.
+- **The policy file no longer assigns skills to plans.** `gtm_core/gating.toml` marks the skills that belong to the hosted product. Every skill that ships is free.
+- **Sanitized worker docstrings and voice ID reference.** Stripped provider billing forensics and dated campaign war-stories from `tts` and `judge` MCP workers. Single-sourced `DEFAULT_VOICE_ID` from `agent.config`.
+- **Self-contained open-source CI and module boundary checks.** Shipped dedicated `main`-only GitHub Actions workflows (`ci.yml`, `static-analysis.yml`), an OSS `tach.toml`, localized `README.*.md` translations, and an offline-pruned `uv.lock` matching the public `pyproject.toml`.
+
+### Removed
+- **The multi-tenant backend, its deployment files and its deployment guide** (`backend/` and `deploy/`). They run the hosted product and are no longer published here. Version 0.31.1 is the last one that includes them.
+- **The `gemini_image` and `higgsfield_video` workers.** Skills that belong to the hosted product ship as stubs that say so.
+
+### Fixed
+- **A database test no longer depends on the calendar.** The `run_events` partition tests work out their months from today instead of naming late 2026 ones.
+- **The onboarding crawl uses Firecrawl v2.** Firecrawl has shut down v1. A crawl is also refused up front when its extraction would exceed the cost cap.
+- **Skills read the run's product, not the company default.** Deck, call-prep, carousel, market-scan, battlecard and other skills now read per-product knowledge (ICP and personas, product, claims, proof, case studies and more) through `gtm_core.resolve_knowledge`, including the `build-deck` slide outlines and reusable slide library. Hook-bank calls (`gtm_core.hooks list`, `fatigued`, `add-candidate`) pass the product too; a candidate hook for a product with no hook bank of its own is refused instead of being written into the company's bank. `tests/lint/resolve_check.sh` fails on any hardcoded path to a per-product file.
+- **Carve resilience for private MCP workers and Mode 2 news queries.** Kept `asyncpg` in the public package dependencies so self-hosted Mode 2 `NEWS_DB_DSN` works out of the box, removed withheld MCP servers (`higgsfield_video`, `gemini_image`) from `.agents/mcp_config.json`, and unified `SafeArea` / `SAFE_AREAS` / `face_band` in `gtm_core.safe_areas` so static type-checking (`tests/lint/type_gate.py`) passes cleanly in the public cut.
+
 ## [0.31.1] - 2026-10-21
 
 ### Security
@@ -36,7 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Package license metadata says Apache-2.0.** `pyproject.toml` declared `Proprietary`, which contradicted `LICENSE` and `NOTICE`. The project is Apache-2.0, copyright Henry Roxas.
 
 ### Added
-- **Self-hosted backend deploy set (`deploy/`).** The public tree now ships a generic, company-agnostic Docker Compose stack for the backend API, worker and MCP server: `docker-compose.yml` (required secrets fail closed, nothing published off loopback), a dev override, a loopback override, `.env.example`, both Dockerfiles and the launcher source. See `docs/DEPLOY.md` and `docs/DEPLOY-BACKEND.md`.
+- **Self-hosted deployment guide.** Added comprehensive self-hosted deployment documentation and configuration guides for 24/7 autonomous agent execution. See `docs/DEPLOY.md`.
 
 ### Fixed
 - **OSS carve compatibility.** Shot-list lint, the narration check and film voice-prep now degrade cleanly when the withheld video finishing module is absent (voice-prep refuses with a clear message instead of an import error). The public runtime-invariants file names every registered egress module, and import ordering in the public lint no longer shifts when a package is withheld.
@@ -810,7 +845,7 @@ being cleared.
   were over it are now packages — `gtm_core/adjudication`, `brief_lint`, `content_quality`,
   `deck_lint`, `email_campaign_dashboard`, `hook_coverage`, `merge_hygiene`,
   `prospects_consolidate`, `screen_ui`, `shots_lint`, `video_finish`, `video_lint`,
-  `agent/onboard`, `backend/services/runs` — each split as pure motion behind characterisation
+  `agent/onboard` — each split as pure motion behind characterisation
   tests, with committed CLI-help goldens (`tests/goldens/`) pinning every command's usage text.
 - **Credit metering for rendered media.** `gtm_core/credit_rates.py` resolves a provider's
   declared plan into a USD cost per credit with no default — an undeclared plan raises rather
@@ -871,9 +906,7 @@ being cleared.
   market-watch, social-reply) gives the reactive skills a pack to be reached from — until now
   they were registered, documented and unrunnable in pack mode — and a contract test holds that
   gap closed.
-- **Run lifecycle on one spine.** `backend/services/runs/` is the backend twin of the agent
-  runner: start, fail, reject, complete and hold-a-gate share one implementation, with a
-  behavioural-diff matrix pinning what is deliberately different between the two executors.
+- **Run lifecycle on one spine.** The agent runner: start, fail, reject, complete and hold-a-gate share one implementation.
 - **Deck-level consistency.** `gtm_core/deck_consistency.py` fails a deck whose slides collapse
   onto a handful of components — the monoculture no per-slide rule can see — and `BRAND.toml`
   becomes the single source the deck theme, profile notes and skill templates all read.
@@ -935,7 +968,7 @@ being cleared.
 ## [0.13.0] - 2026-08-28
 
 ### Added
-- **The cold-email evidence base ships.** `docs/cold-email-craft-evidence.md` — the graded
+- **The cold-email evidence base ships.** `docs/playbooks/cold-email-craft-evidence.md` — the graded
   research brief behind the outreach linter's readability thresholds — is now part of this
   distribution. Two of that linter's rules (`sentence-length`, `question-count`) cited it for
   their numbers while the file itself stayed behind, so the thresholds arrived here unjustifiable.
@@ -1375,7 +1408,7 @@ versioned protocol, and hand back the artifacts it produced.
 - **Syften filter schema** (`schemas/syften-filters.schema.json`) with a `_template` scaffold;
   `community-signal-analysis` scoring can now apply per-tenant filters and a strict mode, with
   path guards that refuse to read outside the active profile's content root.
-- **`docs/sales-questions-by-deal-phase.md`** — a company-agnostic, evidence-graded method doc for
+- **`docs/playbooks/sales-questions-by-deal-phase.md`** — a company-agnostic, evidence-graded method doc for
   what to ask across each deal phase (opening, discovery, qualification, value case, objections,
   advancing/closing), every claim cited to a primary source and graded by evidence strength. Wired
   into `call-prep`, `solution-discovery`, `account-plan`, and `inbound-triage` for method while

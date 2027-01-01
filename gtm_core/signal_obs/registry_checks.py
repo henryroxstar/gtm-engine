@@ -149,8 +149,10 @@ def check_args(path, sid, raw) -> dict:
         )
     for key, val in args.items():
         kind = _ARG_TYPES[key]
-        ok = isinstance(val, kind) and not isinstance(val, bool)
-        ok = ok and (val.strip() != "" if kind is str else 1 <= val <= 6)
+        if kind is str:
+            ok = isinstance(val, str) and val.strip() != ""
+        else:
+            ok = isinstance(val, int) and not isinstance(val, bool) and 1 <= val <= 6
         if not ok:
             want = "a whole number from 1 to 6" if kind is int else "non-empty text"
             raise bad(path, sid, "extractor_args", f"{key} must be {want}.", f"set {key} to {want}")

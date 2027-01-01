@@ -14,9 +14,10 @@ from .base import GTMSkill
 SKILL = GTMSkill(
     name="video-render",
     capability_tier=Tier.PRODUCTION,
-    version="1.2.1",
+    version="1.2.2",
     phase="6",
     description=(
         'B-roll render stage of the video pipeline (routed via video-router): renders b-roll and screen visuals from approved shot prompts and storyboard start images using video generation models. Trigger when the user says "render video shots", "generate b-roll video", "render visual beats", or as the render stage of the video pack.'
     ),
+    local_visibility="pack_stage",
 )

@@ -30,10 +30,12 @@ def _view(tmp_path, build, slug=None):
 
 
 def _rows(html):
-    return {
-        re.search(r"<td><strong>([^<]+)</strong>", r).group(1): r
-        for r in re.findall(r"<tr data-row=.*?</tr>", html, re.S)
-    }
+    out = {}
+    for r in re.findall(r"<tr data-row=.*?</tr>", html, re.S):
+        m = re.search(r"<td><strong>([^<]+)</strong>", r)
+        assert m is not None
+        out[m.group(1)] = r
+    return out
 
 
 def _dropped(tmp_path):

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import html
 import json
 import os
 import re
@@ -25,56 +24,23 @@ from typing import Any
 
 from PIL import Image
 
-from ..brandkit_css import render_tokens_css
+from gtm_core.deploy_env import flag_truthy
+
 from ..paths import resolve_content_root
-from . import SAFE_AREAS  # guarded copy: video_lint is withheld from the OSS carve
-from .base import SceneError
+from .base import HtmlBackendError, motion_sidecar_endpoint_and_headers
 from .html_lint import HtmlLintError, lint_composition
-from .registry import _HTML_SCENES, html_scene_template
-from .scene_payload import ScenePayload, apply
-from .scene_prepare import prepare_page, require_html_enabled
+from .html_scenes import _HTML_SCENES
+from .safe_areas import (  # guarded copy: video_lint is withheld from the OSS carve
+    _RATIO_DIMS,
+    SAFE_AREAS,  # noqa: F401
+)
+from .scene_prepare import (
+    _get_scene_source,
+    prepare_page,
+    require_html_enabled,
+)
 
 HYPERFRAMES_VERSION = "0.8.162"
-_RATIO_DIMS: dict[str, tuple[int, int]] = {
-    "16:9": (1920, 1080),
-    "9:16": (1080, 1920),
-    "1:1": (1080, 1080),
-    "4:5": (1080, 1350),
-}
-_DIMS_TO_RATIO: dict[tuple[int, int], str] = {v: k for k, v in _RATIO_DIMS.items()}
-
-
-def _normalize_kit_for_tokens(kit: dict | None) -> dict[str, Any]:
-    """Ensure partial brand kit dicts (such as test fixtures) populate default fallback sections."""
-    if not isinstance(kit, dict):
-        kit = {}
-    norm = dict(kit)
-    palette = dict(norm.get("palette", {})) if isinstance(norm.get("palette"), dict) else {}
-    typography = (
-        dict(norm.get("typography", {})) if isinstance(norm.get("typography"), dict) else {}
-    )
-    motion = dict(norm.get("motion", {})) if isinstance(norm.get("motion"), dict) else {}
-    layout = dict(norm.get("layout", {})) if isinstance(norm.get("layout"), dict) else {}
-
-    # Bridge typography.headline -> typography.display if display not set
-    if "headline" in typography and "display" not in typography:
-        typography["display"] = typography["headline"]
-
-    # Ensure palette status and families dicts exist
-    if "status" not in palette or not isinstance(palette["status"], dict):
-        palette["status"] = {}
-    if "families" not in palette or not isinstance(palette["families"], dict):
-        palette["families"] = {}
-
-    norm["palette"] = palette
-    norm["typography"] = typography
-    norm["motion"] = motion
-    norm["layout"] = layout
-    return norm
-
-
-class HtmlBackendError(SceneError):
-    """Refusal or failure in the HTML motion rendering backend."""
 
 
 @contextlib.contextmanager
@@ -124,160 +90,6 @@ def motion_render_lock(content_root: Path, *, timeout_s: float = 180.0) -> Itera
             fh.close()
 
 
-def _get_scene_source(scene: str | None, composition: Path | None) -> Path:
-    if scene and scene in _HTML_SCENES:
-        template = html_scene_template(scene)
-        if not template.is_file():
-            raise HtmlBackendError(f"HTML scene template not found: {template}")
-        return template
-    if composition:
-        comp_path = Path(composition).resolve()
-        if not comp_path.is_file():
-            raise HtmlBackendError(f"One-off composition file not found: {comp_path}")
-        return comp_path
-    raise HtmlBackendError(
-        f"Either a known HTML scene ({sorted(_HTML_SCENES.keys())}) or composition path required"
-    )
-
-
-def _prepare_wrapper(  # noqa: C901  # PRD 2026-10-16-html-motion-scenes
-    html_src: str,
-    *,
-    kit: dict,
-    width: int,
-    height: int,
-    fps: int,
-    duration_s: float,
-    extras: dict[str, Any] | None = None,
-    ratio: str | None = None,
-    payload: ScenePayload | None = None,
-) -> str:
-    if ratio is None:
-        ratio = _DIMS_TO_RATIO.get((width, height), "9:16")
-    area = SAFE_AREAS.get(ratio, SAFE_AREAS["9:16"])
-    safe_top = round(height * area.top)
-    safe_bottom = round(height * area.bottom)
-    safe_left = round(width * area.left)
-    safe_right = round(width * area.right)
-    caption_band_top = round(height * (1.0 - area.bottom))
-
-    norm_kit = _normalize_kit_for_tokens(kit)
-    brand_css = render_tokens_css(norm_kit, width=width, height=height)
-    total_frames = int(round(fps * duration_s))
-    extra_tokens = (
-        f"  --safe-top: {safe_top}px;\n"
-        f"  --safe-bottom: {safe_bottom}px;\n"
-        f"  --safe-left: {safe_left}px;\n"
-        f"  --safe-right: {safe_right}px;\n"
-        f"  --caption-band-top: {caption_band_top}px;\n"
-        f"  --shot-width: {width}px;\n"
-        f"  --shot-height: {height}px;\n"
-        f"  --shot-fps: {fps};\n"
-        f"  --shot-duration-s: {duration_s}s;\n"
-        f"  --shot-total-frames: {total_frames};\n"
-    )
-    last_brace_idx = brand_css.rfind("}")
-    if last_brace_idx != -1:
-        brand_css = brand_css[:last_brace_idx] + extra_tokens + brand_css[last_brace_idx:]
-    tokens_style = f'<style id="gtm-brand-tokens">\n{brand_css}\n</style>'
-
-    csp_meta = (
-        '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
-        "style-src 'unsafe-inline' file:; img-src data: file: 'self'; font-src data: file:; "
-        "script-src 'unsafe-inline' file:; connect-src 'none'; object-src 'none'; frame-src 'none';\">"
-    )
-    dim_meta = f'<meta name="viewport" content="width={width}, height={height}, initial-scale=1">'
-
-    text = html_src
-
-    # 1. Inline shared styles and scripts BEFORE tokens_style so tenant tokens win cascade
-    shared_dir = Path(__file__).resolve().parent / "html" / "_shared"
-    for fname in ("tokens.css", "animations.css"):
-        fp = shared_dir / fname
-        if fp.is_file():
-            c = fp.read_text(encoding="utf-8")
-            text = re.sub(
-                rf'<link\s+rel=["\']stylesheet["\']\s+href=["\'][^"\']*_shared/{fname}["\']\s*/?>',
-                lambda _m, c=c, fn=fname: f"<style>/* {fn} */\n{c}\n</style>",
-                text,
-            )
-    mp = shared_dir / "motion.js"
-    if mp.is_file():
-        mc = mp.read_text(encoding="utf-8")
-        text = re.sub(
-            r'<script\s+src=["\'][^"\']*_shared/motion\.js["\']\s*></script>',
-            lambda _m, mc=mc: f"<script>/* motion.js */\n{mc}\n</script>",
-            text,
-        )
-    text = text.replace("../_shared/", "./_shared/").replace("/_shared/", "./_shared/")
-
-    # 2. Inject CSP and viewport meta into head
-    head_top = f"\n  {csp_meta}\n  {dim_meta}\n"
-    if "<head>" in text:
-        text = text.replace("<head>", f"<head>{head_top}", 1)
-    else:
-        text = head_top + text
-
-    # 3. Inject tokens_style immediately before </head> to guarantee cascade dominance
-    if "</head>" in text:
-        text = text.replace("</head>", f"  {tokens_style}\n</head>", 1)
-    else:
-        text = text + f"\n{tokens_style}\n"
-
-    # Stamp root element with dimensions and data-no-timeline
-    def _stamp_root(match: re.Match[str]) -> str:
-        tag = match.group(0)
-        if 'data-no-timeline="true"' not in tag and "data-no-timeline" not in tag:
-            tag = tag[:-1] + ' data-no-timeline="true">'
-        if "data-width=" in tag:
-            tag = re.sub(r'data-width="[^"]*"', f'data-width="{width}"', tag)
-        else:
-            tag = tag[:-1] + f' data-width="{width}">'
-        if "data-height=" in tag:
-            tag = re.sub(r'data-height="[^"]*"', f'data-height="{height}"', tag)
-        else:
-            tag = tag[:-1] + f' data-height="{height}">'
-        if "data-duration=" in tag:
-            tag = re.sub(r'data-duration="[^"]*"', f'data-duration="{duration_s}"', tag)
-        else:
-            tag = tag[:-1] + f' data-duration="{duration_s}">'
-        if "data-ratio=" in tag:
-            tag = re.sub(r'data-ratio="[^"]*"', f'data-ratio="{ratio}"', tag)
-        else:
-            tag = tag[:-1] + f' data-ratio="{ratio}">'
-        return tag
-
-    text = re.sub(r'<div[^>]*id=["\']root["\'][^>]*>', _stamp_root, text, count=1)
-
-    # Inject string-copy extras into matching element IDs using lambda to prevent backslash issues
-    if extras:
-        for key in ("headline", "subline", "eyebrow", "badge", "kicker"):
-            val = extras.get(key)
-            if isinstance(val, str) and val.strip():
-                safe_val = html.escape(val.strip())
-                pattern = (
-                    rf'(<(?P<tag>[a-zA-Z0-9]+)[^>]*id=["\']{key}["\'][^>]*>)(.*?)(</(?P=tag)>)'
-                )
-                text = re.sub(
-                    pattern,
-                    lambda m, repl=safe_val: f"{m.group(1)}{repl}{m.group(4)}",
-                    text,
-                    flags=re.DOTALL,
-                )
-        clean_extras = {k: v for k, v in extras.items() if isinstance(v, (str, int, float, bool))}
-        props_json = json.dumps(clean_extras).replace("</", "<\\/")
-        props_script = (
-            f'<script id="gtm-scene-props" type="application/json">{props_json}</script>\n'
-        )
-        if "</head>" in text:
-            text = text.replace("</head>", f"{props_script}</head>", 1)
-        elif "<body>" in text:
-            text = text.replace("<body>", f"<body>\n{props_script}", 1)
-
-    # Structured input goes in LAST so none of the substitutions above can reach it.
-    return apply(text, payload) if payload is not None else text
-
-
 def _dispatch_render(
     staged_html: Path,
     out_dir: Path,
@@ -291,7 +103,7 @@ def _dispatch_render(
     mock: bool = False,
 ) -> str:
     """Render composition to out_dir, returning runtime identifier."""
-    if mock or os.environ.get("GTM_MOTION_RENDERER_MOCK") == "1":
+    if mock or flag_truthy(os.environ.get("GTM_MOTION_RENDERER_MOCK")):
         out_dir.mkdir(parents=True, exist_ok=True)
         img = Image.new("RGB", (width, height), color=(18, 18, 24))
         for i in range(total_frames):
@@ -300,7 +112,7 @@ def _dispatch_render(
 
     sidecar_host = os.environ.get("GTM_MOTION_RENDERER_HOST")
     if sidecar_host:
-        endpoint = f"http://{sidecar_host}/render"
+        endpoint, headers = motion_sidecar_endpoint_and_headers(sidecar_host)
         p_dict = {
             "stage_dir": str(staged_html.parent),
             "composition_path": str(staged_html),
@@ -316,7 +128,7 @@ def _dispatch_render(
         req = urllib.request.Request(
             endpoint,
             data=json.dumps(p_dict).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers=headers,
         )
         try:
             with urllib.request.urlopen(req, timeout=180.0) as resp:  # nosec B310  # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected -- endpoint is configured via internal motion renderer setting
@@ -587,7 +399,7 @@ def render_html_shot(
     content_root: Path | None = None,
 ) -> dict[str, Any]:
     """Render an HTML shot and persist its screen-ui-build.json record."""
-    from . import build_record
+    import gtm_core.screen_ui.build_record as build_record
 
     out_dir.mkdir(parents=True, exist_ok=True)
     for p in out_dir.glob("*.png"):
@@ -626,3 +438,59 @@ def render_html_shot(
     )
     build_record.write(out_dir, rec)
     return result
+
+
+#: PRD-108 ``ES-R3``: the largest motion-render payload the runtime-state relay's sidecar route
+#: forwards. Bounded here, beside the dispatch that already owns the destination, so the sidecar
+#: cannot be used as a memory amplifier by a sandbox posting an unbounded body.
+MAX_SIDECAR_PAYLOAD_BYTES = 4 * 1024 * 1024
+
+
+def forward_motion_render(payload: object) -> tuple[int, dict]:
+    """Forward one bounded scene payload to the motion renderer; return ``(status, body)``.
+
+    The sandbox half of PRD-108 ``ES-R3``, and the reason it lives HERE rather than in the relay:
+    this module is already the registered §R6 dispatch point for ``GTM_MOTION_RENDERER_HOST``, so
+    the sidecar adds no new egress surface and needs no new allowlist entry. A sandbox on
+    ``sandbox_egress`` cannot reach the renderer at all — ``ES-R4``'s host firewall drops RFC1918
+    and loopback from ``br-gtm-sbx`` — so it posts through the worker's relay and the WORKER holds
+    the address.
+
+    Sync, matching :func:`_dispatch_render`; the relay awaits it in a thread.
+
+    ⚠️ **Shared-filesystem caveat (measured, not assumed).** The renderer's contract is a
+    ``stage_dir``/``composition_path`` pair, not inline HTML, so a forwarded render only succeeds
+    when the renderer can see those paths. ``/var/lib/gtm-scratch/<run_id>`` is the one tree the
+    sandbox and the host share (PRD-108 ``EA-16``); a composition staged anywhere else yields the
+    renderer's own error, never a silent success. Changing the renderer to accept inline HTML is a
+    change to a separate service and is deliberately not made here.
+    """
+    if not isinstance(payload, dict):
+        return 422, {"error": "the motion-render payload must be a JSON object"}
+    sidecar_host = (os.environ.get("GTM_MOTION_RENDERER_HOST") or "").strip()
+    if not sidecar_host:
+        return 503, {"error": "GTM_MOTION_RENDERER_HOST is not configured on this worker"}
+    try:
+        encoded = json.dumps(payload).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        return 422, {"error": f"the motion-render payload is not JSON-serialisable: {exc}"}
+    if len(encoded) > MAX_SIDECAR_PAYLOAD_BYTES:
+        return 413, {
+            "error": f"the motion-render payload exceeds {MAX_SIDECAR_PAYLOAD_BYTES} bytes"
+        }
+    request = urllib.request.Request(
+        f"http://{sidecar_host}/render",
+        data=encoded,
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        # nosec B310 — the destination is the operator's own sidecar host, the same one
+        # _dispatch_render above already posts to; this adds no new egress path.
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected
+        with urllib.request.urlopen(request, timeout=180.0) as response:  # nosec B310
+            body = json.loads(response.read().decode("utf-8"))
+            return int(response.status), body if isinstance(body, dict) else {"result": body}
+    except urllib.error.HTTPError as exc:
+        return int(exc.code), {"error": f"motion renderer answered {exc.code}"}
+    except (urllib.error.URLError, OSError, TimeoutError, ValueError) as exc:
+        return 502, {"error": f"motion renderer unreachable: {type(exc).__name__}"}

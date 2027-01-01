@@ -180,7 +180,7 @@ override usefulness, they refine phrasing:
 - **Ratio holds:** this is a reputation reply, or it's a genuinely-earned product mention within the
   ~1-in-10 budget for that sub.
 - **Reddit voice:** casual, specific, no corporate/LinkedIn cadence, no emoji-bullets, no banned fluff
-  (`voice-bans.txt`), no AI tells (`docs/prose-craft.md` — no em-dash, no "not X, it's Y"). Optional
+  (`voice-bans.txt`), no AI tells (`docs/playbooks/prose-craft.md` — no em-dash, no "not X, it's Y"). Optional
   lint: `content_linter.py --prose-file <draft> --ban-file <profiles/<active>/knowledge/voice-bans.txt>`.
 - **Shill-radar check:** if a skeptical redditor clicked the posting account's history right now, would
   this comment make them think "helpful regular" or "someone here to sell"? If the latter, cut the
@@ -227,7 +227,7 @@ Offer next steps: draft a follow-up if the thread develops, or (for a named acco
 
 ## Guardrails
 
-- **Product-accuracy discipline** — tag any capability claim SHIPPED/CONDITIONAL/ROADMAP (never a conditional/roadmap capability as live) and verify cited external facts before they ship: `docs/product-accuracy.md`.
+- **Product-accuracy discipline** — tag any capability claim SHIPPED/CONDITIONAL/ROADMAP (never a conditional/roadmap capability as live) and verify cited external facts before they ship: `docs/playbooks/product-accuracy.md`.
 - **Never auto-post / auto-send.** These are drafts for human review, posted by the operator as
   themselves.
 - **One human, one account.** Never draft for sockpuppets or a fabricated persona; never suggest vote

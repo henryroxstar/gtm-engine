@@ -2,7 +2,7 @@
 
 Session and profile housekeeping plus the manual radar trigger and the Gate-1
 keyboard wiring test. The multi-step flows live elsewhere: /voice in
-:mod:`cockpit.voice_mode`, /wizard + /onboard in :mod:`cockpit.onboarding`.
+:mod:`cockpit.voice_mode`, /onboard in :mod:`cockpit.onboarding`.
 """
 
 from __future__ import annotations
@@ -10,15 +10,15 @@ from __future__ import annotations
 import html
 import logging
 
+import telegram
+from telegram import Update
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import ContextTypes
 
-import telegram
 from agent import inflight
 from cockpit import copy
 from cockpit.base import CockpitComponent
 from cockpit.gates import _plan_gate_keyboard
-from telegram import Update
 
 logger = logging.getLogger("cockpit.bot")
 
@@ -32,8 +32,6 @@ _COMMAND_DESCRIPTIONS: dict[str, str] = {
     "voice": "toggle voice-only ⇄ text-only (<code>/voice both|text|voice</code>)",
     "radar": "trigger a manual market scan for this week's signals",
     "hooks": "hook library status, fatigue, and promotion/demotion candidates",
-    "wizard": "guided interactive profile setup",
-    "wizard_cancel": "cancel the active setup wizard",
     "onboard": "extract a profile draft from a website URL or text",
     "onboard_confirm": "confirm and save the staged profile draft",
     "onboard_cancel": "discard the staged profile draft",

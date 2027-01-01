@@ -13,14 +13,16 @@
 <p align="center">
   <a href="https://github.com/henryroxstar/gtm-engine/stargazers"><img src="https://img.shields.io/github/stars/henryroxstar/gtm-engine?style=flat&label=Stars" alt="Stars" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0" /></a>
-  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11+-3776AB.svg" alt="Python 3.11+" /></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.12+-3776AB.svg" alt="Python 3.12+" /></a>
   <a href="https://docs.anthropic.com/en/api/agent-sdk/overview"><img src="https://img.shields.io/badge/built%20with-Claude%20Agent%20SDK-d97757.svg" alt="Built with Claude Agent SDK" /></a>
   <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/connectivity-MCP--first-6E56CF.svg" alt="MCP-first" /></a>
   <a href="#warum-das-system-so-aufgebaut-ist"><img src="https://img.shields.io/badge/human%20gates-verbindliche%20Freigaben-2ea44f.svg" alt="Human Gates" /></a>
   <a href="#unterstützte-workspaces-und-umgebungen"><img src="https://img.shields.io/badge/workspaces-Claude%20%7C%20Antigravity%20%7C%20Cursor%20%7C%20Codex-orange.svg" alt="Harness Support" /></a>
 </p>
 
-![GTM Content OS & Outbound-Pipeline](docs/assets/gtm-pipeline-flow.png)
+![GTM Engine Architektur-Pipeline](docs/assets/gtm-hero-architecture.svg)
+
+> 📖 **Leitfäden für Operatoren & Integration**: Wenn Sie nicht-technisch sind, lesen Sie den [Onboarding-Leitfaden für Endanwender](END-USER-ONBOARDING.md) und die [Vertriebs-FAQ](docs/onboarding/SALES-FAQ.md) · Für Outbound-Akquise siehe den [Prospecting-Leitfaden](PROSPECTING.md) · Für Pre-Sales & POCs siehe den [Pre-Sales-Leitfaden](PRESALES.md) · Für VPS & autonome Deployments siehe den [Deployment-Leitfaden](docs/DEPLOY.md).
 
 *Das Open-Source-Agent-Harness für B2B-Software-Startups. Entwickelt, um Vertrieb, Pre-Sales und Marketing in der Frühphase um das Zehnfache zu beschleunigen.*
 
@@ -59,8 +61,12 @@ Drei unverrückbare Prinzipien:
 | **Kosten** | Abo pro Nutzer oder pro Kontakt | \$20 / Monat (verbunden mit hohem manuellem Kopieraufwand) | Token-Verbrauch + Serverkosten | **Dein bestehender KI-Plan**, plus jeder Datenanbieter, den du verbindest — kostenpflichtige Aufrufe werden vorher gegen dein Limit geprüft |
 | **Outbound-Sicherheit** | Automatischer Kaltversand (hohes Reputationsrisiko) | Manuelles Kopieren & Prüfen | Weitgehende Werkzeug-Berechtigungen | **Verbindliche menschliche Freigabegates** (kein Auto-Versand) |
 | **Unternehmenskontext** | Oberflächliches Web-Scraping | Kontext muss ständig neu eingefügt werden | Aufwendige Vektor-DB-Infrastruktur nötig | **Profil als "Second Brain"** (einmal anlegen, in allen Skills verfügbar) |
-| **Workflows** | Ausschließlich Kaltakquise per E-Mail | Nur reiner Text | Erfordert individuelles Programmieren komplexer Graphen | **78 Skills & 11 Workflows** (Video, Decks, Social Media, SDR) |
+| **Workflows** | Ausschließlich Kaltakquise per E-Mail | Nur reiner Text | Erfordert individuelles Programmieren komplexer Graphen | **90 Skills & 12 Workflow-Packs** (37 Workflow-Varianten) |
 | **Datenschutz & Souveränität**| Liegt in der Cloud des Anbieters | Wird in jeden Chat kopiert | Stark abhängig vom Setup | **Lokale Dateien, Git-ignoriert** — Daten verlassen den Rechner nur über Tools, die du verbindest |
+
+- **Verifiziertes Unternehmenswissen & Second Brain**: Basierend auf `knowledge/MESSAGING-INTAKE.md` in Faktenregister (`claims.toml`, `proof.toml`, `angles.toml`) kompiliert, mit `learn` und Multi-Produkt-Unterstützung (`--product <slug>`).
+- **Deterministische Visuals & BrandKit-Konformität**: Offline-CVE-Renderer, `BRAND.toml` (`[design_system]`) Designrichtlinien, HTML/HyperFrames Motion-Szenen und Kontrastprüfung per `gtm_core.brandkit check`.
+- **Strikte Qualitäts-Gates & sichere Sendeabsichten**: 3D-Signalqualitätsbewertung (`gtm_core.signal_quality`), CxO-Entscheider-Filter (`kept.csv`) und wiederholsichere Sendeabsichten (`gtm_core/dispatch_intents.py`).
 
 ---
 
@@ -101,22 +107,20 @@ Das gleiche Prinzip steuert deine gesamte Woche:
 
 ---
 
-## Vier Betriebs- und Integrationsmodi
+## Ausführungs- und Integrationsmodi
 
-Ein gemeinsamer Kern (`gtm_core`), vier Integrationsflächen. **Wählen Sie einen — nicht mischen.**
+Ein gemeinsamer Kern (`gtm_core`), zwei Integrationsflächen. **Wählen Sie einen — nicht mischen.**
 
 | Modus | Für wen | Wie Sie ihn betreiben | Was Sie NICHT tun sollten |
 |---|---|---|---|
-| **1 · Chat-Modus** *(Standard, keine Infrastruktur)* | Gründerinnen und Gründer, Vertrieb und Marketing, die aus dem Chat heraus arbeiten. Das ist es, was die meisten brauchen | Öffnen Sie diesen Ordner in **Claude Desktop**, **Google Antigravity**, **Cursor** oder **Codex** → sagen Sie `"set me up"`. Alle Skills laufen lokal, gegen Ihr Profil und in Ihrer Stimme → [Erste Schritte](#erste-schritte-chat-modus) | **Starten Sie kein** Docker, führen Sie `./scripts/stack.sh` nicht aus und deployen Sie keinen VPS. Der Chat-Modus braucht überhaupt keinen Hintergrunddienst |
+| **1 · Chat-Modus** *(Standard, keine Infrastruktur)* | Gründerinnen und Gründer, Vertrieb und Marketing, die aus dem Chat heraus arbeiten. Das ist es, was die meisten brauchen | Öffnen Sie diesen Ordner in **Claude Desktop**, **Google Antigravity**, **Cursor** oder **Codex** → sagen Sie `"set me up"`. Alle Skills laufen lokal, gegen Ihr Profil und in Ihrer Stimme → [Erste Schritte](#erste-schritte-chat-modus) | **Starten Sie kein** Docker und deployen Sie keinen VPS. Der Chat-Modus braucht überhaupt keinen Hintergrunddienst |
 | **2 · Selbstgehosteter Agent** | Teams, die unbeaufsichtigte Graph-Ausführung rund um die Uhr wollen | Die **Claude Agent SDK**-Laufzeit, lokal oder auf Ihrem eigenen VPS, führt jeden aktivierten Pack aus und pausiert an den menschlichen Gates in Telegram. Ein Lauf startet per Uhr, per Signal oder per Nachricht von Ihnen. Benötigt Docker und einen Secret-Manager → [`docs/DEPLOY.md`](docs/DEPLOY.md) | **Erwarten Sie hier keinen** interaktiven Chat; der Modus läuft unbeaufsichtigt hinter den Telegram-Gates |
-| **3 · Client-REST-API** | Engineers, die ein eigenes Frontend, Dashboard oder einen Mobile-Client bauen | Lokales FastAPI-Backend mit Postgres + Redis auf `:8000` (`./scripts/stack.sh start`), gegen die OpenAPI-Routen `/v1/runs`, `/v1/packs`, `/v1/gates` | **Führen Sie das nicht aus**, nur um die Skills im Chat zu nutzen — Modus 1 ist serverlos |
-| **4 · Eingehender MCP-Server** | Anbindung externer Agenten von Drittanbietern (andere Claude-Instanzen, LangChain, AutoGen, CrewAI) an die GTM-Tools | Ausgewählte GTM-Engine-Tools über streamable-HTTP-FastMCP (`deploy/Dockerfile.mcp` auf `:8001`) mit `sk-...`-API-Key-Authentifizierung. Für öffentliche Deployments läuft ein Edge-MCP-Gateway (`deploy/mcp-gateway/`) auf Cloudflare Workers mit Abo-Prüfung und KV-Caching | **Exponieren Sie das nicht** öffentlich ohne API-Key-Authentifizierung, Budgetgrenzen und Edge-Rate-Limiting |
 
 ### Unterstützte Workspaces und Umgebungen
 
 | Workspace / Harness | Support-Status | Skill-Ladeverfahren | Anmerkungen |
 |---|---|---|---|
-| **Claude Desktop / Code** | Nativ | Plugin-System (`plugin/`) | Vollständige Unterstützung aller 78 Skills, MCPs und interaktiver Gates |
+| **Claude Desktop / Code** | Nativ | Plugin-System (`plugin/`) | Vollständige Unterstützung aller 90 Skills, MCPs und interaktiver Gates |
 | **Google Antigravity** | Nativ | Automatisch via `.agents/` | Multi-Agent-Workflows, native Befehlsausführung und Dateiverwaltung |
 | **Cursor / Codex** | Voll kompatibel | `.agents/AGENTS.md` + Regeln | Interaktiver Dialog; Aufruf der Skills über Standard-Prompts |
 | **Headless VPS (Agent SDK)** | Dedizierte Umgebung | Containerisierte Agent-Schleife | Autonomer 24/7-Betrieb gesteuert über Telegram-Freigaben |
@@ -125,7 +129,7 @@ Ein gemeinsamer Kern (`gtm_core`), vier Integrationsflächen. **Wählen Sie eine
 
 ## Erste Schritte (Chat-Modus)
 
-**Voraussetzungen:** Python 3.11+ und [`uv`](https://docs.astral.sh/uv/). Im Chat-Modus unterstützt dich der Agent im ersten Schritt bei der automatischen Einrichtung.
+**Voraussetzungen:** Python 3.12+ und [`uv`](https://docs.astral.sh/uv/). Im Chat-Modus unterstützt dich der Agent im ersten Schritt bei der automatischen Einrichtung.
 
 **Schritt 1 — Initialisierung von Engine und Unternehmensprofil (Profile)**
 Gib im Chat `"set me up"` ein. Das System führt eine Umgebungsprüfung durch und erstellt anhand deiner Website-URL automatisiert das Unternehmensprofil (Markenidentität, ICP, Wettbewerber, Produkte).
@@ -151,12 +155,15 @@ uv run python -m gtm_core.check_env
 | **Zielkunden und Entscheider identifizieren** | `"find prospects in [Branche/Markt]"` | `prospect`, `draft-outreach` | Bewertete Zielliste, CRM-kompatible CSV, geprüfte Kontakte |
 | **Wichtige Kundentermine vorbereiten** | `"prep me for my call with [Firma]"` | `call-prep`, `account-dossier` | 5-Minuten-Briefing, SPIN-Fragenkatalog, passende Referenzen |
 | **Fundierte Social-Media-Beiträge erstellen**| `"draft my LinkedIn post about [Thema]"` | `content-radar`, `content-studio` | 3 Hook-Optionen (Gate 1) $\rightarrow$ formal geprüfter Post (Gate 2) |
+| **Short-Form-Videos & Produktfilme erstellen** | `"make a video about [Thema]"` / `"clip my video"` | `video-router`, `creator-brief`, `video-storyboard` | 8 Video-Produktionsrouten (mit Storyboard-Prüfung) |
+| **Karussells & Daten-Infografiken erstellen** | `"make a carousel about [Thema]"` / `"make a data infographic"` | `carousel-pdf`, `infographic-data` | Porträt-PDF/PNG-Decks und deterministische CVE-Karten |
 | **Fachlich fundiert in Diskussionen antworten** | `"reply to this post: [URL]"` | `linkedin-reply`, `reddit-reply` | Konstruktiver Fachbeitrag ohne Werbeton (zur Freigabe) |
 | **Technisches Lösungskonzept ausarbeiten** | `"design the solution for [Firma]"` | `solution-discovery`, `solution-design`| Formelles Solution Architecture Document (SAD) mit Diagrammen |
 | **Strategischen Account-Plan aufstellen** | `"build an account plan for [Firma]"` | `account-plan` | MEDDPICC-Analyse, Stakeholder-Matrix, Meilensteinplan |
-| **System- und Profilzustand überprüfen** | `"run environment check"` | `check_env` CLI | Statusbericht zu Profilen, API-Schlüsseln und Budgetschutz |
+| **Neue Materialien & Produkte anlernen** | `"learn from my new material"` | `learn` (`--product <slug>`) | Diff-geprüfte Wissensupdates und `claims.toml`-Kompilierung |
+| **Status, Fähigkeiten & Budget prüfen** | `"where do I stand"` · `"what can you help me with"` · `"what's my budget"` | `status`, `capabilities`, `budget`, `check_env` | Prospect-Status, verbundene Tools und Monatsausgaben |
 
-> Eine vollständige Aufstellung aller 78 Skills findest du in [`docs/SKILLS.md`](docs/SKILLS.md).
+> Eine vollständige Aufstellung aller 90 Skills findest du in [`docs/SKILLS.md`](docs/SKILLS.md).
 
 ---
 

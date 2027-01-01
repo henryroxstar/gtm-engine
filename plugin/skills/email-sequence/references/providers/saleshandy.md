@@ -40,7 +40,7 @@ construction: just build, enroll, and stop.
 **CC / BCC / unsubscribe recipes** (via `update_sequence_settings`):
 - **CC** a copy to yourself/a colleague → `[{"code":8,"value":"[\"you@work.com\"]"}]` — **visible to the recipient**.
 - **BCC** a CRM logging address (e.g. HubSpot) → `[{"code":7,"value":"[\"12345@bcc.hubspot.com\"]"}]` — hidden; **only logs if the CRM recognises the sending mailbox**.
-- **One-click unsubscribe header** — operator rule (2026-10-07): **off** (`[{"code":13,"value":"0"}]`) with the unsubscribe TEXT (code 2) set to the reply-'stop' wording; the preflight accepts an explicit `"0"` only when the text is set, and still fails an unset value. Use `"1"` only if the operator reverses the rule.
+- **One-click unsubscribe header** — operator rule (2026-10-07): **off** (`[{"code":13,"value":"0"}]`) with the unsubscribe TEXT (code 2) set to the reply-'stop' wording; the preflight accepts an explicit `"0"` only when the text is set — and not at all when the company's one-click switch is on (`docs/playbooks/email-compliance.md`) — and still fails an unset value. Use `"1"` when that switch is on, or if the operator reverses the rule.
 - CC/BCC values are **per-operator PII** — pass them at runtime (or from env); **never hardcode into committed config.**
 
 ## Bulk CSV/array import — and the step-scoped upsert trap that silently no-ops
@@ -144,7 +144,7 @@ Assert them as part of the compliance preflight — one command, one exit status
 
 ```bash
 uv run python -m gtm_core.email_compliance preflight --profile <active> --provider saleshandy \
-    --settings-json <(echo '{}') --sequence-id <sequence-id>
+    --settings-json <settings.json> --sequence-id <sequence-id>
 ```
 
 `--attest <capability>` is accepted **only** for a capability whose registry row records that the

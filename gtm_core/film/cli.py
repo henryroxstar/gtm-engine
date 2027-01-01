@@ -50,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
         if name == "build":
             p.add_argument("--from", dest="start", choices=build.STAGES, default="voice")
             p.add_argument("--to", dest="stop", choices=build.STAGES, default="review")
+            p.add_argument("--section", default=None, help="only build shots in section")
+            p.add_argument("--shots", default=None, help="comma-separated shot ids to build")
         if name == "sync-script":
             p.add_argument("--script", type=Path, required=True, help="scripts/<slug>.md")
     args = ap.parse_args(argv)
@@ -78,7 +80,18 @@ def _dispatch(args, film, kit, lex):
         film.out.mkdir(parents=True, exist_ok=True)
         return voice.prep(film, lex, adopt=args.adopt)
     if args.cmd == "build":
-        return build.run(film, kit, repo_root=Path.cwd(), start=args.start, stop=args.stop)
+        only_shots = (
+            [s.strip() for s in args.shots.split(",")] if getattr(args, "shots", None) else None
+        )
+        return build.run(
+            film,
+            kit,
+            repo_root=Path.cwd(),
+            start=args.start,
+            stop=args.stop,
+            section=getattr(args, "section", None),
+            only_shots=only_shots,
+        )
     return _sync(args, film)
 
 

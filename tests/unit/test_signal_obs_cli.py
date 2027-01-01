@@ -7,7 +7,7 @@ import json
 import pytest
 
 from gtm_core.signal_obs import cli
-from unit.conftest import SOURCE_URL, page
+from unit.conftest import RUN_DAY, SOURCE_URL, page
 
 NW = ("Northwind Traders", "northwind.example.test")
 
@@ -17,6 +17,7 @@ def wired(signal_world, monkeypatch):
     monkeypatch.setenv("GTM_CONTENT_ROOT", str(signal_world.content_root))
     monkeypatch.setenv("GTM_PROFILES_ROOT", str(signal_world.profiles_root))
     monkeypatch.setenv("GTM_SIGNAL_SOURCES_ENABLED", "1")
+    signal_world.use_real_clock()
     return signal_world
 
 
@@ -105,7 +106,8 @@ def test_extract_reads_a_brain_list_file_and_refuses_a_malformed_one(wired, tmp_
 
 def test_review_prints_a_sheet_and_plan_is_read_only(wired, tmp_path, capsys):
     wired.ledger()
-    wired.capture(page(NW[0], domains={NW[0]: NW[1]}), "2026-10-01T08:00:00+00:00")
+    # Relative: the review sheet leaves out names first seen more than 90 days ago.
+    wired.capture(page(NW[0], domains={NW[0]: NW[1]}), f"{RUN_DAY}T08:00:00+00:00")
     cli.main(
         ["extract", "--profile", "realshape", "--product", "alpha", "--source", "north-directory"]
     )

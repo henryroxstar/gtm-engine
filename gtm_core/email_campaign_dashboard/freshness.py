@@ -22,16 +22,13 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..page_inputs import build_record, inventory_path
-from ..page_inputs_guard import RefusedWrite, refuse_links, write_text
-from ..page_inputs_io import printable
-from ..prospects_consolidate import _prospects_dir
-from . import figure_ages, pages
+from ..page_inputs_guard import refuse_links, write_text
+from . import figure_ages
 from .check import PagesReport, check_all_pages, check_page, figures_stale_clause  # noqa: F401
-from .config import NAME_GLOBS, PAGE_NAME, PROFILE_FILES, TAB_LABELS
+from .config import NAME_GLOBS, PROFILE_FILES, TAB_LABELS
 from .fingerprint import code_fingerprint
 from .format import _e
 
@@ -73,7 +70,7 @@ def figures_phrase(fig: dict) -> str:
             f"Sending figures are dated {_e(str(fig['date']))}, which is in the future, "
             "so their age is unknown"
         )
-    return _HEADER_ABSENT.get(state, _HEADER_ABSENT["undated"])
+    return _HEADER_ABSENT.get(state if isinstance(state, str) else "", _HEADER_ABSENT["undated"])
 
 
 def header_line(m: dict) -> str:
@@ -197,97 +194,11 @@ def write_page(out: Path, html: str, spec, model: dict, *, scope: str, slugs, pr
     return out
 
 
-@dataclass
-class Refreshed:
-    """What :func:`refresh_pages` did. ``failures`` fail the routine (it exits non-zero);
-    ``retired`` are listed only — a retired page is not re-rendered and is not a failure."""
+def __getattr__(name: str):
+    """Dynamic re-export for backwards compatibility without circular imports."""
+    if name in ("refresh_all", "refresh_all_reporting", "refresh_pages"):
+        import importlib
 
-    written: list[Path]
-    failures: list[tuple[str, str]] = field(default_factory=list)
-    retired: list[tuple[str, str]] = field(default_factory=list)
-
-
-def refresh_pages(
-    profile: str, content_root: Path | None = None, *, stubs: bool = True
-) -> Refreshed:
-    """Re-render **every page that already exists**, each under its own recorded scope.
-
-    The refresh after a consolidation only ever rendered the profile rollup, and nothing else
-    re-renders a scoped page: there is no timer, and the only other automated trigger names the
-    unscoped command too. Measured on a live tenant 2026-09-21: of five pages on disk, the rollup
-    was fresh and the other four were behind the same ``history.jsonl``.
-
-    What each page is comes from :func:`pages.walk` — the check's own walk — so "this refresh
-    exited 0" and "the check is green" cannot disagree about a page. A retired page is listed and
-    left alone; a page whose scope cannot be recovered (no sidecar, a damaged one, or a page file
-    that is gone) is NAMED with the command that clears it and counts as a failure, rather than
-    being rendered under a guessed scope, which would replace one campaign's numbers with
-    another's. The rollup is always rendered, so a missing rollup file is the one gone page this
-    recreates.
-
-    Each page is rendered inside its own guard. Before F4 the loop had none, so the FIRST failure
-    left every later page un-refreshed and silently stale — the exact condition this exists to
-    clear. `SystemExit` is caught explicitly beside `Exception`: every refusal in this package
-    raises it, and it derives from `BaseException`, so `except Exception` would miss all of them.
-    """
-    from .render import _validate_profile, render_dashboard  # deferred: render imports this module
-
-    _validate_profile(profile, content_root=content_root)  # a typo is an abort, not a failed page
-    base = _prospects_dir(profile, content_root).parent
-    found = pages.walk(base, pages.read_manifests(profile, content_root))
-    out = Refreshed([])
-    # The rollup is rendered first and inside its own guard: a refusal (a linked page, an input
-    # that cannot be read) is that page's failure, and the scoped pages are independent of it.
-    # `LaneStateUnreadable` is deliberately not caught here — the CLI reports it as its own abort.
-    try:
-        out.written.append(render_dashboard(profile, content_root, stubs=stubs))
-    except (OSError, RefusedWrite, SystemExit) as exc:
-        out.failures.append((PAGE_NAME, _why(exc)))
-    for f in found:
-        if f.page == PAGE_NAME:
-            continue  # rendered above
-        if f.kind == pages.RETIRED:
-            out.retired.append((f.shown, f.why))
-        elif f.kind != pages.LIVE:
-            out.failures.append((f.shown, pages.cannot_refresh(f, profile)))
-        else:
-            try:
-                out.written.append(
-                    render_dashboard(
-                        profile,
-                        content_root,
-                        stubs=False,  # the redirect stubs belong to the rollup, written above
-                        campaign=",".join(f.slugs) if f.scope == "campaign" else None,
-                        scope=f.scope,
-                    )
-                )
-            except (Exception, SystemExit) as exc:  # noqa: BLE001
-                out.failures.append((f.shown, _why(exc)))
-    return out
-
-
-def _why(exc: BaseException) -> str:
-    """A failure as one printable line. A refusal carries finished text; anything else is named by
-    its type, because "No such file" alone does not say whose."""
-    if isinstance(exc, RefusedWrite):
-        return str(exc)
-    return f"{type(exc).__name__}: {printable(exc)}"
-
-
-def refresh_all_reporting(
-    profile: str, content_root: Path | None = None, *, stubs: bool = True
-) -> tuple[list[Path], list[tuple[str, str]]]:
-    """:func:`refresh_pages` as ``(written, [(page, why), ...])`` — the two-part shape callers
-    and tests have always unpacked. The retired pages are on :func:`refresh_pages`."""
-    done = refresh_pages(profile, content_root, stubs=stubs)
-    return done.written, done.failures
-
-
-def refresh_all(
-    profile: str, content_root: Path | None = None, *, stubs: bool = True
-) -> list[Path]:
-    """The paths :func:`refresh_pages` wrote. Failures are DROPPED from this return shape for the
-    callers that only want the list; the CLI and `consolidate` use the reporting forms, because a
-    refresh that half-worked and reported success is how the scoped pages went stale in the first
-    place."""
-    return refresh_all_reporting(profile, content_root, stubs=stubs)[0]
+        mod = importlib.import_module(".refresh", __package__)
+        return getattr(mod, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

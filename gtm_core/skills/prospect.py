@@ -15,6 +15,7 @@ SKILL = GTMSkill(
     version="0.14.0",
     phase="1",
     description=(
-        'Discover, score, and qualify high-fit target accounts and buyers against ICP criteria using research waterfalls. Trigger when the user says "prospect for accounts", "find buyers at [company]", "build prospect list for [industry]", "qualify leads", or "run prospecting sweep".'
+        'Find and qualify target accounts and buyers. Not for writing emails. Open before any answer on whom to sell to, even general. Trigger when the user says "prospect for accounts", "qualify leads".'
     ),
+    latency_class="marathon",
 )

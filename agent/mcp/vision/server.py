@@ -31,7 +31,9 @@ from mcp.server.fastmcp import FastMCP
 
 from gtm_core.confine import ConfinementError, confined_source_file
 from gtm_core.metering import resolve_rates
-from gtm_core.models import resolve_model
+from gtm_core.metering.money import token_cost_usd, usd_for_ledger
+from gtm_core.models import anthropic_base_url, resolve_model
+from gtm_core.observability import audit_write_failed
 from gtm_core.paths import resolve_content_root
 
 # --- Anthropic wiring (registry-resolved) ------------------------------------ #
@@ -40,11 +42,11 @@ from gtm_core.paths import resolve_content_root
 # deprecation gate can assert no model id is hardcoded outside the registry. image→text
 # OCR runs on the cheapest vision-capable Claude model. See docs/RULES.md (model discipline).
 _SPEC = resolve_model("vision")
-ANTHROPIC_BASE_URL = os.getenv("ANTHROPIC_BASE_URL", _SPEC.base_url).rstrip("/")
+ANTHROPIC_BASE_URL = anthropic_base_url(_SPEC)
 ANTHROPIC_VERSION = "2023-06-01"
 VISION_MODEL = _SPEC.model  # resolved from the registry (single source of truth)
 _HTTP_TIMEOUT_S = 60.0
-_MAX_OUTPUT_TOKENS = 2048
+_MAX_OUTPUT_TOKENS = 3072
 
 # Image guards: the worker reads a local file and ships its bytes to Anthropic, so
 # bound what it will open. Bare image suffixes only; cap size at the API's per-image limit.
@@ -121,20 +123,78 @@ def _load_image(image_path: str) -> tuple[str, str]:
     return media_type, data
 
 
+def _profile() -> str:
+    return (os.getenv("GTM_PROFILE") or "").strip()
+
+
+def _budget_ok(profile: str) -> bool:
+    """Whether ``profile`` is under its monthly §R2 cap (operator runs; hosted uses workspace cap)."""
+    if not profile:
+        return True
+    if (
+        os.getenv("GTM_WORKSPACE_ID")
+        and not (os.getenv("GTM_WORKSPACE_MONTHLY_CAP_USD") or "").strip()
+    ):
+        # Hosted backend runs enforce plan + wallet headroom at admission/session level; never
+        # compare hosted spend against the $50 operator-VPS PROFILE.md fallback when no workspace cap
+        # was forwarded into this stdio child.
+        return True
+    from gtm_core.errors import GtmError
+    from gtm_core.runtime_state import RuntimeStateUnavailable
+
+    try:
+        from agent.budget import vps_budget_ok
+        from agent.config import Config
+
+        return bool(vps_budget_ok(Config.from_env(), profile))
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        RuntimeStateUnavailable,
+        GtmError,
+    ):  # D4: vps_budget_ok fails open on ledger read error
+        return True
+
+
+def _require_token_int(usage: dict, key: str) -> int:
+    """Validate that ``usage[key]`` is present and a non-negative strict ``int`` (not bool/None)."""
+    from gtm_core.errors import ValidationError
+
+    if key not in usage:
+        raise ValidationError(message=f"missing usage key: {key}")
+    val = usage[key]
+    if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+        raise ValidationError(message=f"invalid token count for {key}: {val!r}")
+    return val
+
+
 def _meter(usage: dict | None) -> None:
     """Append a cost record for one extraction to the owning profile's cost ledger.
 
-    Best-effort and import-light: any failure (no profile, no usage, ledger error) is
-    swallowed so metering can never break an extraction or the MCP connection.
+    Uses exact Decimal arithmetic (:func:`token_cost_usd`). On any failure (including missing,
+    empty, non-int, or negative ``usage`` on an HTTP 200), logs loudly with ``audit_write_failed``
+    (ERROR + Sentry) and appends one ``metering_lost`` row when the ledger is reachable
+    (PRD-113 M-R4). Never breaks an extraction.
     """
-    profile = (os.getenv("GTM_PROFILE") or "").strip()
-    if not profile or not isinstance(usage, dict):
+    profile = _profile()
+    if not profile:
         return
+    from gtm_core.errors import GtmError, ValidationError
+    from gtm_core.runtime_state import RuntimeStateUnavailable
+
     try:
-        input_tokens = int(usage.get("input_tokens") or 0)
-        output_tokens = int(usage.get("output_tokens") or 0)
-        cost = (
-            input_tokens / 1000.0 * _INPUT_USD_PER_1K + output_tokens / 1000.0 * _OUTPUT_USD_PER_1K
+        if not isinstance(usage, dict):
+            raise ValidationError(
+                message=f"missing or non-dict usage payload: {type(usage).__name__}"
+            )
+        input_tokens = _require_token_int(usage, "input_tokens")
+        output_tokens = _require_token_int(usage, "output_tokens")
+        cost_dec = token_cost_usd(
+            input_tokens,
+            output_tokens,
+            in_per_1k=_INPUT_USD_PER_1K,
+            out_per_1k=_OUTPUT_USD_PER_1K,
         )
         # Imported lazily so importing the worker stays cheap and SDK-free.
         from agent.config import Config
@@ -147,20 +207,52 @@ def _meter(usage: dict | None) -> None:
                 "model": VISION_MODEL,
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
-                "cost_usd": round(cost, 6),
+                "cost_usd": usd_for_ledger(cost_dec),
             }
         )
-    except Exception:  # noqa: BLE001 — metering is best-effort; never break an extraction
-        return
+    except Exception as exc:  # noqa: BLE001 — metering must never break an extraction
+        audit_write_failed(exc, "vision._meter(extract_text)")
+        try:
+            from agent.config import Config
+            from agent.ledgers import Ledgers
+
+            Ledgers(Config.from_env(), profile).append_cost(
+                {
+                    "kind": "metering_lost",
+                    "tool": "vision-worker",
+                    "op": "extract_text",
+                    "model": VISION_MODEL,
+                    "cost_usd": 0.0,
+                    "error": type(exc).__name__,
+                }
+            )
+        except (
+            OSError,
+            ValueError,
+            RuntimeError,
+            RuntimeStateUnavailable,
+            GtmError,
+        ) as lost_exc:  # ledger itself may be unreachable
+            audit_write_failed(lost_exc, "vision._meter.metering_lost(extract_text)")
 
 
-async def _extract(image_path: str, instructions: str) -> str:
+async def _extract(
+    image_path: str,
+    instructions: str,
+    *,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> str:
     """Load the image, call Anthropic with the pinned model, return text or an error string.
 
-    Meters the call's token cost to the owning profile's ledger on success. Never
-    raises: a missing key / bad path / HTTP error / bad payload all map to a
-    ``[vision-error] …`` string so the brain gets a usable tool result.
+    Consults §R2 budget before calling the provider (when ``GTM_PROFILE`` is set) and meters
+    from ``body["usage"]`` immediately after JSON parsing, before text-block extraction (M-R4).
+    Never raises: a missing key / exhausted budget / bad path / HTTP error / bad payload all map
+    to a ``[vision-error] …`` string so the brain gets a usable tool result.
     """
+    profile = _profile()
+    if profile and not _budget_ok(profile):
+        return "[vision-error] budget exhausted"
+
     key = _SPEC.api_key()  # reads the registry-named env var (ANTHROPIC_API_KEY) at call time
     if not key:
         return f"[vision-error] {_SPEC.api_key_env} is not set — worker cannot extract."
@@ -174,6 +266,8 @@ async def _extract(image_path: str, instructions: str) -> str:
     payload = {
         "model": VISION_MODEL,
         "max_tokens": _MAX_OUTPUT_TOKENS,
+        # Haiku 5.5 thinks unless told not to, and thinking spends max_tokens; OCR needs none.
+        "thinking": {"type": "disabled"},
         "messages": [
             {
                 "role": "user",
@@ -194,7 +288,7 @@ async def _extract(image_path: str, instructions: str) -> str:
     }
     url = f"{ANTHROPIC_BASE_URL}/v1/messages"
     try:
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S, transport=transport) as client:
             resp = await client.post(url, json=payload, headers=headers)
             resp.raise_for_status()
             body = resp.json()
@@ -205,19 +299,21 @@ async def _extract(image_path: str, instructions: str) -> str:
     except ValueError:  # non-JSON body
         return "[vision-error] Anthropic returned a non-JSON response."
 
+    # Meter immediately once the JSON body parses (before content extraction) (PRD-113 M-R4).
+    _meter(body.get("usage") if isinstance(body, dict) else None)
+
     try:
         # content is a list of blocks; take the first text block.
         text = next(b["text"] for b in body["content"] if b.get("type") == "text").strip()
     except (KeyError, IndexError, TypeError, StopIteration):
         return "[vision-error] Anthropic response had no text block."
 
-    _meter(body.get("usage") if isinstance(body, dict) else None)
     return text
 
 
 @mcp.tool()
 async def extract_text(image_path: str, instructions: str = "") -> str:
-    """Extract text from an image FILE using a cheap pinned model (claude-haiku-4-5).
+    """Extract text from an image FILE using a cheap pinned model (claude-haiku-5-5).
 
     Use this to read a screenshot — e.g. a LinkedIn reactions or comments list —
     without spending the brain model's expensive vision tokens. The image must be a

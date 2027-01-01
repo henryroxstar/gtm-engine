@@ -41,7 +41,7 @@
     { "type": "heading", "text": "How [lead product] concretely helps" },
     {
       "type": "paragraph",
-      "text": "[One short, concrete paragraph connecting the likely needs above to what the lead product actually does — grounded in profiles/<active>/knowledge/product.md. Tag any capability SHIPPED/CONDITIONAL/ROADMAP per docs/product-accuracy.md; never state a conditional/roadmap capability as live.]"
+      "text": "[One short, concrete paragraph connecting the likely needs above to what the lead product actually does — grounded in profiles/<active>/knowledge/product.md. Tag any capability SHIPPED/CONDITIONAL/ROADMAP per docs/playbooks/product-accuracy.md; never state a conditional/roadmap capability as live.]"
     },
     {
       "type": "callout",

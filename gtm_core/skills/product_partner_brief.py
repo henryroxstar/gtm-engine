@@ -15,6 +15,6 @@ SKILL = GTMSkill(
     version="0.2.0",
     phase="4",
     description=(
-        'Draft a strategic product integration and tech-partner co-selling brief outlining mutual architecture and commercial value. Trigger when the user says "build product partner brief for [partner]", "tech partner one-pager", "integration brief", or "co-sell guide for [company]".'
+        'Draft a tech-partner co-selling brief with mutual architecture and commercial value. Not for SI partners. Trigger when the user says "build product partner brief for [partner]".'
     ),
 )

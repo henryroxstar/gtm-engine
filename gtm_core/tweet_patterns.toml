@@ -11,7 +11,7 @@
 # no real person or company as sample data.
 #
 # Registry validation: gtm_core/tweet_patterns.py load_registry(). Do not hand-edit
-# docs/x-tweet-patterns.md: it is generated FROM this file.
+# docs/playbooks/x-tweet-patterns.md: it is generated FROM this file.
 
 schema_version = 1
 
@@ -635,7 +635,7 @@ trigger = ["T2"]
 fit = "conditional"
 template = "<A genuine, specific question about the reader's own experience>?"
 transposition = "confidence from specificity, not absolutes: ask a specific question about a real situation, not a leading or rhetorical one"
-guardrail = "Body/standalone post only, never the opening line of a hook or tweet 1 of a thread: docs/hook-craft.md's first line is never a question. Ask to learn, don't imply an answer."
+guardrail = "Body/standalone post only, never the opening line of a hook or tweet 1 of a thread: docs/playbooks/hook-craft.md's first line is never a question. Ask to learn, don't imply an answer."
 example = "What's the oldest control in your security questionnaire that hasn't been re-tested since it was written?"
 
 [[pattern]]

@@ -26,7 +26,9 @@ import os
 import httpx
 from mcp.server.fastmcp import FastMCP
 
+from gtm_core.metering.money import token_cost_usd, usd_for_ledger
 from gtm_core.models import resolve_model
+from gtm_core.observability import audit_write_failed
 
 # --- DeepSeek wiring (registry-resolved) ------------------------------------- #
 # The model id, base_url, key-env name, and cost rates all come from the single
@@ -48,21 +50,78 @@ _OUTPUT_USD_PER_1K = float(os.getenv("DEEPSEEK_OUTPUT_USD_PER_1K") or str(_SPEC.
 mcp = FastMCP("deepseek-worker")
 
 
-def _meter(op: str, usage: dict) -> None:
+def _profile() -> str:
+    return (os.getenv("GTM_PROFILE") or "").strip()
+
+
+def _budget_ok(profile: str) -> bool:
+    """Whether ``profile`` is under its monthly §R2 cap (operator runs; hosted uses workspace cap)."""
+    if not profile:
+        return True
+    if (
+        os.getenv("GTM_WORKSPACE_ID")
+        and not (os.getenv("GTM_WORKSPACE_MONTHLY_CAP_USD") or "").strip()
+    ):
+        # Hosted backend runs enforce plan + wallet headroom at admission/session level; never
+        # compare hosted spend against the $50 operator-VPS PROFILE.md fallback when no workspace cap
+        # was forwarded into this stdio child.
+        return True
+    from gtm_core.errors import GtmError
+    from gtm_core.runtime_state import RuntimeStateUnavailable
+
+    try:
+        from agent.budget import vps_budget_ok
+        from agent.config import Config
+
+        return bool(vps_budget_ok(Config.from_env(), profile))
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        RuntimeStateUnavailable,
+        GtmError,
+    ):  # D4: vps_budget_ok fails open on ledger read error
+        return True
+
+
+def _require_token_int(usage: dict, key: str) -> int:
+    """Validate that ``usage[key]`` is present and a non-negative strict ``int`` (not bool/None)."""
+    from gtm_core.errors import ValidationError
+
+    if key not in usage:
+        raise ValidationError(message=f"missing usage key: {key}")
+    val = usage[key]
+    if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+        raise ValidationError(message=f"invalid token count for {key}: {val!r}")
+    return val
+
+
+def _meter(op: str, usage: dict | None) -> None:
     """Append a cost record for one worker call to the owning profile's cost ledger.
 
-    Best-effort and import-light: any failure (no profile, no usage, ledger error) is
-    swallowed so metering can never break a generation or the MCP connection.
+    Uses exact Decimal arithmetic (:func:`token_cost_usd`). On any failure (including missing,
+    empty, non-int, or negative ``usage`` on an HTTP 200), logs loudly with ``audit_write_failed``
+    (ERROR + Sentry) and appends one ``metering_lost`` row when the ledger is reachable
+    (PRD-113 M-R4). Never breaks a generation.
     """
-    profile = (os.getenv("GTM_PROFILE") or "").strip()
-    if not profile or not isinstance(usage, dict):
+    profile = _profile()
+    if not profile:
         return
+    from gtm_core.errors import GtmError, ValidationError
+    from gtm_core.runtime_state import RuntimeStateUnavailable
+
     try:
-        prompt_tokens = int(usage.get("prompt_tokens") or 0)
-        completion_tokens = int(usage.get("completion_tokens") or 0)
-        cost = (
-            prompt_tokens / 1000.0 * _INPUT_USD_PER_1K
-            + completion_tokens / 1000.0 * _OUTPUT_USD_PER_1K
+        if not isinstance(usage, dict):
+            raise ValidationError(
+                message=f"missing or non-dict usage payload: {type(usage).__name__}"
+            )
+        prompt_tokens = _require_token_int(usage, "prompt_tokens")
+        completion_tokens = _require_token_int(usage, "completion_tokens")
+        cost_dec = token_cost_usd(
+            prompt_tokens,
+            completion_tokens,
+            in_per_1k=_INPUT_USD_PER_1K,
+            out_per_1k=_OUTPUT_USD_PER_1K,
         )
         # Imported lazily so importing the worker stays cheap and SDK-free.
         from agent.config import Config
@@ -75,11 +134,33 @@ def _meter(op: str, usage: dict) -> None:
                 "model": DEEPSEEK_MODEL,
                 "prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens,
-                "cost_usd": round(cost, 6),
+                "cost_usd": usd_for_ledger(cost_dec),
             }
         )
-    except Exception:  # noqa: BLE001 — metering is best-effort; never break a generation
-        return
+    except Exception as exc:  # noqa: BLE001 — metering must never break a generation
+        audit_write_failed(exc, f"worker._meter({op})")
+        try:
+            from agent.config import Config
+            from agent.ledgers import Ledgers
+
+            Ledgers(Config.from_env(), profile).append_cost(
+                {
+                    "kind": "metering_lost",
+                    "tool": "deepseek-worker",
+                    "op": op,
+                    "model": DEEPSEEK_MODEL,
+                    "cost_usd": 0.0,
+                    "error": type(exc).__name__,
+                }
+            )
+        except (
+            OSError,
+            ValueError,
+            RuntimeError,
+            RuntimeStateUnavailable,
+            GtmError,
+        ) as lost_exc:  # ledger itself may be unreachable
+            audit_write_failed(lost_exc, f"worker._meter.metering_lost({op})")
 
 
 async def _chat(
@@ -88,13 +169,19 @@ async def _chat(
     op: str = "chat",
     max_tokens: int = 1024,
     temperature: float = 0.3,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> str:
     """Call DeepSeek chat-completions and return the assistant text (or an error string).
 
-    Meters the call's token cost to the owning profile's ledger on success (``op`` labels
-    the record). Never raises: a missing key / HTTP error / bad payload all map to a
+    Consults §R2 budget before calling the provider (when ``GTM_PROFILE`` is set) and meters
+    from ``data["usage"]`` immediately after JSON parsing, before content extraction (M-R4).
+    Never raises: a missing key / exhausted budget / HTTP error / bad payload all map to a
     ``[worker-error] …`` string so the brain gets a usable tool result.
     """
+    profile = _profile()
+    if profile and not _budget_ok(profile):
+        return "[worker-error] budget exhausted"
+
     key = _SPEC.api_key()  # reads the registry-named env var (DEEPSEEK_API_KEY) at call time
     if not key:
         return f"[worker-error] {_SPEC.api_key_env} is not set — worker cannot generate."
@@ -109,7 +196,7 @@ async def _chat(
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     url = f"{DEEPSEEK_BASE_URL}/chat/completions"
     try:
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S) as client:
+        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S, transport=transport) as client:
             resp = await client.post(url, json=payload, headers=headers)
             resp.raise_for_status()
             data = resp.json()
@@ -120,13 +207,15 @@ async def _chat(
     except ValueError:  # non-JSON body
         return "[worker-error] DeepSeek returned a non-JSON response."
 
+    # Meter immediately once the JSON body parses (before content extraction), so a malformed
+    # choices payload still records the tokens the provider billed (PRD-113 M-R4).
+    _meter(op, data.get("usage") if isinstance(data, dict) else None)
+
     try:
         content = data["choices"][0]["message"]["content"].strip()
     except (KeyError, IndexError, TypeError, AttributeError):
         return "[worker-error] DeepSeek response missing choices[0].message.content."
 
-    # Meter AFTER we have a usable result, from the authoritative token usage.
-    _meter(op, data.get("usage") if isinstance(data, dict) else None)
     return content
 
 

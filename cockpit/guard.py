@@ -27,11 +27,11 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
+from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
 from telegram.ext import ApplicationHandlerStop
 
 from agent.cockpit_state import CockpitSettings, CockpitState, PendingStore
 from cockpit import copy, epoch
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 
 logger = logging.getLogger("cockpit.bot")
 
@@ -39,7 +39,10 @@ DIG_RUN = "dig:run"
 DIG_DROP = "dig:drop"
 # Prefix families that are NOT approvals and stay outside the epoch rule. Hook-library actions are
 # reversible tweaks whose ids can be long enough that a stamp would break Telegram's 64-byte limit.
-_EXEMPT_PREFIXES = ("hooks:",)
+# "g1:" (spike D-7) IS an approval, but its buttons are sent by the cron pipeline process, which
+# cannot know this boot's epoch. Each names its run, and cockpit.gates proves freshness against the
+# run manifest (plan stage still awaiting_approval) and the gate_decided rows instead.
+_EXEMPT_PREFIXES = ("hooks:", "g1:")
 _DIGEST_PREVIEW_CHARS = 80
 
 
@@ -65,7 +68,7 @@ def _first_line(text: str | None) -> str:
     return ""
 
 
-def _kind_and_preview(msg) -> tuple[str, str]:
+def _kind_and_preview(msg: Message) -> tuple[str, str]:
     if msg.voice is not None:
         return "voice", "🎙 voice note"
     if msg.photo:
@@ -104,7 +107,8 @@ class UpdateGuard:
         self._boot_time = boot_time or self._clock()
         self._window = collect_window_s
         self._bypass: set[int] = set()
-        self._offline: dict[tuple[int, int], str] = {}
+        # Lookup keys may carry None: offline_prefix reads them defensively off any message-like object.
+        self._offline: dict[tuple[int | None, int | None], str] = {}
         self._announced: dict[int, int] = {}
         self._tasks: dict[int, asyncio.Task] = {}
 
@@ -132,7 +136,7 @@ class UpdateGuard:
         """Group ``100``: the update is done — record it as handled and no longer in flight."""
         self._state.end_update(update.update_id)
 
-    def offline_prefix(self, message) -> str:
+    def offline_prefix(self, message: Message) -> str:
         """The "(sent at HH:MM while I was offline) " prefix for the brain's input, or ``""``."""
         key = (getattr(message, "chat_id", None), getattr(message, "message_id", None))
         return self._offline.pop(key, "")
@@ -143,6 +147,8 @@ class UpdateGuard:
 
     async def _pre_callback(self, update: Update) -> None:
         q = update.callback_query
+        if q is None:  # pre() only routes callback updates here
+            return
         data = q.data or ""
         if data.startswith(_EXEMPT_PREFIXES) or not epoch.current():
             return
@@ -167,7 +173,10 @@ class UpdateGuard:
 
     async def _handle_digest_button(self, update: Update, *, run: bool) -> None:
         q = update.callback_query
-        chat_id = update.effective_chat.id
+        chat = update.effective_chat
+        if q is None or chat is None:  # digest buttons always carry both
+            return
+        chat_id = chat.id
         profile = self._profile_of(chat_id)
         items = self._pending.digest_clear(chat_id, profile)
         self._announced.pop(chat_id, None)
@@ -182,7 +191,7 @@ class UpdateGuard:
             self._bypass.add(upd.update_id)
             await self._replay(upd)
 
-    def _replay_updates(self, items: list[dict], bot) -> list[Update]:
+    def _replay_updates(self, items: list[dict], bot: Bot) -> list[Update]:
         """Texts collapse into ONE marked turn; media (voice/photo/document) replay on their own.
 
         Only a plain ``message`` / ``edited_message`` that matches the digest line the operator was SHOWN is
@@ -217,7 +226,7 @@ class UpdateGuard:
         return out + media
 
     @staticmethod
-    def _vetted(item: dict, bot) -> tuple[str, str, Update] | None:
+    def _vetted(item: dict, bot: Bot) -> tuple[str, str, Update] | None:
         """``(kind, text, update)`` if this stored item is a plain message that matches its digest line."""
         try:
             upd = Update.de_json(item["update"], bot)
@@ -244,8 +253,8 @@ class UpdateGuard:
         msg = update.effective_message
         if msg is None or not self._settings.keep_pending_updates:
             return
-        edited = update.edited_message is not None
-        date = (update.edited_message.edit_date or msg.date) if edited else msg.date
+        edited_msg = update.edited_message
+        date = (edited_msg.edit_date or msg.date) if edited_msg is not None else msg.date
         age = (self._clock() - date).total_seconds() if date is not None else float("inf")
         is_command = bool(msg.text and msg.text.startswith("/"))
         if age <= self._settings.max_update_age_s:

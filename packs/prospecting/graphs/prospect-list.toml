@@ -1,0 +1,21 @@
+# packs/prospecting/graphs/prospect-list.toml
+#
+# Standalone list-building variant: runs ONLY the `prospect` skill to discover, qualify, and
+# score target accounts from public web sources and save `prospects/latest.json` +
+# `prospects/run_summary.json`.
+#
+# Why this variant exists: `prospect-research` and `prospect-outreach` go on to dossiers,
+# drafting and judging. This one stops at the scored list, so it needs no contact provider (no
+# `email_enroll` effect) and no paid vendor: with no paid budget the §R2 cap fences metered calls
+# and the skill uses its documented public web-search fallback.
+
+pack = "prospecting"
+variant = "prospect-list"
+
+[[nodes]]
+id = "prospect"
+model_role = "brain_plan"
+skill = "prospect"
+prompt = "Run the prospect skill for the active profile using public web sources only (no paid enrichment connectors): build a scored target account list from the configured markets and ICP rubric. Finish by running `uv run python -m gtm_core.run_summary --profile <active> [--product <slug>] --run-id <the pack run id this prompt gives you> --save` (pass `--product` exactly as the run used it); the run fails if `prospects/run_summary.json` is not written."
+mcp_servers = ["rocketreach", "apollo", "firecrawl", "web_extract"]
+outputs = ["prospects/latest.json", "prospects/run_summary.json"]

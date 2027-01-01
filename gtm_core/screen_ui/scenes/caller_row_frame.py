@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Protocol
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from ...design_tokens import stroke_px
 from ..draw import _ease_out, _glow, _panel, _text_tracked, _tracked_w, _window
+from ..palette import _Palette
 
 #: How long the UI takes to settle at the head of a beat. The live footage is cut in at this mark
 #: by the caller (`inset_video(start_s=...)`), so the shot opens on its own chrome arriving and the
@@ -28,7 +30,25 @@ SETTLE_S = 0.35
 _AGENT_OVERLINE = "AGENT FOR"
 
 
-def _meta(spec, t: float) -> str:
+class _CallerRowSpecView(Protocol):
+    """The fields of ``caller_row._CallerRowSpec`` this module reads — structural, so no
+    import back into ``caller_row`` is needed (see the module docstring). Read-only
+    properties because the scene's spec is a frozen dataclass."""
+
+    @property
+    def active(self) -> int: ...
+
+    @property
+    def index(self) -> int: ...
+
+    @property
+    def of(self) -> int: ...
+
+    @property
+    def start_s(self) -> float: ...
+
+
+def _meta(spec: _CallerRowSpecView, t: float) -> str:
     """``3/4 · 00:09`` — which call this is, and a timer that makes it read as LIVE rather than as
     a lower third. Kept terse because it shares the aura row with the org label, and the label is
     the payload of the two."""
@@ -72,16 +92,27 @@ def _aura(
     )
 
 
+def _fade_channel(channel: Image.Image, settle: float) -> Image.Image:
+    """Scale an alpha channel by ``settle``. The transform is a typed nested function because
+    Pillow's ``point`` stubs union the callback with ``ImagePointTransform``, which leaves a
+    bare lambda's parameter unnarrowable."""
+
+    def scale(v: int) -> float:
+        return round(v * settle)
+
+    return channel.point(scale)
+
+
 @dataclass
 class _CallerRowLayout:
     """Everything a single composed frame needs, computed once outside the per-frame loop."""
 
     w: int
     h: int
-    #: The scene's `_CallerRowSpec`, typed loosely so this module needs no import back into
+    #: The scene's `_CallerRowSpec`, typed structurally so this module needs no import back into
     #: `caller_row` (see the module docstring). Only `.active`, `.index`, `.of`, `.start_s` are read.
-    spec: object
-    palette: object
+    spec: _CallerRowSpecView
+    palette: _Palette
     accent: tuple[int, int, int]
     text_rgb: tuple[int, int, int]
     dim_rgb: tuple[int, int, int]
@@ -93,9 +124,9 @@ class _CallerRowLayout:
     radius: int
     agent_rect: tuple[int, int, int, int]
     rule_x: int
-    over_font: object
-    meta_font: object
-    label_font: object
+    over_font: ImageFont.FreeTypeFont
+    meta_font: ImageFont.FreeTypeFont
+    label_font: ImageFont.FreeTypeFont
     lines: list[str]
     aura_r: int
     gap_b: int
@@ -114,7 +145,7 @@ def _draw_caller_row_active_tile(
     if t < SETTLE_S:
         tile = geo.connecting.copy()
         if settle < 1.0:
-            tile.putalpha(tile.getchannel("A").point(lambda v, settle=settle: round(v * settle)))
+            tile.putalpha(_fade_channel(tile.getchannel("A"), settle))
         img.paste(tile, (ax, ay), tile)
     draw.rounded_rectangle(
         (ax, ay, ax + aw, ay + ah),
@@ -133,7 +164,7 @@ def _draw_caller_row_participant_strip(
         tile = geo.tiles[j]
         if settle < 1.0:
             tile = tile.copy()
-            tile.putalpha(tile.getchannel("A").point(lambda v, settle=settle: round(v * settle)))
+            tile.putalpha(_fade_channel(tile.getchannel("A"), settle))
         img.paste(tile, (x, y - oy), tile)
         draw.rounded_rectangle(
             (x, y - oy, x + jw, y + jh - oy),

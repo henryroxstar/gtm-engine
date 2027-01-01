@@ -1,0 +1,32 @@
+usage: python -m gtm_core.video_finish vfx-composite [-h] [--shots SHOTS]
+                                                     [--out-dir OUT_DIR]
+                                                     [--ratio {16:9,1:1,4:5,9:16}]
+                                                     [--profile PROFILE]
+                                                     [--shot-ids SHOT_IDS]
+                                                     [--in SRC] [--out OUT]
+                                                     [--shot-id SHOT_ID]
+                                                     [--spec SPEC]
+                                                     [--base-dir BASE_DIR]
+                                                     [--content-root CONTENT_ROOT]
+                                                     [--json]
+
+options:
+  -h, --help            show this help message and exit
+  --shots SHOTS         batch form: the shot list JSON; each shot's
+                        production.vfx is its recipe list
+  --out-dir OUT_DIR
+  --ratio {16:9,1:1,4:5,9:16}
+  --profile PROFILE     active profile (batch form)
+  --shot-ids SHOT_IDS   comma-separated shot ids; omit for every shot carrying
+                        a production.vfx
+  --in SRC              single-shot form: the clip
+  --out OUT
+  --shot-id SHOT_ID
+  --spec SPEC           single-shot form: a JSON file or inline JSON holding a
+                        vfx entry, a list of them, or a whole shot list to
+                        pull this shot's production.vfx from
+  --base-dir BASE_DIR   root the shots' 'file' and the recipes' plate paths
+                        are relative to (default: the shot list's folder, or
+                        the clip's)
+  --content-root CONTENT_ROOT
+  --json

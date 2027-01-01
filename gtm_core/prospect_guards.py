@@ -65,15 +65,43 @@ def check_generic_lane_cap(
 
 
 def get_profile_budget_limits(profile: str, profiles_root: Path | None = None) -> dict[str, float]:
-    """Extract per_run_cap_usd and monthly_tool_budget_usd from PROFILE.md."""
+    """Extract per_run_cap_usd and monthly_tool_budget_usd from PROFILE.md or workspace env."""
+    import os
+
     from gtm_core import budget_status
 
     root = profiles_root if profiles_root is not None else resolve_profiles_root()
     profile_md = root / profile / "PROFILE.md"
+
+    # Workspace-mode environment authority (R5)
+    env_ws_id = os.getenv("GTM_WORKSPACE_ID")
+    env_per_run: float | None = None
+    env_monthly: float | None = None
+    if env_ws_id:
+        val_pr = os.getenv("GTM_WORKSPACE_PER_RUN_CAP_USD")
+        if val_pr and val_pr.strip():
+            try:
+                env_per_run = float(val_pr.strip())
+            except ValueError:
+                pass
+        val_mo = os.getenv("GTM_WORKSPACE_MONTHLY_CAP_USD")
+        if val_mo and val_mo.strip():
+            try:
+                env_monthly = float(val_mo.strip())
+            except ValueError:
+                pass
+
     limits: dict[str, float] = {
-        "per_run_cap_usd": 10.0,
-        "monthly_tool_budget_usd": budget_status._get_cap(profile, profiles_root=root),
+        "per_run_cap_usd": env_per_run if env_per_run is not None else 10.0,
+        "monthly_tool_budget_usd": (
+            env_monthly
+            if env_monthly is not None
+            else budget_status._get_cap(profile, profiles_root=root)
+        ),
     }
+
+    if env_per_run is not None and env_monthly is not None:
+        return limits
 
     if not profile_md.exists():
         return limits
@@ -91,7 +119,7 @@ def get_profile_budget_limits(profile: str, profiles_root: Path | None = None) -
                 if " #" in val:
                     val = val[: val.index(" #")].strip()
                 val = val.strip('"').strip("'")
-                if key == "per_run_cap_usd":
+                if key == "per_run_cap_usd" and env_per_run is None:
                     try:
                         limits[key] = float(val)
                     except ValueError:
@@ -103,10 +131,17 @@ def get_profile_budget_limits(profile: str, profiles_root: Path | None = None) -
 
 
 def per_run_cap_refusal(estimated_spend_usd: float, per_run_cap: float) -> Refusal:
+    import os
+
+    next_step = (
+        "Upgrade your plan or top up credits in Settings"
+        if os.getenv("GTM_WORKSPACE_ID")
+        else "raise your per-run limit in PROFILE.md"
+    )
     return Refusal(
         what=f"I stopped this run before spending ${estimated_spend_usd:.2f}",
         why=f"the estimated spend exceeds your per-run limit of ${per_run_cap:.2f}",
-        next_step="raise your per-run limit in PROFILE.md",
+        next_step=next_step,
         alternative="run with a smaller batch",
         cost="Nothing was spent on this run.",
         technical=f"Estimated spend ${estimated_spend_usd:.2f} exceeds per_run_cap_usd (${per_run_cap:.2f})",
@@ -120,6 +155,13 @@ def monthly_budget_refusal(
     monthly_budget: float,
     cost_sentence: str | None = None,
 ) -> Refusal:
+    import os
+
+    next_step = (
+        "Upgrade your plan or top up credits in Settings"
+        if os.getenv("GTM_WORKSPACE_ID")
+        else "raise your limit in PROFILE.md"
+    )
     cost_str = (
         cost_sentence
         if cost_sentence
@@ -128,7 +170,7 @@ def monthly_budget_refusal(
     return Refusal(
         what=f"I stopped this run before spending ${estimated_spend_usd:.2f}",
         why=f"it would push your month's spend to ${projected_month:.2f}, above your ${monthly_budget:.2f} limit",
-        next_step="raise your limit in PROFILE.md",
+        next_step=next_step,
         alternative="wait until the 1st of next month when your limit resets",
         cost=cost_str,
         technical=f"Projected month spend ${projected_month:.2f} (${current_month_cost:.2f} current + ${estimated_spend_usd:.2f} est) exceeds monthly_tool_budget_usd (${monthly_budget:.2f})",

@@ -95,7 +95,7 @@ def test_when_we_will_know_is_the_forecasts_sentence(tmp_path):
     m = gd.build_model(_seed_operational(tmp_path), tmp_path)
     sentence, _why = forecast.when_done(m)
     html = vr._results_view(m)
-    assert sentence in visible_text(section(html, "when-we-know"))
+    assert sentence is not None and sentence in visible_text(section(html, "when-we-know"))
     assert "Done by" not in html
 
 
@@ -106,7 +106,7 @@ def test_when_the_forecast_refuses_results_says_why(tmp_path):
     _two(tmp_path, second=BASE.replace("touches = 2", "touches = 3"))
     m = gd.build_model("acme", tmp_path)
     _sentence, why = forecast.when_done(m)
-    assert why in visible_text(section(vr._results_view(m), "when-we-know"))
+    assert why is not None and why in visible_text(section(vr._results_view(m), "when-we-know"))
 
 
 @pytest.mark.parametrize("checked", [2, 3])
@@ -161,7 +161,8 @@ def test_an_unreadable_snapshot_refuses_the_goal_figure_never_zero(tmp_path):
     profile = _with_experiment(tmp_path, _seed_operational(tmp_path))
     _stats(tmp_path, profile, "{broken")
     card = _card(vr._results_view(gd.build_model(profile, tmp_path)))
-    assert _fig(card, "goal-emails-c1").startswith("—")
+    goal = _fig(card, "goal-emails-c1")
+    assert goal is not None and goal.startswith("—")
     assert "sending figures unavailable" in visible_text(card)
 
 
@@ -209,9 +210,11 @@ def test_the_small_numbers_line_reads_the_largest_group(monkeypatch):
     base, sizes = 0.03, [5, 40, 1]
     monkeypatch.setattr(vr, "_lanes", lambda m: [{"people": n} for n in sizes])
     lifts = {n: detectable_lift(n, base) for n in sizes}
-    assert lifts[40] < lifts[5] and lifts[1] is None  # the fixture separates min from max
+    lift40, lift5 = lifts[40], lifts[5]
+    # the fixture separates min from max
+    assert lift40 is not None and lift5 is not None and lift40 < lift5 and lifts[1] is None
     line = vr._small_numbers({"cells": {"baseline": base}})
-    assert _fig(line, "smallest-lift") == f"{lifts[40]:g}×"
+    assert _fig(line, "smallest-lift") == f"{lift40:g}×"
 
 
 def test_no_groups_no_small_numbers_line(monkeypatch):

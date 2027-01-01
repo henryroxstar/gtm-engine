@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import prospects_state
-from ..competitor_index import competitor_match, load_competitors
+from ..competitor_index import CompetitorHit, competitor_match, load_competitors
 from ..paths import resolve_content_root
 from . import observations as obs
 from . import registry, resolve, state, switch, unresolved
@@ -234,7 +234,7 @@ def _prepare_decision(
     known: dict,
     reg: registry.Registry,
     directory: Path,
-    competitors: list,
+    competitors: dict[str, CompetitorHit],
     writer: str,
     today: datetime.date,
     index: dict,

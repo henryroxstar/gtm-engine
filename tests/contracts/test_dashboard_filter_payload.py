@@ -363,9 +363,9 @@ def test_a_single_value_facet_states_itself_and_never_pretends_to_filter(page):
     for f in fs:
         if not f["selectable"]:
             continue
-        block = re.search(
-            rf'<select data-key="{re.escape(f["key"])}".*?</select>', html, re.S
-        ).group(0)
+        block_m = re.search(rf'<select data-key="{re.escape(f["key"])}".*?</select>', html, re.S)
+        assert block_m is not None
+        block = block_m.group(0)
         assert '<option value="">All</option>' in block, (
             f"facet {f['key']!r}: without an empty first option the control opens "
             "pre-selected, so the page loads already filtered."

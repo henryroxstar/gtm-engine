@@ -9,6 +9,7 @@ metadata:
   version: "0.1.0"
   phase: "5"
   capability_tier: core
+  local_visibility: pack_stage
 ---
 # Demo Narrative
 
@@ -31,7 +32,7 @@ forward, so the thing the buyer came to see arrives at minute 22 to an audience 
    whose demo it is and say so out loud at the start.
 3. **The design or the use case** — `solution-design-*` (§6 How it works is the demo's spine) or
    `solution-discovery-*` (`L1-6` use-case scenarios: their scenarios, not ours).
-4. **`profiles/<active>/knowledge/product.md`** — what is shipped versus roadmap.
+4. **`product.md`** (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) — what is shipped versus roadmap.
 
 ## Step 2 — Do the last thing first
 
@@ -69,7 +70,7 @@ audience discovers on their own retroactively discredits the beats that *were* r
 ones that mattered.
 
 **Never show a roadmap capability as live.** Tag every capability the flow touches
-SHIPPED/CONDITIONAL/ROADMAP (`docs/product-accuracy.md`). If the narrative needs one, label it on
+SHIPPED/CONDITIONAL/ROADMAP (`docs/playbooks/product-accuracy.md`). If the narrative needs one, label it on
 screen and in your sentence — a technical buyer who catches an unlabelled roadmap feature stops
 believing the whole demo, and they are the one who checks.
 

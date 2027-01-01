@@ -5,12 +5,34 @@ import json
 import sys
 from pathlib import Path
 
-from .api import lint, report, verify_manifest
+from .api import lint, lint_pptx, report, verify_manifest
 from .model import ERROR
 from .parse import parse_slides
 from .rules_claims import guardrails_from
 from .rules_questions import question_bank, question_slides
 from .theme import lint_theme
+
+
+def _lint_path(
+    path: Path,
+    args: argparse.Namespace,
+    bank: list[str] | None,
+    rails: list[tuple[str, str]],
+    corpus: str | None,
+) -> tuple[list, list]:
+    kw = {
+        "bank": bank,
+        "guardrails": rails,
+        "corpus": corpus,
+        "minutes": args.minutes,
+        "template": args.template,
+        "allow_appendix": args.allow_appendix,
+        "profile": args.profile,
+    }
+    if path.suffix.lower() == ".pptx":
+        return lint_pptx(path, **kw)
+    text = path.read_text(encoding="utf-8")
+    return parse_slides(text), lint(text, **kw)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,6 +56,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--minutes", type=int, default=60)
     parser.add_argument("--template", help="A1–A10 · sets D7 severity")
     parser.add_argument("--allow-appendix", action="store_true")
+    parser.add_argument(
+        "--profile", default=None, help="active profile slug (enforces D12 claims.toml & D13 links)"
+    )
     parser.add_argument("--strict", action="store_true", help="warnings fail too")
     parser.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args(argv)
@@ -64,20 +89,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"✗ no such file: {path}", file=sys.stderr)
             failed = True
             continue
-        text = path.read_text(encoding="utf-8")
-        findings = lint(
-            text,
-            bank=bank,
-            guardrails=rails,
-            corpus=corpus,
-            minutes=args.minutes,
-            template=args.template,
-            allow_appendix=args.allow_appendix,
-        )
+        parsed, findings = _lint_path(path, args, bank, rails, corpus)
         if args.as_json:
             payload[str(path)] = [f.__dict__ for f in findings]
         else:
-            parsed = parse_slides(text)
             report(path, findings, verify_manifest(parsed), question_slides(parsed))
         if any(f.severity == ERROR for f in findings) or (args.strict and findings):
             failed = True

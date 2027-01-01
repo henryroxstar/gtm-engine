@@ -285,12 +285,12 @@ def test_check_five_still_derives_the_value_when_there_is_no_field():
 
 def test_virality_engineering_still_carries_six_triggers_and_no_seventh():
     """S4/S2 regression. The course's emotion is not a seventh trigger (PRD §1.1, §4)."""
-    doc = (REPO / "docs" / "virality-engineering.md").read_text(encoding="utf-8")
+    doc = (REPO / "docs" / "playbooks" / "virality-engineering.md").read_text(encoding="utf-8")
     lowered = doc.lower()
     assert "six" in lowered, "virality-engineering.md no longer describes six triggers"
     for stray in ("seventh trigger", "kama muta", "story-washing"):
         assert stray not in lowered, (
-            f"{stray!r} reached docs/virality-engineering.md — the PRD's §4 says that file is "
+            f"{stray!r} reached docs/playbooks/virality-engineering.md — the PRD's §4 says that file is "
             "untouched, and a seventh trigger would rebase every trigger_stack ever written"
         )
 
@@ -373,6 +373,7 @@ def _pii_check():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("pii_check", REPO / "tests/lint/pii_check.py")
+    assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -572,7 +573,10 @@ def test_the_router_relays_the_capture_default_without_restating_its_reason():
         "video-router Step 0.5 no longer names constraints.story_capture — the routing fact would "
         "then be resolved by the preflight and read by nobody"
     )
-    from gtm_core.video_preflight import _STORY_CAPTURE_REASON
+    try:
+        from gtm_core.video_preflight import _STORY_CAPTURE_REASON
+    except ImportError:
+        pytest.skip("gtm_core.video_preflight is withheld from the OSS carve")
 
     assert _STORY_CAPTURE_REASON not in body, (
         "the router body restates the capture reason verbatim instead of relaying it; the module "

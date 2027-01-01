@@ -27,8 +27,8 @@ REPO = Path(__file__).resolve().parents[2]
 
 def _load(name: str):
     spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(f"{name}.py"))
+    assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
     spec.loader.exec_module(mod)
     return mod
 
@@ -144,7 +144,7 @@ def test_it_catches_the_defect_that_started_this(tmp_path: Path):
 
 
 def test_an_explicit_public_override_is_honoured(tmp_path: Path):
-    """`airq-scan` is technically PRODUCTION, sold free and shipped PUBLIC by founder decision —
+    """`airq-scan` is technically PRODUCTION and shipped PUBLIC on purpose —
     the reference case for the two axes being separate. A written-down decision must not trip
     this rule, or the rule would force the tier to lie in the other direction."""
     assert "airq-scan" not in " ".join(mpc.scan_tier_mismatch(REPO))
@@ -199,7 +199,8 @@ def test_strip_removes_the_docstring_and_keeps_every_structural_field(carved: Pa
         src = path.read_text(encoding="utf-8")
         ast.parse(src)  # still valid Python
         assert skill_call(path) == before[name], f"{name}: SKILL call changed"
-        assert "not included in this distribution" in ast.get_docstring(ast.parse(src))
+        doc = ast.get_docstring(ast.parse(src))
+        assert doc is not None and "not included in this distribution" in doc
 
 
 def test_strip_leaves_the_carved_registry_importable(carved: Path):
@@ -260,3 +261,58 @@ def test_strip_actually_removes_the_forensics(carved: Path):
     )
     for marker in ("0.865", "credits/second", "12 of 12", "shipped twice", "Phase 17"):
         assert marker not in blob, f"{marker!r} survived into a carved private manifest"
+
+
+# ── description budget gate (PRD-093 GM-R2 / GM-T2) ─────────────────────────────────
+
+
+def test_live_description_budget_passes():
+    assert mpc.scan_description_budget(REPO) == []
+
+
+def test_description_budget_fails_closed_on_missing_or_empty_allowlist(tmp_path):
+    missing = tmp_path / "missing.txt"
+    assert mpc.scan_description_budget(REPO, allowlist_path=missing)
+
+    empty = tmp_path / "empty.txt"
+    empty.write_text("# comment only\n", encoding="utf-8")
+    assert mpc.scan_description_budget(REPO, allowlist_path=empty)
+
+
+def test_description_budget_catches_301_unlisted_growth_and_catalog_cap(tmp_path):
+    skills_dir = tmp_path / "gtm_core" / "skills"
+    skills_dir.mkdir(parents=True)
+    allow = tmp_path / "allow.txt"
+    allow.write_text("grandfathered 320 2026-11-19 legacy\n", encoding="utf-8")
+
+    def _write_manifest(fname: str, name: str, desc_len: int, vis: str = "auto") -> None:
+        (skills_dir / fname).write_text(
+            f"from gtm_core.skills.base import GTMSkill\n"
+            f"from gtm_core.tiers import Tier\n"
+            f'SKILL = GTMSkill(name="{name}", description="{"x" * desc_len}", '
+            f'version="0.1.0", capability_tier=Tier.CORE, local_visibility="{vis}")\n',
+            encoding="utf-8",
+        )
+
+    # Auto skills are capped at 200 chars
+    _write_manifest("new_auto.py", "new-auto", 201, vis="auto")
+    findings = mpc.scan_description_budget(tmp_path, allowlist_path=allow)
+    assert any("new_auto.py" in f and "201" in f for f in findings)
+
+    # Non-auto skills (manual / pack_stage) are capped at 300 chars
+    _write_manifest("new_auto.py", "new-auto", 200, vis="auto")
+    _write_manifest("new_stage.py", "new-stage", 301, vis="pack_stage")
+    findings = mpc.scan_description_budget(tmp_path, allowlist_path=allow)
+    assert any("new_stage.py" in f and "301" in f for f in findings)
+    assert not any("new_auto.py" in f for f in findings)
+
+    # Grandfathered skill growing by 1 char beyond 320 must fail
+    _write_manifest("new_stage.py", "new-stage", 250, vis="pack_stage")
+    _write_manifest("grandfathered.py", "grandfathered", 321, vis="pack_stage")
+    findings = mpc.scan_description_budget(tmp_path, allowlist_path=allow)
+    assert any("grandfathered.py" in f and "321" in f for f in findings)
+
+    # Catalog ceiling violation
+    _write_manifest("grandfathered.py", "grandfathered", 320, vis="pack_stage")
+    findings = mpc.scan_description_budget(tmp_path, allowlist_path=allow, max_total_chars=500)
+    assert any("catalog description total" in f for f in findings)

@@ -10,9 +10,9 @@ from pathlib import Path
 from .. import frame_sequence
 
 try:
-    from ..video_lint import SAFE_AREAS
+    from ..video_lint.model import SAFE_AREAS
 except ImportError:
-    from . import SAFE_AREAS
+    from .safe_areas import SAFE_AREAS
 from . import build_record, fit
 from .base import SceneError
 from .fit import fit_tolerance
@@ -97,6 +97,16 @@ def _parse_kv(items: list[str], *, flag: str, allow_empty: bool = False) -> dict
     return parsed
 
 
+def _parse_crop_frac(value: str) -> tuple[float, ...]:
+    try:
+        parts = tuple(float(p) for p in value.split(","))
+    except ValueError as exc:
+        raise ValueError("--crop-frac must be 4 numbers") from exc
+    if len(parts) != 4:
+        raise ValueError("--crop-frac must be 4 numbers")
+    return parts
+
+
 def _simple_extras(args: argparse.Namespace, allowed: frozenset[str]) -> dict[str, object]:
     """The extras that are pure flag-reading, keyed by what the scene declared it accepts.
 
@@ -108,13 +118,7 @@ def _simple_extras(args: argparse.Namespace, allowed: frozenset[str]) -> dict[st
         extra["image"] = args.image
     if "crop_frac" in allowed:
         if args.crop_frac is not None:
-            try:
-                parts = tuple(float(p) for p in args.crop_frac.split(","))
-            except ValueError as exc:
-                raise ValueError("--crop-frac must be 4 numbers") from exc
-            if len(parts) != 4:
-                raise ValueError("--crop-frac must be 4 numbers")
-            extra["crop_frac"] = parts
+            extra["crop_frac"] = _parse_crop_frac(args.crop_frac)
     if "logo" in allowed:
         extra["logo"] = args.logo
         if args.cta_text is not None:
@@ -263,22 +267,7 @@ def render_scene(
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    """``python -m gtm_core.screen_ui <scene> --kit-json <path> --ratio 4:5 --fps 24
-    --duration-s 3 --out-dir <dir>`` — write the numbered PNG sequence for one scene.
-
-    Skills are markdown executed by the brain; they cannot import Python, so every module here
-    needs a CLI to be reachable from a skill body at all (same convention as
-    ``render_engines.main``). ``--kit-json`` takes the brand kit as a JSON file rather than a
-    ``--profile`` flag: this module has no business resolving profiles itself — the caller reads
-    the kit via ``gtm_core.brandkit`` and hands the resolved dict over, the same separation
-    ``captions.render`` already keeps from its own callers.
-    """
-    parser = _build_parser(argv)
-    args = parser.parse_args(argv)
-
-    kit = json.loads(args.kit_json.read_text(encoding="utf-8"))
-
+def _run_fit_scene(args, kit) -> int | None:
     if args.scene == "audit-fit":
         rows = audit_fit(kit=kit, ratio=args.ratio, repo_root=args.repo_root)
         thin = [r for r in rows if args.min_tolerance and r["tolerance"] < args.min_tolerance]
@@ -301,7 +290,10 @@ def main(argv: list[str] | None = None) -> int:
         doc, code = fit_layout.run_cli(args, kit)
         print(json.dumps(doc, indent=2))
         return code
+    return None
 
+
+def _validate_scene_args(args) -> int:
     if not args.scene and not args.composition:
         print(json.dumps({"error": "either scene or --composition is required"}))
         return 2
@@ -322,6 +314,106 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         return 2
+    return 0
+
+
+def _render_html_scene(args, kit) -> int:
+    from .html_backend import render_html_scene
+
+    extra = {
+        k: getattr(args, k)
+        for k in ("headline", "subline", "eyebrow", "badge", "kicker", "image", "actions")
+        if getattr(args, k) is not None
+    }
+    try:
+        res = render_html_scene(
+            args.scene,
+            composition=args.composition,
+            out_dir=args.out_dir,
+            kit=kit,
+            ratio=args.ratio,
+            fps=args.fps,
+            duration_s=args.duration_s,
+            extras=extra,
+            preview_frame=args.preview_frame,
+        )
+        print(json.dumps(res, indent=2, default=str))
+        return 0
+    except Exception as exc:
+        print(json.dumps({"scene": args.scene or str(args.composition), "error": str(exc)}))
+        return 2
+
+
+def _resolve_scene_timing(args, extra) -> tuple[str, int]:
+    timing_source = _CHECKPOINT_DEFAULT_TIMING_SOURCE
+    if args.words_json and args.timing_json:
+        print(
+            json.dumps(
+                {"scene": args.scene, "error": "pass --words-json or --timing-json, not both"}
+            )
+        )
+        return timing_source, 2
+    if args.timing_json:
+        try:
+            raw = json.loads(args.timing_json.read_text(encoding="utf-8"))
+            extra["timing"] = {k: (float(v[0]), float(v[1])) for k, v in raw.items()}
+        except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+            print(json.dumps({"scene": args.scene, "error": f"bad --timing-json: {exc}"}))
+            return timing_source, 2
+        timing_source = f"timing-json:{args.timing_json}"
+    elif args.words_json:
+        from ..vo_timings import VoTimingError, read_words_sidecar, timing_map
+
+        try:
+            words, audio_s = read_words_sidecar(args.words_json)
+            # A correct matcher cannot notice that you re-cut the VO and passed the OLD
+            # sidecar — every phrase still matches, and every window is silently stale. The
+            # durations are what disagree, so that is what is checked.
+            if abs(audio_s - args.duration_s) > 0.05:
+                print(
+                    json.dumps(
+                        {
+                            "scene": args.scene,
+                            "error": (
+                                f"{args.words_json} was measured against a {audio_s:.3f}s VO but this "
+                                f"scene is being rendered for {args.duration_s:.3f}s — that is a "
+                                "different cut. Re-ingest the timings for the VO you are rendering."
+                            ),
+                        }
+                    )
+                )
+                return timing_source, 2
+            extra["timing"] = timing_map(words, SCENE_CUES[args.scene], total_s=audio_s)
+        except VoTimingError as exc:
+            print(json.dumps({"scene": args.scene, "error": str(exc)}))
+            return timing_source, 2
+        timing_source = f"words-json:{args.words_json}"
+    return timing_source, 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """``python -m gtm_core.screen_ui <scene> --kit-json <path> --ratio 4:5 --fps 24
+    --duration-s 3 --out-dir <dir>`` — write the numbered PNG sequence for one scene.
+
+    Skills are markdown executed by the brain; they cannot import Python, so every module here
+    needs a CLI to be reachable from a skill body at all (same convention as
+    ``render_engines.main``). ``--kit-json`` takes the brand kit as a JSON file rather than a
+    ``--profile`` flag: this module has no business resolving profiles itself — the caller reads
+    the kit via ``gtm_core.brandkit`` and hands the resolved dict over, the same separation
+    ``captions.render`` already keeps from its own callers.
+    """
+    parser = _build_parser(argv)
+    args = parser.parse_args(argv)
+
+    kit = json.loads(args.kit_json.read_text(encoding="utf-8"))
+
+    fit_code = _run_fit_scene(args, kit)
+    if fit_code is not None:
+        return fit_code
+
+    code = _validate_scene_args(args)
+    if code != 0:
+        return code
 
     is_html = (
         (args.backend == "html")
@@ -329,30 +421,7 @@ def main(argv: list[str] | None = None) -> int:
         or (args.scene in _HTML_SCENES and args.scene not in _SCENES and args.backend != "pillow")
     )
     if is_html:
-        from .html_backend import render_html_scene
-
-        extra = {
-            k: getattr(args, k)
-            for k in ("headline", "subline", "eyebrow", "badge", "kicker", "image", "actions")
-            if getattr(args, k) is not None
-        }
-        try:
-            res = render_html_scene(
-                args.scene,
-                composition=args.composition,
-                out_dir=args.out_dir,
-                kit=kit,
-                ratio=args.ratio,
-                fps=args.fps,
-                duration_s=args.duration_s,
-                extras=extra,
-                preview_frame=args.preview_frame,
-            )
-            print(json.dumps(res, indent=2, default=str))
-            return 0
-        except Exception as exc:
-            print(json.dumps({"scene": args.scene or str(args.composition), "error": str(exc)}))
-            return 2
+        return _render_html_scene(args, kit)
 
     allowed = _SCENE_EXTRAS.get(args.scene, frozenset())
     try:
@@ -363,48 +432,9 @@ def main(argv: list[str] | None = None) -> int:
 
     timing_source = _CHECKPOINT_DEFAULT_TIMING_SOURCE
     if "timing" in allowed:
-        if args.words_json and args.timing_json:
-            print(
-                json.dumps(
-                    {"scene": args.scene, "error": "pass --words-json or --timing-json, not both"}
-                )
-            )
-            return 2
-        if args.timing_json:
-            try:
-                raw = json.loads(args.timing_json.read_text(encoding="utf-8"))
-                extra["timing"] = {k: (float(v[0]), float(v[1])) for k, v in raw.items()}
-            except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
-                print(json.dumps({"scene": args.scene, "error": f"bad --timing-json: {exc}"}))
-                return 2
-            timing_source = f"timing-json:{args.timing_json}"
-        elif args.words_json:
-            from ..vo_timings import VoTimingError, read_words_sidecar, timing_map
-
-            try:
-                words, audio_s = read_words_sidecar(args.words_json)
-                # A correct matcher cannot notice that you re-cut the VO and passed the OLD
-                # sidecar — every phrase still matches, and every window is silently stale. The
-                # durations are what disagree, so that is what is checked.
-                if abs(audio_s - args.duration_s) > 0.05:
-                    print(
-                        json.dumps(
-                            {
-                                "scene": args.scene,
-                                "error": (
-                                    f"{args.words_json} was measured against a {audio_s:.3f}s VO but this "
-                                    f"scene is being rendered for {args.duration_s:.3f}s — that is a "
-                                    "different cut. Re-ingest the timings for the VO you are rendering."
-                                ),
-                            }
-                        )
-                    )
-                    return 2
-                extra["timing"] = timing_map(words, SCENE_CUES[args.scene], total_s=audio_s)
-            except VoTimingError as exc:
-                print(json.dumps({"scene": args.scene, "error": str(exc)}))
-                return 2
-            timing_source = f"words-json:{args.words_json}"
+        timing_source, code = _resolve_scene_timing(args, extra)
+        if code != 0:
+            return code
     try:
         result = render_scene(
             args.scene,

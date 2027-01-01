@@ -1,4 +1,4 @@
-# gtm-engine security invariants — custom Semgrep rules.
+# gtm-engine security invariants — custom Semgrep rules (OSS overlay).
 #
 # These turn the cross-tenant security contract in CLAUDE.md and docs/RULES.md
 # into hard gates. Run offline (no registry) and fast:
@@ -16,10 +16,10 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      §R8: agent/session.py must always use permission_mode="default" with a
+      §R8: agent/session/ must always use permission_mode="default" with a
       can_use_tool callback. bypassPermissions is a security regression
       (OWASP ASI02/ASI05; NIST AC-6) regardless of how headless the run is.
-      Use the default-mode + can_use_tool pattern in agent/session.py.
+      Use the default-mode + can_use_tool pattern in agent/session/.
     # Semgrep normalizes Python string quotes, so this matches both quote styles.
     pattern: permission_mode="bypassPermissions"
 
@@ -49,26 +49,16 @@ rules:
       include:
         - "/agent/**"
         - "/plugin/**"
-        - "/backend/**"                   # the FastAPI layer is brain-adjacent egress too (was blind-spot)
         - "/gtm_core/**"                  # skill-invoked helpers are brain-adjacent too (was blind-spot, widened 2026-08-12)
+        - "/cockpit/**"                   # the Telegram cockpit; tests/contracts/test_raw_egress_rule_reach.py fails if a package is left out
       exclude:
-        # ── backend/ egress allowlist ──
-        # The two backend modules that make deliberate, audited outbound calls. Both
-        # are documented in SECURITY-SELF-ASSESSMENT §9/§11 and CLAUDE.md's backend
-        # section; any NEW raw-egress import elsewhere under backend/ must trip this
-        # rule and be reviewed (before this widening, backend/ was outside the rule
-        # entirely — the gap that let the "zero new egress" claim go stale).
-        - "/backend/oidc.py"         # external-IdP JWKS fetch (lazy httpx, https-pinned config URL)
-        - "/backend/push.py"         # FCM v1 push: Google OAuth token exchange + messages:send (lazy httpx)
-        - "/backend/services/integrations_verify.py"  # BYOK credential verification probes (5s timeout, pinned URLs; PRD-045)
         - "/agent/mcp/worker/**"          # DeepSeek worker MCP (downstream worker)
         - "/agent/mcp/vision/**"          # vision worker MCP (image->text)
         - "/agent/mcp/judge/**"           # email judge worker MCP (per-row send/re-angle scorer; the reason the judge is an MCP server and not a gtm_core function)
-        - "/agent/mcp/gemini_image/**"    # Gemini image worker MCP (headless image)
-        - "/agent/mcp/higgsfield_video/**" # Higgsfield video worker MCP (headless video)
         - "/agent/mcp/tts/**"             # ElevenLabs TTS worker MCP (podcast audio render)
         - "/agent/mcp/rocketreach/**"     # RocketReach worker MCP (contact-data lookups)
         - "/agent/mcp/saleshandy/**"      # Saleshandy worker MCP (email-sequence staging; staging+read+config only, no send/activate tool)
+        - "/agent/mcp/sequencer/**"       # shared sequencer worker MCP (Instantly/Smartlead/lemlist staging+read; hardcoded vendor host per adapter, route allowlist + never-send list, no activate/reply/DNC-remove tool)
         - "/agent/mcp/deck/**"             # deck renderer MCP (Slidev/Playwright headless export)
         - "/agent/mcp/syften/**"          # Syften worker MCP (community-signal read-only pull)
         - "/agent/mcp/apollo/**"          # Apollo worker MCP (contact/company enrichment; read-only, no send/write tool)
@@ -81,16 +71,20 @@ rules:
         - "/gtm_core/media_fetch.py"      # host-pinned (Higgsfield CDN only) GET of a completed generation result to a path confined under the resolved content root; https-only, GET-only, no auth headers, cross-host redirect refused not followed, size-capped. Registers the ffmpeg-https-fetch path that was previously invisible to this rule (subprocess calls are not Python imports). Accepted debt: stands in for a bytes-returning or local-path MCP tool that does not exist. See CLAUDE.md §Egress + SECURITY-SELF-ASSESSMENT DR-05.
         - "/gtm_core/r2_client.py"        # Cloudflare R2 object storage client (S3 API); https-only, credentialed via Doppler, zero-egress central store. See PRD 2026-08-17-central-content-store-r2.md.
         - "/gtm_core/signal_events/providers.py" # host-pinned (api.theirstack.com only) POST for structured hiring signal discovery; https-only, credentialed via Doppler, redirects refused not followed. Accepted debt: stands in for a future TheirStack MCP worker. See SECURITY-SELF-ASSESSMENT DR-07.
+        - "/gtm_core/linters/partnership_brief_linter.py" # --check-links HEAD pass over the brief's URLs (relocated from tests/linter/ 2026-11-22, PI-R4.2); hosted operands allowlisted by agent/script_exec.py
         - "/gtm_core/ingest.py"           # pre-existing (registered 2026-08-12, previously unscanned)
         - "/gtm_core/calendly_poll.py"    # pre-existing (registered 2026-08-12, previously unscanned)
         - "/gtm_core/screen_ui/html_backend.py" # motion-renderer sidecar HTTP render dispatch (loopback / internal docker network only, host-pinned); see PRD 2026-10-16-html-motion-scenes.md.
-        - "/agent/publish.py"        # publish path (lazy httpx, behind Gate 2)
+        - "/gtm_core/runtime_state_relay_client.py" # PRD-107 SS-R2: client half of the per-run runtime-state relay (server: agent/runtime_state_relay.py). LOOPBACK ONLY and zero external egress — _is_loopback_url() requires scheme http and host in {127.0.0.1, localhost, ::1} and is checked before every urlopen, refusing anything else outright; it carries a per-run 256-bit HMAC lease, never a database credential or an outbound secret, and exists so a sandboxed child can append ledger rows without being handed DATABASE_URL. Same class as screen_ui/html_backend.py above, not as the host-pinned provider fetchers.
+        - "/gtm_core/ssrf_guard.py"       # SSRF and multi-hop redirect guard transport for web_extract MCP worker (PRD-073); validates IP, blocks RFC 1918 / loopback / cloud metadata, pins IP and TLS SNI, checks every redirect hop.
+        - "/agent/publish/publisher.py"  # publish path (lazy httpx, behind Gate 2); 6.10a split
         - "/agent/reply.py"          # reply path (lazy httpx, behind the reply gate; inert by
                                      # default — see module docstring)
         - "/agent/voice.py"          # shared ElevenLabs STT/TTS helper (cockpit transport, not brain)
         - "/agent/gate_notify.py"    # Gate 1 Telegram push (lazy httpx; moved from cockpit/push.py in
                                      # E-0.2 — same fire-and-forget notification-transport shape as
                                      # voice.py above, not brain orchestration
+        - "/agent/model_key_relay.py" # Loopback model-credential capability relay (PRD-100 HC-R1.3 / #823): parent-only upstream Anthropic proxy; tenant CLI sees only sk-ant-relay-* capability tokens
         # Reference/example CLI snippets bundled with skills are documentation,
         # not executed brain orchestration (executable skill code lives in
         # scripts/, which stays gated). firecrawl_scrape.py here makes raw
@@ -135,7 +129,6 @@ rules:
       include:
         - "/agent/**"
         - "/plugin/**"
-        - "/backend/**"
         - "/cockpit/**"
       exclude:
         - "/gtm_core/paths.py"  # the resolver itself

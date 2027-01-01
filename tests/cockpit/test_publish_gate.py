@@ -222,6 +222,15 @@ def test_ledger_idempotency_blocks_duplicate(monkeypatch, tmp_path):
     # Arm the real publisher (env BEFORE Cockpit construction), pre-seed the
     # durable history ledger with this content hash, and prove the approval is
     # blocked as a duplicate WITHOUT any HTTP transport call.
+    import socket
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, *a, **kw: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port or 443))
+        ],
+    )
     monkeypatch.setenv("HERMES_PUBLISH_ENABLED", "true")
     monkeypatch.setenv("HERMES_PUBLISH_URL", "https://hooks.example.com/publish")
     monkeypatch.setenv("HERMES_PUBLISH_SECRET", "s3cret")

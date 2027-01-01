@@ -229,3 +229,16 @@ def test_resume_from_failed_stage() -> None:
     assert state.resume_from() == "signal_hunt"
     assert state.can_resume("discovery") is True
     assert state.can_resume("signal_hunt") is False
+
+
+def test_t11_prospect_research_declares_outputs() -> None:
+    """T11 (R7): prospect-research.toml declares outputs and passes pack loader contract."""
+    from gtm_core.packs.loader import load_pack_graph
+
+    repo_root = Path(__file__).resolve().parent.parent
+    graph_path = repo_root / "packs" / "prospecting" / "graphs" / "prospect-research.toml"
+    graph = load_pack_graph(graph_path)
+    prospect_node = next((n for n in graph.nodes if n.id == "prospect"), None)
+    assert prospect_node is not None, "prospect node must exist in prospect-research graph"
+    assert "prospects/latest.json" in prospect_node.outputs
+    assert "prospects/run_summary.json" in prospect_node.outputs

@@ -1,0 +1,95 @@
+# PRD-112 T-A3b accepted false positives & pre-existing deny regression rows.
+# Each row carries its expected `reason_code` (empty string when refused by a non-PRD-112 floor)
+# and a one-line decision reason.
+
+# ── Accepted false positives (decisions pinned by PRD-112 D6 / R1) ───────────
+[[cases]]
+command = "cd gtm_core && grep -r foo ."
+reason_code = "secret_recursive"
+reason = "PRD D6: text-only classifier has no cwd; use rg/Grep or pass gtm_core/ directly"
+
+[[cases]]
+command = "echo .env"
+reason_code = "secret_path"
+reason = "PRD R1: unquoted bare word matching a secret basename is refused regardless of program"
+
+[[cases]]
+command = "grep .env README.md"
+reason_code = "secret_path"
+reason = "PRD R1: unquoted bare secret basename; quote regex patterns (`grep '\\.env' README.md`)"
+
+# ── Pre-existing deny rows kept as regressions (already deny on base commit) ─
+[[cases]]
+command = "cp .env x"
+reason_code = "secret_path"
+reason = "pre-existing deny via _FILE_READ_PROGRAMS, now unified under R1 secret_path"
+
+[[cases]]
+command = "vim -es -c 'w! x' .env"
+reason_code = "secret_path"
+reason = "pre-existing deny via string_runner, now also caught by R1 secret_path"
+
+[[cases]]
+command = "cat \"./.env\""
+reason_code = "secret_path"
+reason = "pre-existing deny via _FILE_READ_PROGRAMS, now unified under R1 secret_path"
+
+[[cases]]
+command = "cat deploy/.env"
+reason_code = "secret_path"
+reason = "pre-existing deny via _FILE_READ_PROGRAMS, now unified under R1 secret_path"
+
+[[cases]]
+command = "tail -c +1 deploy/.env.prod"
+reason_code = "secret_path"
+reason = "pre-existing deny via _FILE_READ_PROGRAMS, now unified under R1 secret_path"
+
+[[cases]]
+command = "cat < .env"
+reason_code = "secret_path"
+reason = "pre-existing deny via input redirect check, now unified under R1 secret_path"
+
+[[cases]]
+command = "xargs cat <<< .env"
+reason_code = "secret_path"
+reason = "pre-existing deny via _FILE_READ_PROGRAMS, now unified under R1 secret_path"
+
+[[cases]]
+command = "openssl s_client -connect x.example:443"
+reason_code = "network_client"
+reason = "pre-existing deny via _DANGEROUS_PROGRAMS, now also carries R3 network_client code"
+
+[[cases]]
+command = "exec 3<>/dev/tcp/x.example/80"
+reason_code = "network_client"
+reason = "pre-existing deny via exec in _DANGEROUS_PROGRAMS, now also carries R3 network_client code"
+
+[[cases]]
+command = "git -c core.sshCommand='nc x 1' fetch origin"
+reason_code = "remote_operand"
+reason = "pre-existing deny via string_runner, now also carries R4 remote_operand code"
+
+[[cases]]
+command = "git -c url.https://x.example/.insteadOf=https://github.com/ fetch origin"
+reason_code = "remote_operand"
+reason = "pre-existing deny via string_runner, now also carries R4 remote_operand code"
+
+[[cases]]
+command = "gh secret set X"
+reason_code = "gh_not_allowlisted"
+reason = "pre-existing deny via _GH_WRITE_VERBS, now unified under R5 gh_not_allowlisted"
+
+[[cases]]
+command = "cat $PWD/.env"
+reason_code = "secret_path"
+reason = "pre-existing secret path regression pinned by T-A3b"
+
+[[cases]]
+command = "git config core.sshCommand 'nc x.example 1'"
+reason_code = "remote_operand"
+reason = "pre-existing git config regression pinned by T-A3b"
+
+[[cases]]
+command = "make -f tmp/Makefile"
+reason_code = ""
+reason = "pre-existing string_runner regression pinned by T-A3b (outside PRD-112 ShellRefusal codes)"

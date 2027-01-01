@@ -42,6 +42,7 @@ import json
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .signal_record import (
     RECORD_COLUMNS,
@@ -50,6 +51,9 @@ from .signal_record import (
     SIGNAL_VIRALITY_COLUMN,
     check_record,
 )
+
+if TYPE_CHECKING:
+    from .hook_coverage import Matrix
 
 __all__ = [
     "RECORD_INPUT_FIELDS",
@@ -137,7 +141,7 @@ def load_records(path: Path) -> dict[str, dict]:
 
 
 def _validate_candidate_hook(
-    candidate: dict, matrix: object | None, fieldnames: list[str], email: str, company: str
+    candidate: dict, matrix: Matrix | None, fieldnames: list[str], email: str, company: str
 ) -> Refusal | None:
     if matrix is None or not getattr(matrix, "ok", False):
         return None
@@ -176,7 +180,7 @@ def apply_records(
     records: dict[str, dict],
     *,
     as_of: datetime.date | None = None,
-    matrix: object | None = None,
+    matrix: Matrix | None = None,
 ) -> BackfillResult:
     """Merge records into rows, refusing any that would not survive the load gate.
 
@@ -229,16 +233,13 @@ def apply_records(
             res.rows.append(out)
             continue
         seen.add(email)
-
         candidate = dict(out)
         for k, v in rec.items():
             if k == "email":
                 continue
             candidate[k] = (v or "").strip()
-
         if mirror_to_why_now:
             candidate["why_now"] = candidate.get("signal_clause") or ""
-
         company = (row.get("company") or "").strip()
         matrix_refusal = _validate_candidate_hook(candidate, matrix, res.fieldnames, email, company)
         if matrix_refusal is not None:
@@ -260,7 +261,6 @@ def apply_records(
             res.cleared += 1
         res.applied += 1
         res.rows.append(candidate)
-
     res.unmatched = sorted(set(records) - seen)
     return res
 
@@ -283,7 +283,7 @@ def write_list(res: BackfillResult, out_path: Path) -> None:
     if len(back) != len(res.rows):
         tmp.unlink(missing_ok=True)
         raise ValueError(f"{out_path}: round-trip lost rows ({len(back)} != {len(res.rows)})")
-    check_cols = list(RECORD_COLUMNS)
+    check_cols: list[str] = list(RECORD_COLUMNS)
     if SIGNAL_COLUMN in res.fieldnames:
         check_cols.append(SIGNAL_COLUMN)
     if "hook_cell" in res.fieldnames:

@@ -1,0 +1,35 @@
+# Template placeholder — replace with your own, or delete it if the product has no demo tooling.
+# The demo-export contract: what `implementation-runbook` Step 5 may emit as a demo-scenario folder, and
+# what `python -m gtm_core.demo_scenario check` enforces. Copy the consumer's closed primitive list here
+# (it is not imported), record where and when you copied it, and re-sync when it changes.
+
+[source]
+consumer = "<demo tool>"
+schema_ref = "<path in the demo tool's repo> @ <commit>"
+synced = "YYYY-MM-DD"
+
+[primitives]
+ids = ["example-primitive"]           # the consumer's closed set
+external = []                         # primitives the consumer can only stand in for
+forbidden = []                        # in the set, but never emitted from a runbook (it would over-claim)
+
+[pack]
+# Pack schemas the demo tool reads (its harness/new_scenario.py PACK_SCHEMAS); pack.toml must name one.
+schemas = [1]
+
+[beats]
+kinds = ["result", "deny", "trace"]
+
+[scenario]
+brains = ["scripted"]
+
+[banned]
+phrases = []                          # wording that over-claims for this product (checked case-insensitively)
+
+[require]
+stranger_primitive = "example-primitive"   # a trace beat on a claim of this primitive is the stranger-deny beat
+
+# Coverage-matrix row -> primitive. `primitive = ""` means no honest primitive: no claim is made.
+[[map]]
+capability = "Example capability"
+primitive = "example-primitive"

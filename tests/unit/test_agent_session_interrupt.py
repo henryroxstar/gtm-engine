@@ -59,7 +59,7 @@ def session(monkeypatch):
     sdk.ResultMessage = type("ResultMessage", (), {})
     sdk.TextBlock = type("TextBlock", (), {})
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", sdk)
-    monkeypatch.setattr(sm, "build_agent_options", lambda *a, **k: object())
+    monkeypatch.setattr("agent.session.options.build_agent_options", lambda *a, **k: object())
     return sm.AgentSession(object(), "alpha")
 
 

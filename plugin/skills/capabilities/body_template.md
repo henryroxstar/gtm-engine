@@ -29,6 +29,11 @@ Offer the most helpful commands the founder can say right now:
 - *"Run my weekly market scan"* — scan market news and competitor signals
 - *"Prospect for accounts"* — find and qualify high-fit target buyers
 - *"Plan this week's content"* — propose cross-platform posts
+- *"Audit our SEO and AI search visibility for [domain]"* — technical SEO + Rung-0 AEO readiness (note: if `openseo` / DataForSEO is connected, warn before paid calls and confirm against the monthly cap; free web fallback is always available)
+- *"Write homepage copy"* or *"Review conversion on [URL or draft]"* — draft conversion copy or run a CRO audit
+- *"Build a comparison page for [competitor]"* — create an honest, source-dated `<Brand> vs <Competitor>` page
 - *"Where do I stand?"* — see current pipeline status and whose move it is
 - *"What's my budget?"* — check spend against your monthly cap
+- *"Deepen my profile"* — run outside-in ICP, regulator, rival, and intent research staged for approval
+- *"Annual territory plan"* — model annual ARR capacity, build cutoffs, pod bottlenecks, and territory tiers
 - *"Learn from my new material"* — update company facts from documents or decks

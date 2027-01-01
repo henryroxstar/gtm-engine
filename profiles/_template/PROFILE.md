@@ -53,7 +53,7 @@ language:        English        # optional, default English
 > ⚠️ **Every market you add is a different email law.** Consent rules, disclosure duties, opt-out
 > deadlines and penalties all differ, and some markets are far stricter than others. Adding one is a
 > legal decision, not a targeting one — establish what it requires from that country's regulator and
-> from counsel before you add it. `docs/email-compliance.md` links the regulators; it does not
+> from counsel before you add it. `docs/playbooks/email-compliance.md` links the regulators; it does not
 > summarise them, and neither does this file.
 >
 > Keep this list to the markets you can actually defend. Narrow is cheap.
@@ -189,8 +189,14 @@ output_folder:   content/<profile>/
 # slides and the Slidev config.yml speaker block say the company brand, not "<Your Name>".
 # Set to "name" (or leave the field and just tell build-deck "put my name on it") to use
 # your personal identity from the Identity block above.
-deck_byline:     brand          # brand = your company brand_name (default) | name = your personal name+title
-deck_speaker:    <brand · product — e.g. your company brand_name + flagship product>   # the presenter line shown on decks when byline = brand
+deck_byline:                  brand          # brand = your company brand_name (default) | name = your personal name+title
+deck_speaker:                 <brand · product — e.g. your company brand_name + flagship product>   # the presenter line shown on decks when byline = brand
+deck_named_people:            none           # none = never print CEO name or buyer first names on slide cards (keep attendee names in prep notes)
+deck_proof_policy:            verified_only  # verified_only = use proof.toml / case-studies.md; never add unapproved pilot claims or customer logos
+deck_release_labels_on_slides: off           # off = clean product names on slide headers/cards; keep maturity labels in speaker notes or Product Appendix bottom pills
+deck_cta_default:             "Scoped technical architecture session (one workflow, one boundary) + self-serve sandbox"
+deck_appendix_pptx:           links-1        # Mode A (.pptx): close with 1 "Where to Go Next" verified links slide by default (product-5 for A4 Partner/SI decks)
+deck_appendix_slidev:         none           # Mode B (Slidev live screen-share): no appendix by default
 # Note: this only affects DECKS. Outreach still signs off with your email_signature.
 ```
 

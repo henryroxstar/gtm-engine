@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from ...captions import FontMissing, load_face, load_faces
 from ...design_tokens import INSET, RADIUS, px, resolve_motion, stroke_px
@@ -142,7 +142,7 @@ def resolve_bubble(bubble: dict | None) -> dict[str, object]:
 def _faded(bands: tuple[Image.Image, ...], a: float) -> Image.Image:
     """The layer at whole-element opacity ``a``, scaled on its alpha band."""
     r, g, b, alpha = bands
-    return Image.merge("RGBA", (r, g, b, alpha.point(lambda v: round(v * a))))
+    return Image.merge("RGBA", (r, g, b, alpha.point([round(v * a) for v in range(256)])))
 
 
 def _missing_glyphs(font, text: str) -> list[str]:
@@ -209,7 +209,7 @@ def _style(kind: str, palette: _Palette) -> _Style:
 class _Layout:
     """Everything measured before frame zero: the font, the wrapped lines, and the geometry."""
 
-    font: object
+    font: ImageFont.FreeTypeFont
     lines: list[str]
     body: tuple[int, int, int, int]
     tail: tuple[tuple[int, int], ...]
@@ -232,7 +232,7 @@ def _wrap_paragraphs(text: str, font, inner_w: int, probe: ImageDraw.ImageDraw) 
 
 def _fit_lines(
     face: Path, probe: ImageDraw.ImageDraw, bubble: _Bubble, *, w: int, h: int, pad_x: int
-) -> tuple[object, list[str]]:
+) -> tuple[ImageFont.FreeTypeFont, list[str]]:
     """Wrap, then fit — in that order, for the reason `message-card` gives.
 
     Wrapping spends the width first; the fit is what refuses when even the line ceiling cannot
@@ -287,7 +287,7 @@ def _fit_lines(
     for line in lines:
         if line:
             _fit_or_refuse(
-                probe, face, line, inner_w, font.size, floor_px, where=f"chat bubble: {bubble.kind}"
+                probe, face, line, inner_w, size, floor_px, where=f"chat bubble: {bubble.kind}"
             )
     return font, lines
 

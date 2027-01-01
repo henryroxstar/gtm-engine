@@ -168,7 +168,10 @@ def test_solution_architecture_stays_free_and_stub_free(cfg):
     from gtm_core import gating
 
     pack = load_pack_graph(SOLUTION_ARCHITECTURE)
-    skills = [n.skill for n in pack.nodes]
+    skills: list[str] = []
+    for n in pack.nodes:
+        assert n.skill is not None
+        skills.append(n.skill)
     assert gating.derive_graph_floor(skills) == "free"
     assert {s: gating.oss_visibility(s) for s in skills} == dict.fromkeys(skills, "public")
 

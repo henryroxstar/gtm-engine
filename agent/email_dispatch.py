@@ -9,13 +9,20 @@ approved the drafted request — see ``agent.gate_actions.promote_enroll_draft``
 Invariants this module preserves:
   - The brain never calls ``add_leads_to_sequence``/``import_prospects_to_sequence`` itself
     — those leaves are denied outright by ``agent/permissions.py`` on every connector, and
-    are allowed only inside the narrow ``email_context()`` window this module opens around
-    the actual call.
+    are allowed only inside the narrow ``email_context()`` window opened around the actual
+    call (``agent.enroll_intents.call_provider``).
   - A missing/unconfigured Saleshandy key fails closed (no dispatch, no exception) — never
     falls back to any other source of a key.
   - Enrolling does not send anything: sending stays structurally unrepresentable
     (``agent/mcp/saleshandy/server.py`` exposes no activate/resume tool at all). This module
     only closes the ENROLLMENT gate; the send gate needed nothing new.
+  - Nobody is enrolled who is suppressed or has an open opt-out row (PRD-081 ``GE-R9``): the
+    suppression index and the open opt-outs are re-read here, at dispatch, for every approved
+    person — a lead id through its own approved row — by address and by name plus domain, on
+    the Saleshandy path and the shared adapter's alike, before anything is asked of a vendor.
+    A refusal counts and says why; it never names the person (``agent.enroll_suppression``).
+  - Nobody is enrolled who is on the vendor's own Do Not Contact list, and nobody at all while
+    that list cannot be read (:mod:`agent.enroll_dnc`).
   - Nobody is enrolled unless the paused sequence in Saleshandy still says exactly what was
     approved: the approval covers the copy as well as the people (client issue #244), so the
     sequence is read back first and any difference refuses the whole enrollment.
@@ -34,13 +41,20 @@ import datetime
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any
+from dataclasses import field as dc_field
+from typing import Any, cast
 
+from agent.enroll_dnc import saleshandy_dnc_refusal
 from agent.enroll_intents import (  # noqa: F401
     call_provider,
     claim_enrollment,
     classify_provider_result,
+    refusal_reasons,
+    without_refused,
 )
+from agent.enroll_provider import adapter_for, draft_provider, provider_refusal
+from agent.enroll_suppression import safe_detail
+from agent.enroll_suppression import suppression_refusal as _suppression_refusal
 from gtm_core.copy_words import normalise_copy, variant_words
 from gtm_core.dispatch_intents import FileIntentStore
 
@@ -121,7 +135,7 @@ async def _live_copy_refusal(api_key: str, draft: dict) -> str | None:
     if refusal is not None:
         return refusal
     approved = {str(step["step_id"]): step["variants"] for step in steps}
-    if sorted(live_ids) != sorted(approved):
+    if sorted(cast("list[str]", live_ids)) != sorted(approved):  # refusal is the only None ids
         return "the sequence's steps in Saleshandy are not the approved steps"
     for step_id, variants in approved.items():
         body = _read_json(await _get_step_variants_request(api_key, sequence_id, step_id))
@@ -170,9 +184,10 @@ async def _import_rows(api_key: str, prospects: list[dict]) -> tuple[list[dict] 
 
 @dataclass(frozen=True)
 class EnrollDispatchOutcome:
-    """What the dispatch did. ``detail`` carries the raw Saleshandy response (or a
+    """What the dispatch did. ``detail`` carries the Saleshandy response (or a
     ``[saleshandy-error] …`` string) for the operator/ledger — never a secret, the
-    connector's own robustness contract guarantees the key is never echoed into it."""
+    connector's own robustness contract guarantees the key is never echoed into it, and
+    never a person: per-lead lists dropped, addresses masked (``enroll_suppression.safe_detail``)."""
 
     ok: bool
     status: str  # enrolled | enroll_failed | not_configured | dry_run
@@ -186,6 +201,11 @@ class EnrollDispatchOutcome:
     batch_id: str | None = None
     sent_state: str | None = None
     open_batches: tuple[str, ...] = ()
+    #: Who the vendor left out of a batch that otherwise went in: reasons and counts, never a person.
+    left_out: str = ""
+    #: Opted-out people the vendor's list is missing (``enroll_dnc.OWED_CODE``): for the review page only,
+    #: so kept out of ``repr`` and never written to a log or the ledger.
+    owed: tuple[str, ...] = dc_field(default=(), repr=False)
 
     def operator_line(self) -> str:
         if self.code is not None:
@@ -204,17 +224,24 @@ class EnrollDispatchOutcome:
             return "🧪 Dry run — no lead was enrolled."
         if not self.ok:
             return f"❌ Enrollment failed: {self.detail}"
-        return "✅ Leads enrolled into the paused sequence."
+        left_out = f" Not added: {self.left_out}." if self.left_out else ""
+        return "✅ Leads enrolled into the paused sequence." + left_out
 
 
 #: Saleshandy field labels (what an approved draft is keyed by) → the lowercase column
 #: names the lane gate reads. The draft speaks the import API's vocabulary because that is
 #: what it will be POSTed as; the lane gate speaks the prospect CSV's. Without this
 #: projection every row would carry no email and no identity, and the gate would match
-#: nothing — a check that cannot discriminate is not a check (§R18).
+#: nothing — a check that cannot discriminate is not a check (§R18). The name fields are for the
+#: suppression re-check (PRD-081 verify C4(a)): an opt-out held by name plus domain, the key that
+#: survives a re-sourced address, can only match a row that carries the name. The lane gate reads none.
 _LANE_ROW_ALIASES = {
     "email": "email",
     "work email": "email",
+    "first name": "first",
+    "last name": "last",
+    "name": "name",
+    "full name": "name",
     "company": "company",
     "company domain": "company_domain",
     "domain": "company_domain",
@@ -302,7 +329,13 @@ def _lane_refusal(draft: dict, ledgers: Any, cfg: Any) -> str | None:
 
     fieldnames = sorted({k for r in rows for k in r})
     refusal, _lane = check_enrollment_lanes(
-        rows, profile, "", fieldnames, want="send", content_root=content_root
+        rows,
+        profile,
+        "",
+        fieldnames,
+        want="send",
+        content_root=content_root,
+        allow_unattended_holds=True,
     )
     if refusal:
         return refusal
@@ -319,9 +352,8 @@ def _load_refusal(draft: dict, ledgers: Any, cfg: Any) -> str | None:
     """
     from gtm_core.load_preconditions import load_refusal
 
-    refusal = load_refusal(
-        getattr(ledgers, "profile", None), getattr(cfg, "content_root", None), draft
-    )
+    profile, root = getattr(ledgers, "profile", None), getattr(cfg, "content_root", None)
+    refusal = load_refusal(profile, root, draft, ledgers=ledgers)
     return refusal.render() if refusal is not None else None
 
 
@@ -330,9 +362,12 @@ def _stamp_enrolments(cfg: Any, ledgers: Any, draft: dict, *, failed: bool) -> N
     if failed:
         return
     try:
-        from gtm_core import enrolments
+        from gtm_core import enrollment_gate, enrolments
 
         enrolments.record(cfg.content_root, ledgers.profile, draft)
+        enrollment_gate.promote_enrolled_unattended_holds(
+            getattr(cfg, "content_root", None), getattr(ledgers, "profile", ""), draft
+        )
     except Exception:  # noqa: BLE001 - the people are already enrolled; the stamp is a record
         log.exception("Failed to write enrolments.jsonl")
 
@@ -354,7 +389,7 @@ def _expiry_refusal(draft: dict) -> str | None:
 async def _prechecks(
     cfg: Any, ledgers: Any, api_key: str, tool: str, draft: dict
 ) -> tuple[str | None, bool, list | None]:
-    """Every refusal that needs no write: expiry, lane, records, live copy, field mapping.
+    """Every refusal that needs no write: expiry, suppression, lane, records, live copy, field mapping.
 
     Returns ``(refusal, from_records, rows)``; ``from_records`` marks a refusal that is already a full
     plain-words sentence. An unexpected shape refuses (audited by the caller), it never raises.
@@ -363,6 +398,8 @@ async def _prechecks(
     refusal = _expiry_refusal(draft)
     from_records = False
     try:
+        if refusal is None:
+            refusal = _suppression_refusal(draft, ledgers, cfg)
         if refusal is None:
             refusal = _lane_refusal(draft, ledgers, cfg)
         if refusal is None:
@@ -407,6 +444,13 @@ async def dispatch_approved_enrollment(
             ok=False, status="enroll_failed", detail=f"unrecognized draft tool {tool!r}"
         )
 
+    if (refused := provider_refusal(ledgers, draft, EnrollDispatchOutcome)) is not None:
+        return refused
+    if (provider := draft_provider(draft)) != "saleshandy":
+        return await adapter_for(provider)(
+            cfg, ledgers, draft=draft, dry_run=dry_run, intents=intents
+        )
+
     api_key = getattr(cfg, "saleshandy_api_key", None)
     if not api_key:
         log.warning(
@@ -419,41 +463,47 @@ async def dispatch_approved_enrollment(
         return EnrollDispatchOutcome(ok=False, status="dry_run")
 
     refusal, from_records, rows = await _prechecks(cfg, ledgers, api_key, tool, draft)
+    refusal_code: str | None = None
+    if refusal is None:
+        refusal, refusal_code = await saleshandy_dnc_refusal(cfg, ledgers, draft)
 
     # Claim-before-call (F4): write the INTENT before the provider call, so a crash, timeout or 5xx can
     # never be mistaken for "nothing was sent". Overlapping an earlier batch refuses the WHOLE batch.
     store = intents if intents is not None else FileIntentStore(ledgers)
     claim = None
-    intent_code: str | None = None
     open_batches: tuple[str, ...] = ()
     if refusal is None:
-        claim, refusal, intent_code, open_batches = await claim_enrollment(store, draft, tool)
+        claim, refusal, refusal_code, open_batches = await claim_enrollment(store, draft, tool)
 
     sent_state: str | None = None
     if refusal is not None:
         # A refusal from the records is already a full plain-words sentence ("I haven't loaded
         # anyone. That's because …"); the older fragments keep the prefix they always had.
-        full_sentence = from_records or intent_code is not None
+        full_sentence = from_records or refusal_code is not None
         raw, is_error = (refusal if full_sentence else f"nothing enrolled — {refusal}"), True
     else:
         raw, intent_state = await call_provider(api_key, tool, draft, rows)
         is_error = intent_state != "dispatched"
         sent_state = {"dispatched": "ok", "failed": "not_sent", "unknown": "unknown"}[intent_state]
         try:
-            await store.record_outcome(claim.batch_id, intent_state)
+            await store.record_outcome(cast("Any", claim).batch_id, intent_state)
         except Exception:  # noqa: BLE001 — unrecorded stays an open intent, which reads as unknown
             log.exception("Could not record the enrollment outcome; the intent stays open")
     event = "enroll_failed" if is_error else "enrolled"
+    enrolled = without_refused(raw, draft)
+    left_out = "" if is_error else refusal_reasons(raw)
+    raw = safe_detail(raw)  # history and the operator see no person (PRD-081 verify C-F4)
     outcome = EnrollDispatchOutcome(
         ok=not is_error,
         status=event,
         detail=raw,
-        code=intent_code,
+        code=refusal_code,
         batch_id=claim.batch_id if claim is not None and claim.ok else None,
         sent_state=sent_state,
         open_batches=open_batches,
+        left_out=left_out,
     )
-    _stamp_enrolments(cfg, ledgers, draft, failed=is_error)
+    _stamp_enrolments(cfg, ledgers, enrolled, failed=is_error)
 
     # Audit, written by the component that actually dispatched — never trusted to the model.
     try:
@@ -465,15 +515,14 @@ async def dispatch_approved_enrollment(
             "sequence_id": draft.get("sequence_id"),
             "step_id": draft.get("step_id"),
             "lead_count": lead_count,
-            "detail": raw if is_error else None,
+            "detail": raw if is_error else left_out or None,
         }
         if from_records:
             row["reason_code"] = "load_preconditions"
-        if intent_code is not None:
-            row["reason_code"] = intent_code
-        if (
-            sent_state is not None
-        ):  # F4: the intent ledger's verdict, so the two surfaces can be compared
+        if refusal_code is not None:
+            row["reason_code"] = refusal_code
+        # F4: the intent ledger's verdict, so the two surfaces can be compared
+        if sent_state is not None:
             row["intent_outcome"] = intent_state
             row["batch_id"] = outcome.batch_id
         ledgers.append_history(row)

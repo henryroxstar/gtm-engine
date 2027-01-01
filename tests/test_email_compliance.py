@@ -1183,7 +1183,11 @@ def test_the_preflight_adds_no_telegram_sender():
     import ast
     from pathlib import Path
 
-    for mod in ("gtm_core/capability_preflight.py", "gtm_core/email_compliance.py"):
+    # Batch 6.6: email_compliance.py became a package — scan every submodule, not a flat file.
+    mods = ["gtm_core/capability_preflight.py"] + sorted(
+        p.as_posix() for p in Path("gtm_core/email_compliance").glob("*.py")
+    )
+    for mod in mods:
         src = Path(mod).read_text(encoding="utf-8")
         assert "api.telegram.org" not in src, f"{mod} hardcodes the Telegram API"
         assert "sendMessage" not in src, f"{mod} calls the Telegram send endpoint"

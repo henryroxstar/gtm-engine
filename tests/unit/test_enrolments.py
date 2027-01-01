@@ -14,6 +14,7 @@ import pytest
 
 from agent import email_dispatch
 from gtm_core import enrolments
+from tests.support_dnc import saleshandy_list
 from tests.support_intents import attach
 
 DRAFT = {
@@ -112,6 +113,7 @@ def _dispatch(tmp_path, monkeypatch, *, response, dry_run=False, draft=None):
         return lst, None
 
     monkeypatch.setattr(email_dispatch, "_import_rows", rows)
+    saleshandy_list(monkeypatch)
 
     async def imp(*_a, **_k):
         return response
@@ -128,7 +130,7 @@ def _dispatch(tmp_path, monkeypatch, *, response, dry_run=False, draft=None):
 
 
 def test_a_successful_enrolment_stamps_every_person(tmp_path, monkeypatch):
-    out = _dispatch(tmp_path, monkeypatch, response="imported 2")
+    out = _dispatch(tmp_path, monkeypatch, response='{"payload": {"imported": 2}}')
     assert out.ok and len(_lines(tmp_path)) == 2
 
 
@@ -138,7 +140,7 @@ def test_a_failed_enrolment_stamps_nothing(tmp_path, monkeypatch):
 
 
 def test_a_dry_run_stamps_nothing(tmp_path, monkeypatch):
-    out = _dispatch(tmp_path, monkeypatch, response="imported 2", dry_run=True)
+    out = _dispatch(tmp_path, monkeypatch, response='{"payload": {"imported": 2}}', dry_run=True)
     assert out.status == "dry_run" and _lines(tmp_path) == []
 
 
@@ -152,3 +154,62 @@ def test_a_refused_enrolment_stamps_nothing(tmp_path, monkeypatch):
         )
     )
     assert not out.ok and _lines(tmp_path) == []
+
+
+def test_an_enrolment_written_while_the_file_is_replaced_is_kept(tmp_path, monkeypatch):
+    """LW-T4f (PRD-091 LW-R4 row 4): blocked record() reopens after the holder replaces the file."""
+    import fcntl
+    import threading
+
+    path = enrolments.path_for(tmp_path, "realshape")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b'{"email": "seed@fixture.example"}\n')
+    old_ino = path.stat().st_ino
+
+    a_locked = threading.Event()
+    b_waiting = threading.Event()
+    holder_done = threading.Event()
+    real_flock = fcntl.flock
+    thread_b_ref: list[threading.Thread] = []
+
+    def hook_flock(fd: int, op: int) -> None:
+        if thread_b_ref and threading.current_thread() is thread_b_ref[0]:
+            if not (op & fcntl.LOCK_NB):
+                b_waiting.set()
+                return real_flock(fd, op)
+            try:
+                return real_flock(fd, op)
+            except BlockingIOError:
+                b_waiting.set()
+                raise
+        return real_flock(fd, op)
+
+    def holder() -> None:
+        with path.open("a+", encoding="utf-8") as fh:
+            real_flock(fh.fileno(), fcntl.LOCK_EX)
+            a_locked.set()
+            assert b_waiting.wait(timeout=5)
+            tmp = tmp_path / "enrolments.tmp"
+            tmp.write_bytes(b'{"email": "replaced@fixture.example"}\n')
+            tmp.replace(path)
+        holder_done.set()
+
+    def writer() -> None:
+        assert a_locked.wait(timeout=5)
+        enrolments.record(tmp_path, "realshape", DRAFT, now="2026-10-01T09:00:00Z")
+
+    monkeypatch.setattr(fcntl, "flock", hook_flock)
+    t_a = threading.Thread(target=holder)
+    t_b = threading.Thread(target=writer)
+    thread_b_ref.append(t_b)
+    t_a.start()
+    t_b.start()
+    t_a.join(timeout=5)
+    t_b.join(timeout=5)
+    assert holder_done.is_set()
+    assert path.stat().st_ino != old_ino
+    assert [r["email"] for r in _lines(tmp_path)] == [
+        "replaced@fixture.example",
+        "ana@northwind.example.test",
+        "bo@contoso.example.test",
+    ]

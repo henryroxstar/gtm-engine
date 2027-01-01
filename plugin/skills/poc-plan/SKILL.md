@@ -1,10 +1,9 @@
 ---
 name: poc-plan
 description: >-
-  Turn a proposed solution into a time-boxed proof of concept with pass/fail criteria, a named
-  verifier per criterion, exit criteria, and a technical-win memo. Trigger when the user says
-  "plan a POC for [company]", "pilot plan", "proof of concept scope", or "what would a trial
-  look like for [account]".
+  Scope a time-boxed POC with pass/fail criteria, named verifiers, exit criteria, and win
+  memo. Trigger when the user says "plan a POC for [company]", "pilot plan", "proof of concept
+  scope".
 metadata:
   version: "0.1.0"
   phase: "5"
@@ -32,7 +31,7 @@ stalls inside an engineering project nobody scoped. A POC without a defined fail
    the things that, if unanswered, block the design.
 4. **`value-case-*`** if one exists — its **load-bearing assumption** is usually the single most
    valuable thing a POC can test, and testing it is worth more than demonstrating three features.
-5. **`profiles/<active>/knowledge/product.md`** — what is shipped versus roadmap. A criterion that
+5. **`product.md`** (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) — what is shipped versus roadmap. A criterion that
    depends on a roadmap capability is not a POC criterion, it is a commitment.
 
 ## Step 2 — Decide what is actually being proven
@@ -104,7 +103,7 @@ Only when running under the Telegram cockpit, append the `⟦FILE:…⟧` sentin
 - **A criterion that cannot fail is not a criterion.** Rewrite it or drop it.
 - **Every criterion has a named verifier on the customer's side**, or it is a demo — say so.
 - **Never write a criterion against a roadmap capability.** Tag every capability the plan depends on
-  SHIPPED/CONDITIONAL/ROADMAP (`docs/product-accuracy.md`); a POC is where a roadmap claim becomes a
+  SHIPPED/CONDITIONAL/ROADMAP (`docs/playbooks/product-accuracy.md`); a POC is where a roadmap claim becomes a
   broken promise with a date on it.
 - **The fail path is agreed before the POC starts**, in the document. Not after.
 - **Read-only.** Plans a POC; provisions nothing, contacts nobody, commits no resource.

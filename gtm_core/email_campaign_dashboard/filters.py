@@ -36,6 +36,7 @@ be (and is the copy a "just paste the page somewhere" would carry).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from html import escape as _e
 from pathlib import Path
 
@@ -158,7 +159,7 @@ def count(rows, pred: str) -> int:
     return len({r["ci"] for r in rows if pred == "all" or r[pred]})
 
 
-def sub_counts(rows, parts: list[tuple[str, str]]) -> str:
+def sub_counts(rows, parts: Sequence[tuple[str, str]]) -> str:
     """A tile's sub-line with each figure in a slot the filter can rewrite.
 
     The only place this page assembles markup around a count. ``parts`` is
@@ -183,7 +184,7 @@ def row_groups(m: dict) -> dict[int, str]:
     Group membership depends on no facet, so filtering only changes the counts, never who is
     in which group.
     """
-    from .views_accounts import _group_of, _staged_candidates
+    from .account_groups import _group_of, _staged_candidates
 
     rows = (m.get("roster") or {}).get("rows") or []
     if not rows:

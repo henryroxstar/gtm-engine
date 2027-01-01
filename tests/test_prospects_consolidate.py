@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -580,14 +580,41 @@ def test_master_list_rows_are_repaired_retroactively_on_the_next_sweep(tmp_path)
 
 
 def test_split_by_signal_separates_usable_triggers_from_the_rest(tmp_path):
-    """One list cannot serve both populations: a blank merge tag ships broken copy."""
+    """One list cannot serve both populations: a blank merge tag ships broken copy.
+
+    The clock is PINNED (``as_of``), as it is in every other freshness test in the repo
+    (tests/test_lanes.py, tests/unit/test_signal_dates_recency.py, …). Two steps got here:
+
+    * The fixture carried a LITERAL ``2026-08-15`` and let ``date.today()`` decide. That is
+      90 days old on 2026-11-13 and 91 on 2026-11-14, against the 90-day limit this row
+      resolves to (``signal_age_limit`` → segment ``unknown``, kind ``event``), so `dev` went
+      red overnight with nothing changed: run 43538611130 on 5cb99c73, ``assert 0 == 1`` on
+      ``signal_led``, the split log reading ``0 signal-led · 2 generic · 2 refresh``.
+    * #698 then replaced the literal with ``today - 30 days``, which does hold on every
+      calendar day (30 ≤ 90) — it is not a second time bomb. What it leaves is the coupling:
+      the verdict still reads the clock, and the limit it is read against is per-segment
+      config (90 here, 210 or 540 elsewhere), so the margin is a fact about the fixture
+      rather than anything this test states.
+
+    Pinning the day removes the coupling instead of re-sizing the margin, and
+    ``test_split_by_signal_judges_age_against_the_day_it_is_given`` fails if the seam is
+    dropped again.
+    """
     profile = "acme"
     pdir = _prospects_dir(tmp_path, profile)
+    as_of = date(2026, 6, 1)
+    fresh_date = (as_of - timedelta(days=30)).isoformat()
     _write_csv(
         pdir / "prospects-20260101-a-hubspot.csv",
         ["First Name", "Email", "Company Name", "Email Status", "GTM_Why_Now"],
         [
-            ["Ann", "a@x.com", "Rain", "RocketReach A", "Agent Control Layer launch (2026-08-15)"],
+            [
+                "Ann",
+                "a@x.com",
+                "Rain",
+                "RocketReach A",
+                f"Agent Control Layer launch ({fresh_date})",
+            ],
             # An intent-topic score is a targeting input, not an event to quote back.
             ["Ben", "b@y.com", "Yco", "RocketReach A", "machine learning (intent score 81)"],
             # Research recording that NO signal was found must never open an email.
@@ -604,7 +631,7 @@ def test_split_by_signal_separates_usable_triggers_from_the_rest(tmp_path):
         ],
     )
     pc.consolidate(profile, content_root=tmp_path)
-    result = pc.split_by_signal(profile, content_root=tmp_path)
+    result = pc.split_by_signal(profile, content_root=tmp_path, as_of=as_of)
 
     assert result["why_now_populated"] == 4
     assert result["signal_led"] == 1
@@ -630,6 +657,45 @@ def test_split_by_signal_separates_usable_triggers_from_the_rest(tmp_path):
 
     synthetic = {r["email"] for r in pc._load_master(pool / "ready-to-load-synthetic.csv")}
     assert synthetic == {"b@y.com"}
+
+
+def test_split_by_signal_judges_age_against_the_day_it_is_given(tmp_path):
+    """``as_of`` must actually reach the freshness rule, not merely be accepted.
+
+    This is the guard on the seam the test above now relies on: if
+    ``row_signal_freshness`` is ever called without it again, the clock goes back to
+    ``date.today()``, the test above goes back to being a countdown to a red `dev`, and
+    nothing else notices. One clause, one date, read on two different days.
+    """
+    profile = "acme"
+    pdir = _prospects_dir(tmp_path, profile)
+    signal_day = date(2026, 1, 15)
+    _write_csv(
+        pdir / "prospects-20260101-a-hubspot.csv",
+        ["First Name", "Email", "Company Name", "Email Status", "GTM_Why_Now"],
+        # Deliberately NOT reusing this file's older `Rain` / `Agent Control Layer` fixture
+        # tokens: the first is a dictionary word the roster lint cannot gate on, the second
+        # is assembled from the active tenant's own positioning vocabulary. Both are already
+        # elsewhere in this file; a new test need not add an occurrence (§R9).
+        [
+            [
+                "Ann",
+                "a@x.com",
+                "Eastvale",
+                "RocketReach A",
+                f"warehouse robotics pilot ({signal_day})",
+            ]
+        ],
+    )
+    pc.consolidate(profile, content_root=tmp_path)
+
+    # Inside the 90-day window for an unsegmented event: a signal to open on.
+    inside = pc.split_by_signal(profile, content_root=tmp_path, as_of=signal_day + timedelta(30))
+    assert (inside["signal_led"], inside["refresh"]) == (1, 0)
+
+    # The same row, the same clause, read a year later: demoted, never quoted as news.
+    outside = pc.split_by_signal(profile, content_root=tmp_path, as_of=signal_day + timedelta(365))
+    assert (outside["signal_led"], outside["refresh"]) == (0, 1)
 
 
 def test_split_by_signal_totals_always_reconcile(tmp_path):
@@ -987,7 +1053,7 @@ def test_pool_status_ignores_non_email_placeholder_values(tmp_path):
 #
 # DNC suppression is a COMPLIANCE control, not deliverability hygiene: an opted-out
 # address that reaches a sequencer is the one mistake this pipeline treats as
-# unrecoverable (docs/email-compliance.md). The provider only
+# unrecoverable (docs/playbooks/email-compliance.md). The provider only
 # enforces its own DNC at *send* time, so these tests pin the checks we do upstream —
 # at fold time, at export time, and again at drain time.
 
@@ -1292,11 +1358,19 @@ def test_empty_market_gate_is_falsy_and_filters_nothing():
     assert not pc.MarketGate([])
 
 
-def test_global_market_is_a_wildcard_that_blocks_nothing():
+def test_global_market_is_a_wildcard_that_passes_every_named_country():
     gate = pc.MarketGate(["United States", "Global"])
     assert not gate.blocks("France")
     assert not gate.blocks("United Arab Emirates")
-    assert not gate.blocks("")
+
+
+def test_global_market_never_forgives_a_blank_country():
+    """PRD-081 GE-R7: the wildcard widens the market list, never the evidence — the same rule the
+    pre-send check applies, so a blank-country row never reaches ready-to-load.csv under global."""
+    assert pc.MarketGate(["Global"]).blocks("")
+    assert pc.MarketGate(["Global"]).blocks("   ")
+    assert pc.MarketGate(["Global"], strict=True).blocks("")
+    assert not pc.MarketGate(["United States"]).blocks("")
 
 
 def test_global_wildcard_is_case_insensitive():
@@ -1308,9 +1382,10 @@ def test_out_of_market_lead_passes_with_global_wildcard_end_to_end(tmp_path):
     result = pc.consolidate(
         "acme", content_root=tmp_path, target_markets=["United States", "Global"]
     )
-    assert result["out_of_market_excluded"] == 0
+    # Every named country passes; the one blank country is held back (PRD-081 GE-R7).
+    assert result["out_of_market_excluded"] == 1
     ready = {r["email"] for r in pc._load_master(pdir / "sequences" / "ready-to-load.csv")}
-    assert "uk@y.com" in ready
+    assert ready == {"us@x.com", "uk@y.com"}
 
 
 # --- tier_a_needing_dossier / _account_has_dossier --------------------------
@@ -2818,3 +2893,36 @@ def test_only_a_stamp_newer_than_the_rows_promotes(tmp_path):
     pc.consolidate("acme", content_root=tmp_path)
     (row,) = _ready_rows(tmp_path)
     assert (row["verdict"], row["verdict_on"]) == ("send", "2026-09-25")
+
+
+def test_require_dnc_accepts_the_no_sequencer_state_and_nothing_else_empty(tmp_path):
+    """A company with no sequencer connected has no provider list to read, so the run executor
+    records that as a dated state. It is the one empty cache ``require_dnc`` accepts, and only
+    while it is fresh; an empty cache that does not say so is still refused."""
+    from gtm_core.suppression.dnc import NO_SEQUENCER_SOURCE, sync_no_sequencer_marker
+
+    profile = "acme"
+    _write_csv(
+        _prospects_dir(tmp_path, profile) / "prospects-20260101-a-hubspot.csv",
+        ["Email", "Company Name", "Email Status"],
+        [["a@x.com", "X Corp", "RocketReach A"]],
+    )
+    marker = pc.dnc_cache_path(profile, tmp_path)
+    assert sync_no_sequencer_marker(marker, connected=False) == "written"
+    result = pc.consolidate(profile, content_root=tmp_path, require_dnc=True)
+    assert result["ready_to_load"] == 1
+
+    def _cache(path, fetched_at, source=NO_SEQUENCER_SOURCE):
+        body = {"emails": [], "domains": [], "fetched_at": fetched_at, "source": source}
+        path.write_text(json.dumps(body), encoding="utf-8")
+        return path
+
+    stale = _cache(tmp_path / "stale.json", (datetime.now(UTC) - timedelta(hours=72)).isoformat())
+    with pytest.raises(ValueError, match="stale"):
+        pc.consolidate(profile, content_root=tmp_path, dnc_file=stale, require_dnc=True)
+    undated = _cache(tmp_path / "undated.json", "")
+    with pytest.raises(ValueError, match="fetched_at"):
+        pc.consolidate(profile, content_root=tmp_path, dnc_file=undated, require_dnc=True)
+    other = _cache(tmp_path / "other.json", datetime.now(UTC).isoformat(), source="no-sequencer")
+    with pytest.raises(ValueError, match="empty"):
+        pc.consolidate(profile, content_root=tmp_path, dnc_file=other, require_dnc=True)

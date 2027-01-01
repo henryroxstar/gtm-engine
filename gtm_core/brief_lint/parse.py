@@ -19,7 +19,10 @@ def source_names() -> dict[str, str]:
     means a new source arrives already banned as an identifier AND already supplied with
     the name to use instead — the two halves of the fix land together.
     """
-    from gtm_core.voc import collect as voc
+    try:
+        from gtm_core.voc import collect as voc
+    except ImportError:
+        return {}
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -34,8 +37,11 @@ def expected_counts() -> dict[str, set[int]]:
     exist, one of which (`mixed`) is an instruction to split rather than a speaker, so
     "eight" and "nine" are each defensible. Any other number is stale.
     """
-    from gtm_core.voc import collect as voc
-    from gtm_core.voc import watermark
+    try:
+        from gtm_core.voc import collect as voc
+        from gtm_core.voc import watermark
+    except ImportError:
+        return {"sources": set(), "speakers": set(), "lanes": set()}
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)

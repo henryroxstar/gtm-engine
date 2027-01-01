@@ -44,7 +44,9 @@ ROOT = Path(__file__).resolve().parents[2]
 #: manifest's experiment notes inside the page, so its strings are rendered prose too.
 SCANNED = ("gtm_core/email_campaign_dashboard", "gtm_core/campaigns_dashboard.py")
 #: Facts about an external source, versioned with it — never derived from tenant data.
-EXEMPT_FILES = {"config.py", "render.py", "styles.py"}
+# css_top.py / css_bottom.py are the two halves of the pre-split styles.py stylesheet
+# literal (PI-R4.1 Batch 6.10a) — the same CSS data, the same exemption.
+EXEMPT_FILES = {"config.py", "render.py", "styles.py", "css_top.py", "css_bottom.py"}
 ALLOWLIST = Path(__file__).with_name("rendered_prose_allow.txt")
 
 #: A digit that is COUNTING something. Excludes anything glued to a word, a colon, a dot, a

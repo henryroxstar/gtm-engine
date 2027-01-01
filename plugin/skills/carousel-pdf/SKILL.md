@@ -10,6 +10,7 @@ metadata:
   version: "0.5.0"
   phase: "2B"
   capability_tier: core
+  local_visibility: pack_stage
 ---
 
 # `carousel-pdf` Skill
@@ -54,11 +55,20 @@ bakes the deck-theme into its own image. Nothing to refresh — go straight to r
 
 Mandatory reads before drafting any copy:
 
+> **Knowledge resolution (product-aware).** Wherever this skill loads a per-product knowledge file —
+> `product.md`, `case-studies.md` or `icp-personas.md` — resolve its path with
+> `python -m gtm_core.resolve_knowledge <file> --profile <active> [--product <slug>]` and read whatever
+> path it prints, instead of opening `knowledge/<file>` directly. The helper returns the product-level
+> file (`products/<slug>/<file>`) when present and falls back to the profile-level `knowledge/<file>`
+> otherwise. Pass `--product` when the run is bound to one product (the lead `default_product` from
+> PROFILE.md, or a product the operator named); omit it for profile-wide work — a profile that keeps one
+> shared knowledge pack always falls back to the profile level, so nothing changes for it.
+
 | File | What to pull |
 |---|---|
-| `profiles/<active>/knowledge/product.md` | Feature names, pain owners, solution themes, discovery questions |
-| `profiles/<active>/knowledge/case-studies.md` | Proof points — verbatim quotes, metrics, customer names |
-| `profiles/<active>/knowledge/icp-personas.md` | Buyer context — who this carousel is for |
+| `product.md` (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) | Feature names, pain owners, solution themes, discovery questions |
+| `case-studies.md` (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`) | Proof points — verbatim quotes, metrics, customer names |
+| `icp-personas.md` (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`) | Buyer context — who this carousel is for |
 | `profiles/<active>/knowledge/company.md` | Brand voice, tagline, language conventions, "never say" list |
 | `references/platform-playbook.md` | Platform mechanics + attention craft — hook formulas, swipe momentum, CTA compliance, retention curve. The shared authority for every LinkedIn/X fact below. |
 
@@ -76,10 +86,22 @@ Mandatory reads before drafting any copy:
 ### Step 3 — Draft the copy arc (show for approval before rendering)
 
 From the topic and chosen shape, draft:
-1. **Three hook options** (different formulas — pick from the six-shape library in `references/platform-playbook.md` §4: factual gap, contrarian, numbered promise, outcome + timeframe, stop-doing-X, how-[entity]-does-it). Judge each against the 3-second test. See `references/sample-carousels.md` for shape-specific templates, and `docs/hook-craft.md` for the cross-surface discipline every option must still pass: zero-context self-containment, one real fact from `profiles/<active>/knowledge/`, and a belief (never a named vendor) as any fault-line.
+1. **Three hook options** (different formulas — pick from the six-shape library in `references/platform-playbook.md` §4: factual gap, contrarian, numbered promise, outcome + timeframe, stop-doing-X, how-[entity]-does-it). Judge each against the 3-second test. See `references/sample-carousels.md` for shape-specific templates, and `docs/playbooks/hook-craft.md` for the cross-surface discipline every option must still pass: zero-context self-containment, one real fact from `profiles/<active>/knowledge/`, and a belief (never a named vendor) as any fault-line.
 2. **The arc**: 8–9 cards following the chosen shape from `references/sample-carousels.md`. Apply the momentum rules (playbook §5): ≤50 words per card, every middle card ends with a forward pull, re-hook at card 4–5.
 3. **The close mode** (playbook §2): **default = compliant close** (recap + ONE ask — save, follow, or a genuine question — + identity block). Offer the **trigger-word lead-magnet close** ("Comment [WORD] → DM") only as an explicit opt-in when the colleague wants lead capture — auto-pick the word (`TRUST` / `GATEWAY` / `AGENTS` / `IDENTITY` / `FABRIC` / `PROOF`, logic below) and note the cadence cap (≤1 lead-magnet post per 3–4 weeks, manual DM fulfilment only).
 4. **Per-card summaries** (one line each: card role, headline, component/layout, and the card's forward pull)
+5. **Cover path and Hook Contract check** (from the VFX reference pack,
+   [`docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md`](../../../docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md)
+   sections 4, 5.2 and 6.2):
+   * Score the chosen hook on the **3 Pillars** (Concept | Messaging | Visual, 1–3 each; no pillar
+     below 2). Pick the Card 1 cover path: **Path A, Symbolic Object** (one physical object that
+     stands for the problem or the fix) or **Path B, Visual Interrupt** (a high-contrast image that
+     stops the scroll while the headline carries the lesson). When a pillar is weak, change only
+     that one — the **Single-Variable Upgrade Rule** keeps results attributable.
+   * **Hook Contract Rule:** the penultimate payoff card (the one before the Close card) must
+     resolve the exact promise Card 1 made, in the same words. Card 1 says "the one setting" →
+     the payoff card shows that setting. List the Card 1 promise and the payoff card beside each
+     other in the arc summary; redraft if they differ.
 
 Show this draft arc to the user. **Do not render until the arc is approved.** This is the most important step — the script is the product.
 
@@ -93,7 +115,7 @@ Card 4  — STAT     : [hard evidence — from profiles/<active>/knowledge/, not
 Card 5  — BRIDGE   : [reframe — "this isn't X, it's Y"]
 Card 6  — SOLUTION : [product answer — feature name + one sentence]
 Card 7  — HOW      : [mechanism — one proof point or detail]
-Card 8  — QUOTE    : [verbatim customer voice — from profiles/<active>/knowledge/case-studies.md]
+Card 8  — QUOTE    : [verbatim customer voice — from case-studies.md (resolved above)]
 Card 9  — CLOSE    : [recap + ONE ask + identity block — or Comment TRIGGER → promise in lead-magnet mode]
 ```
 
@@ -301,7 +323,7 @@ playbook §2 for the compliance rules. Never stack asks on one card.
 The deck-theme ships six fixed `page:` token sets (engine slots with baked accent colours — the
 `data-page` tokens in `references/layout-conventions.md`). Map the active company's products onto
 them **by capability**, resolved from `profiles/<active>/PROFILE.md` → `products[]` and
-`profiles/<active>/knowledge/product.md` — never by any one tenant's product names:
+`product.md` (resolved above) — never by any one tenant's product names:
 
 | Capability of the product the carousel is about | `page:` value |
 |---|---|
@@ -326,7 +348,7 @@ single ask instead (e.g. `FOLLOW`, `SAVE`, or the asset name).
 Pick the most on-theme trigger word from:
 
 The words below are **exemplars** — when the active company's own product vocabulary
-(`profiles/<active>/knowledge/product.md`) offers a more on-theme single word, prefer it.
+(`product.md`, resolved above) offers a more on-theme single word, prefer it.
 
 | Word | Use when |
 |---|---|
@@ -360,7 +382,7 @@ the `deck` tool is absent — see Step 6.
 `content/<active>/carousels/ai-agent-identity/` — "Why AI agents need verifiable identity"
 
 - 9 cards · dark · `page: fabric` · trigger word: TRUST
-- Sources: `profiles/<active>/knowledge/product.md`, `profiles/<active>/knowledge/case-studies.md`
+- Sources: `product.md` (resolved above), `case-studies.md` (resolved above)
 - Caption + DM: `content/<active>/carousels/ai-agent-identity/outputs/`
 
 ---

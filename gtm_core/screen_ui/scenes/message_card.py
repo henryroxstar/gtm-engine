@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from ...captions import FontMissing, load_face, load_faces
 from ...design_tokens import INSET, RADIUS, STACK, px, resolve_motion, stroke_px
@@ -75,9 +75,9 @@ def _wrap(text: str, font, max_w: float, draw: ImageDraw.ImageDraw) -> list[str]
 class _Fitted:
     """Everything measured before frame zero: the fonts, the wrapped body, and the geometry."""
 
-    name_font: object
-    role_font: object
-    body_font: object
+    name_font: ImageFont.FreeTypeFont
+    role_font: ImageFont.FreeTypeFont
+    body_font: ImageFont.FreeTypeFont
     lines: list[str]
     header_left: int
     avatar_r: int
@@ -136,7 +136,13 @@ def _fit_card(
         )
     for line in lines:
         _fit_or_refuse(
-            probe, face, line, inner_w, body_font.size, body_floor_px, where="message card: body"
+            probe,
+            face,
+            line,
+            inner_w,
+            int(body_font.size),
+            body_floor_px,
+            where="message card: body",
         )
 
     return _Fitted(name_font, role_font, body_font, lines, header_left, avatar_r)

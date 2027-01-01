@@ -25,25 +25,7 @@ from .names import (
 from .titles import _TITLE_BIO_RE, clean_title
 
 
-def check_row(row: dict) -> list[Finding]:
-    """Judge one prospect row's merge fields **after** :func:`clean_row` has run.
-
-    ``block`` findings mean the row cannot be sent as-is; ``warn`` findings are
-    advisory. Reads ``first``, ``last``, ``email``, ``company``, ``company_domain``.
-    """
-    out: list[Finding] = []
-    first = (row.get("first") or "").strip()
-    company = (row.get("company") or "").strip()
-    email = (row.get("email") or "").strip()
-    # Compare on the HOST, never the raw field. Two normalisation bugs have invented a
-    # domain mismatch here: lstrip("www.") stripped a CHARACTER SET and turned
-    # "wavelet.example" into "avelet.example"; and a bare removeprefix left a provider's
-    # landing-page path in place, so "acme.example/sg" never equalled "acme.example". The
-    # raw value
-    # is kept for the junk check below — normalising must not hide the defect.
-    raw_domain = (row.get("company_domain") or "").strip().lower()
-    domain = bare_host(raw_domain)
-
+def _check_first_name(first: str, out: list[Finding]) -> None:
     # -- first name: drives the greeting, so a defect here is always visible.
     if not first:
         out.append(Finding("block", "first", "first-name-empty", "no usable given name"))
@@ -54,6 +36,8 @@ def check_row(row: dict) -> list[Finding]:
     elif len(first) == 1:
         out.append(Finding("warn", "first", "first-name-initial", repr(first)))
 
+
+def _check_company(company: str, out: list[Finding]) -> None:
     # -- company: appears mid-sentence and possessivized, 2-3x per touch.
     if not company:
         out.append(Finding("block", "company", "company-empty", "no company name"))
@@ -81,6 +65,8 @@ def check_row(row: dict) -> list[Finding]:
         if company.isupper() and len(company) > 5:
             out.append(Finding("warn", "company", "company-allcaps", repr(company)))
 
+
+def _check_email(email: str, domain: str, raw_domain: str, out: list[Finding]) -> None:
     # -- email: the send target itself.
     if not _EMAIL_RE.match(email):
         out.append(Finding("block", "email", "email-malformed", repr(email)))
@@ -100,6 +86,8 @@ def check_row(row: dict) -> list[Finding]:
     if any(tok in raw_domain for tok in _JUNK_DOMAIN_TOKENS):
         out.append(Finding("warn", "company", "company-domain-junk", repr(raw_domain)))
 
+
+def _check_last_and_title(row: dict, out: list[Finding]) -> None:
     # -- last name / title: not in today's copy, so advisory here. The merge-render
     # linter escalates these to errors when a template actually uses {{Last Name}} or
     # {{Job Title}} — severity should follow what the copy renders, not what it might.
@@ -121,6 +109,31 @@ def check_row(row: dict) -> list[Finding]:
             out.append(Finding("warn", "title", "title-headline", repr(title)))
         if _TITLE_BIO_RE.search(title):
             out.append(Finding("warn", "title", "title-bio-fragment", repr(title)))
+
+
+def check_row(row: dict) -> list[Finding]:
+    """Judge one prospect row's merge fields **after** :func:`clean_row` has run.
+
+    ``block`` findings mean the row cannot be sent as-is; ``warn`` findings are
+    advisory. Reads ``first``, ``last``, ``email``, ``company``, ``company_domain``.
+    """
+    out: list[Finding] = []
+    first = (row.get("first") or "").strip()
+    company = (row.get("company") or "").strip()
+    email = (row.get("email") or "").strip()
+    # Compare on the HOST, never the raw field. Two normalisation bugs have invented a
+    # domain mismatch here: lstrip("www.") stripped a CHARACTER SET and turned
+    # "wavelet.example" into "avelet.example"; and a bare removeprefix left a provider's
+    # landing-page path in place, so "acme.example/sg" never equalled "acme.example". The
+    # raw value
+    # is kept for the junk check below — normalising must not hide the defect.
+    raw_domain = (row.get("company_domain") or "").strip().lower()
+    domain = bare_host(raw_domain)
+
+    _check_first_name(first, out)
+    _check_company(company, out)
+    _check_email(email, domain, raw_domain, out)
+    _check_last_and_title(row, out)
 
     # Segment is only checked when the row carries the column at all — most merge CSVs
     # do not, and a missing optional column is not a defect.

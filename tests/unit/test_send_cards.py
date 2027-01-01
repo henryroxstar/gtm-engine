@@ -299,12 +299,13 @@ def test_r8_1_panel_verdict_absent_from_initial_dom_and_present_after_decision(s
 
 def test_r8_1_decision_radios_and_rewrite_note_are_wired_to_client_state(sample_cells):
     """R8.2 says 'rewrite' carries a note. The rendered card must actually capture both:
-    each decision radio calls onDecisionChange, and the rewrite-note input calls
-    onNoteChange and is scoped to its own cell_id via data-cell — not a decorative,
-    unwired control (the 2026-09-29 regression this guards)."""
+    each decision radio carries data-cell-id wired to onDecisionChange via the static
+    change listener (OA-R8), and the rewrite-note input calls onNoteChange and is scoped
+    to its own cell_id via data-cell — not a decorative, unwired control."""
     html_content = generate_cards_page(sample_cells)
 
-    assert "onDecisionChange('base:enterprise:technical:run500-tech', this.value)" in html_content
+    assert 'data-cell-id="base:enterprise:technical:run500-tech"' in html_content
+    assert "onDecisionChange(t.dataset.cellId, t.value)" in html_content
     assert 'data-cell="base:enterprise:technical:run500-tech"' in html_content
     assert 'oninput="onNoteChange(this)"' in html_content
     assert "function onNoteChange(input)" in html_content
@@ -682,3 +683,46 @@ def test_cli_generate_refuses_when_cells_file_missing(monkeypatch, tmp_path):
 
     out_path = tmp_path / "demo" / "prospects" / "sequences" / "send-cards-no-such-wave.html"
     assert not out_path.exists()
+
+
+def test_repair_rows_are_appended_whole_after_a_cut_off_line(tmp_path):
+    """LW-T4h (PRD-091 LW-R4 row 6): fragment stays on its own line; repair rows parse cleanly."""
+    from gtm_core.prospect_paths import pool_dir
+
+    repair_queue = pool_dir("demo", tmp_path) / "repair-queue.jsonl"
+    repair_queue.parent.mkdir(parents=True, exist_ok=True)
+    prior = {"email": "old@fixture.example", "decision": "rewrite"}
+    fragment = b'{"email": "half@fix'
+    repair_queue.write_bytes((json.dumps(prior) + "\n").encode("utf-8") + fragment)
+
+    cards = [
+        {
+            "cell_id": "cell-1",
+            "cohort": "enterprise",
+            "seat": "technical",
+            "message_variant": "v1",
+            "members": [
+                {"email": "pat@fixture.example", "name": "Pat Fixture"},
+                {"email": "lee@fixture.example", "name": "Lee Fixture"},
+            ],
+        }
+    ]
+    export_data = send_cards.create_card_export(
+        cards,
+        decisions={"cell-1": "rewrite"},
+        notes={"cell-1": "sharpen hook"},
+        run_id="run-lw-t4h",
+    )
+    export_path = tmp_path / "export.json"
+    export_path.write_text(json.dumps(export_data), encoding="utf-8")
+
+    result = send_cards_apply(
+        export_path, profile="demo", content_root=tmp_path, run_id="run-lw-t4h"
+    )
+    assert len(result.repair_rows) == 2
+
+    raw_lines = repair_queue.read_bytes().split(b"\n")[:-1]
+    assert raw_lines[0] == json.dumps(prior).encode("utf-8")
+    assert raw_lines[1] == fragment
+    parsed_new = [json.loads(line) for line in raw_lines[2:]]
+    assert [r["email"] for r in parsed_new] == ["pat@fixture.example", "lee@fixture.example"]

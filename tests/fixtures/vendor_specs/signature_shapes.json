@@ -1,0 +1,88 @@
+{
+  "read_on": "2026-12-24",
+  "instantly": {
+    "source": "https://developer.instantly.ai/api-reference/account/list-account",
+    "route": "GET /accounts",
+    "filter": "emails: addresses separated by commas; limit is 1 to 100",
+    "tag": "{{accountSignature}}",
+    "schema": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "next_starting_after": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "email",
+              "timestamp_created",
+              "timestamp_updated",
+              "first_name",
+              "last_name",
+              "organization",
+              "warmup_status",
+              "provider_code",
+              "setup_pending",
+              "is_managed_account"
+            ],
+            "properties": {
+              "email": {
+                "type": "string"
+              },
+              "timestamp_created": {
+                "type": "string"
+              },
+              "timestamp_updated": {
+                "type": "string"
+              },
+              "first_name": {
+                "type": "string"
+              },
+              "last_name": {
+                "type": "string"
+              },
+              "signature": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "example_signature": "Best regards, John Doe"
+  },
+  "lemlist": {
+    "source": "https://developer.lemlist.com/api-reference/endpoints/users/get-user-signature",
+    "route": "GET /users/{userId}/signature",
+    "tag": "{{signature}}",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "data": {
+          "type": "object",
+          "properties": {
+            "userId": {
+              "type": "string"
+            },
+            "signature": {
+              "type": "string"
+            },
+            "plainTextSignature": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "example_signature": "<p>Best regards,<br>John Doe<br>Acme Inc</p>"
+  }
+}

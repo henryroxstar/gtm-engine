@@ -27,16 +27,19 @@ required = false
 key = "account"
 source = "ask"
 required = true
+text = "long"
 
 [[settings]]
 key = "meeting"
 source = "ask"
 required = false
+text = "long"
 
 [[settings]]
 key = "attendees"
 source = "ask"
 required = false
+text = "long"
 
 [[knowledge]]
 topic = "voice"
@@ -72,4 +75,10 @@ freshness = "evergreen"
 topic = "social-tuning"         # reddit-reply
 required = false
 freshness = "evergreen"
+
+[[context]]
+name = "account_context"
+required = false
+max_bytes = 32768
+variants = ["call-prep"]
 

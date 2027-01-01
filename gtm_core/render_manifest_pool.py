@@ -51,7 +51,11 @@ def validate_draft_pool(
             f"{pool_predictor_score!r}, draft_pool_size={draft_pool_size!r}, "
             f"draft_rank={draft_rank!r})"
         )
-    if draft_pool_size is not None and not (1 <= draft_rank <= draft_pool_size):
+    if (
+        draft_pool_size is not None
+        and draft_rank is not None  # the pair check above refuses a half-set pool
+        and not (1 <= draft_rank <= draft_pool_size)
+    ):
         raise ManifestError(
             f"draft_rank={draft_rank!r} is out of range for draft_pool_size={draft_pool_size!r} "
             "— rank must be between 1 (the pool winner) and the pool size"
@@ -65,6 +69,7 @@ def validate_draft_pool(
             f"pool_succeeded={pool_succeeded!r} is set with no pool membership to attach it to "
             "— it counts members of a pool this manifest does not claim to be in"
         )
+    assert draft_pool_size is not None and draft_rank is not None  # pool_present just checked
     if not 1 <= pool_succeeded <= draft_pool_size:
         raise ManifestError(
             f"pool_succeeded={pool_succeeded!r} is not within 1..{draft_pool_size} — a pool "

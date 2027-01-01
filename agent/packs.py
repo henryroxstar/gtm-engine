@@ -10,6 +10,7 @@ never import ``agent`` (tests/contracts/test_layering.py enforces this).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from gtm_core.packs.loader import PackGraph, load_pack_graph
@@ -64,6 +65,9 @@ def make_executor_from_pack(
     language: str | None = None,
     run_inputs: dict | None = None,
     confine=None,
+    product: str | None = None,
+    node_budget=None,
+    on_progress: Callable[[str, str, int], None] | None = None,
 ) -> StageExecutor:
     """Build a :class:`~agent.pipeline.StageExecutor` driven by a pack's own node metadata.
 
@@ -76,7 +80,11 @@ def make_executor_from_pack(
     ``run_inputs`` are the operator's run inputs (``python -m agent.source_capture`` today). A graph
     that declares ``egress_scope`` gets its scope's gate built HERE, once, before any node runs, so
     a run that cannot be scoped raises :class:`agent.egress_scope.EgressScopeError` before any model
-    call; the one gate is handed to every node's options (its page cap spans the run).
+    call; the one gate is handed to every node's options (its page cap spans the run). ``product`` is the
+    run's own product (a product-scoped pack): a stage-only pack may stage only into it.
+    ``node_budget`` is the backend's per-node budget read (PRD-080 BL-R6), awaited by ``execute_stage``
+    before each node's session is built with the current frontier size (PRD-101 PI-R1.2);
+    ``None`` (the operator path) keeps the session cap.
     """
     scope_gate = (
         build_scope_gate(pack.egress_scope, cfg, profile, run_inputs)
@@ -91,9 +99,12 @@ def make_executor_from_pack(
     )
     prompts = {n.id: n.prompt for n in pack.nodes}
     stage_roles = {n.id: n.model_role for n in pack.nodes}
+    stage_efforts = {n.id: n.effort for n in pack.nodes if n.effort is not None}
     # A10: which nodes declare an irreversible external effect. execute_stage
     # short-circuits those by DECLARATION rather than by the node's name.
-    external_effects = {n.id: n.external_effect for n in pack.nodes if n.external_effect}
+    external_effects: dict[str, str | None] = {
+        n.id: n.external_effect for n in pack.nodes if n.external_effect
+    }
     # A11: which nodes are pack-declared human gates. execute_stage pauses those by
     # DECLARATION too — a gate=true node pauses whether or not its skill emits a
     # ⟦GATE:…⟧ sentinel. See execute_stage's docstring for why this matters.
@@ -103,18 +114,27 @@ def make_executor_from_pack(
     # execute_stage tells them the run id so they can name the file (client issue #245).
     # `dnc_add` was missing until 2026-09-24 — the optout-suppress review node was never told
     # its run id, wrote no draft, and every approval refused with "found none".
+    # A node that declares outputs is told it too: `prospects/run_summary.json` is keyed by it (#415).
     run_id_stages = frozenset(
         n.id
         for n in pack.nodes
-        if n.gate
-        and any(
-            m.external_effect in _RUN_NAMED_DRAFT_EFFECTS and n.id in m.depends_on
-            for m in pack.nodes
+        if n.outputs
+        or (
+            n.gate
+            and any(
+                m.external_effect in _RUN_NAMED_DRAFT_EFFECTS and n.id in m.depends_on
+                for m in pack.nodes
+            )
         )
     )
+    # The files each node must leave behind; execute_stage fails an OK turn without them (#415).
+    required_outputs = {n.id: n.outputs for n in pack.nodes if n.outputs}
 
     # Nodes that resolve contacts wait for the run's contact servers before spending (client issue #337).
     contact_stages = frozenset(n.id for n in pack.nodes if n.skill in _CONTACT_SKILLS)
+    node_mcp_servers = {
+        n.id: frozenset(n.mcp_servers) for n in pack.nodes if n.mcp_servers is not None
+    }
 
     async def _executor(stage_name: str, manifest: dict) -> StageOutcome:
         return await execute_stage(
@@ -124,6 +144,7 @@ def make_executor_from_pack(
             manifest,
             prompts=prompts,
             stage_roles=stage_roles,
+            stage_efforts=stage_efforts,
             usage_sink=usage_sink,
             allowed_skills=allowed_skills,
             external_effects=external_effects,
@@ -134,6 +155,12 @@ def make_executor_from_pack(
             run_note=run_note,
             confine=confine,
             contact_stages=contact_stages,
+            allowed_mcp_servers=node_mcp_servers.get(stage_name),
+            required_outputs=required_outputs,
+            pack_name=pack.pack,
+            pack_product=product,
+            node_budget=node_budget,
+            on_progress=on_progress,
         )
 
     return _executor

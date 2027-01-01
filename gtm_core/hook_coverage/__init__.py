@@ -42,7 +42,6 @@ from .cli import main  # noqa: F401
 # every submodule is imported here, so module-level registrations run on
 # `import <package>` exactly as they did on `import <module>`.
 from .config import (  # noqa: F401
-    _LINTER_DIR,
     EXEMPLARS,
     JACCARD_MAX,
     MAX_NGRAM_EMAILS,

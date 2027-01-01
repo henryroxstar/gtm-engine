@@ -36,6 +36,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal, overload
 
 from gtm_core.sequencer_sends import sequences_in
 
@@ -78,7 +79,15 @@ def read_json(path: Path, what: str):
         ) from exc
 
 
-def count(value, field: str, where: str, *, required: bool = True) -> int | None:
+@overload
+def count(value: object, field: str, where: str, *, required: Literal[True] = True) -> int: ...
+
+
+@overload
+def count(value: object, field: str, where: str, *, required: Literal[False]) -> int | None: ...
+
+
+def count(value: object, field: str, where: str, *, required: bool = True) -> int | None:
     """A counter as the provider types it: a whole number, or its digits as text."""
     if isinstance(value, bool):
         raise PayloadError(f"{where}: {field} is {shown(value)} — a counter is a whole number")
@@ -204,7 +213,8 @@ def figures(row: dict, what: str, *, need_emails: bool) -> StatsFigures:
         raise PayloadError(f"{where}: `prospects` is missing — the join needs prospects[0].total")
     p0 = prospects[0]
     total = count(p0.get("total"), "prospects[0].total", where)
-    name = row.get("sequenceName") if isinstance(row.get("sequenceName"), str) else ""
+    name_raw = row.get("sequenceName")
+    name = name_raw if isinstance(name_raw, str) else ""
     if not need_emails:
         return StatsFigures(row["sequenceId"], name, total, *([None] * 8))
     status = _block(_block(row, "emails", where), "status", where)
@@ -213,7 +223,7 @@ def figures(row: dict, what: str, *, need_emails: bool) -> StatsFigures:
     block = count(status.get("blockBounced"), "emails.status.blockBounced", where, required=False)
     bounced = count(status.get("bounced"), "emails.status.bounced", where, required=False)
     if bounced is None:
-        if None in (soft, hard, block):
+        if soft is None or hard is None or block is None:
             raise PayloadError(f"{where}: emails.status has no bounce counts — not read as zero")
         bounced = soft + hard + block
     return StatsFigures(

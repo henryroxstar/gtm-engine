@@ -15,6 +15,6 @@ SKILL = GTMSkill(
     version="0.1.0",
     phase="3D",
     description=(
-        'Produce a sales leadership view of team pipeline aggregated by rep, stage, and risk profile, highlighting coaching moments and coverage ratios. Trigger when the user says "review team pipeline", "leader view of pipeline", "rep pipeline coverage", or "1:1 pipeline review".'
+        'Produce a sales-leader pipeline view by rep, stage, and risk with coaching moments and coverage. Trigger when the user says "review team pipeline", "leader view of pipeline".'
     ),
 )

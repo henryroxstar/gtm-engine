@@ -94,7 +94,7 @@ def judge_queue(profile: str, content_root: Path | None = None) -> dict[str, dic
     if not files:
         return {}
     out: dict[str, dict] = {}
-    tally: dict[str, int] = {}
+    tally: dict[str, int | str] = {}
     for line in files[-1].read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.strip():
             continue
@@ -108,13 +108,13 @@ def judge_queue(profile: str, content_root: Path | None = None) -> dict[str, dic
         # Counted per ROW, before the per-address fold below. The two denominators differ by
         # one on this campaign (24 rows, 23 addresses) and a page that quotes one under the
         # other's label is the restated-number failure this tally exists to remove.
-        tally["rows"] = tally.get("rows", 0) + 1
+        tally["rows"] = int(tally.get("rows", 0)) + 1
         tally["backend"] = (r.get("backend") or "").strip() or tally.get("backend", "")
         tally["batch"] = max(int(tally.get("batch") or 0), int(r.get("judge_batch") or 0))
         if (r.get("copy_revised") or "").strip():
-            tally["revised"] = tally.get("revised", 0) + 1
+            tally["revised"] = int(tally.get("revised", 0)) + 1
         tally[f"verdict:{(r.get('verdict') or '—').strip()}"] = (
-            tally.get(f"verdict:{(r.get('verdict') or '—').strip()}", 0) + 1
+            int(tally.get(f"verdict:{(r.get('verdict') or '—').strip()}", 0)) + 1
         )
         dest = (r.get("destination") or "—").strip()
         cls = (r.get("defect_class") or "").strip()
@@ -130,7 +130,7 @@ def judge_queue(profile: str, content_root: Path | None = None) -> dict[str, dic
             # Its own name: this once reused `key`, the row's ADDRESS, so every classified row
             # was filed under its class and never reached its account (PS20 P1.7 follow-up).
             class_key = f"class:{dest}|{_normalise_defect(cls)}"
-            tally[class_key] = tally.get(class_key, 0) + 1
+            tally[class_key] = int(tally.get(class_key, 0)) + 1
         if dest == "spec:re-argue":
             # Of the rows routed back to the writer, how many are a defect the operator has
             # ALREADY ruled on rather than an open rewrite. Two classes qualify and both are
@@ -144,9 +144,9 @@ def judge_queue(profile: str, content_root: Path | None = None) -> dict[str, dic
                 if cls in {"no-signal-evidence", "fact-not-earned", "(unclassified)"}
                 else "open"
             )
-            tally[f"reargue:{bucket}"] = tally.get(f"reargue:{bucket}", 0) + 1
+            tally[f"reargue:{bucket}"] = int(tally.get(f"reargue:{bucket}", 0)) + 1
         tally[f"dest:{(r.get('destination') or '—').strip()}"] = (
-            tally.get(f"dest:{(r.get('destination') or '—').strip()}", 0) + 1
+            int(tally.get(f"dest:{(r.get('destination') or '—').strip()}", 0)) + 1
         )
         prev = out.get(key)
         if prev and _JUDGE_RANK.get(prev["verdict"], 0) >= _JUDGE_RANK.get(r.get("verdict"), 0):

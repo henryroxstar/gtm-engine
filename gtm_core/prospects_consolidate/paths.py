@@ -76,6 +76,10 @@ def dnc_cache_path(profile: str, content_root: Path | None = None) -> Path:
 
         ["addr@example.com", ...]
 
+    An empty list also needs a ``source`` that says why it is empty
+    (:func:`gtm_core.suppression.dnc.is_empty_by_fact`). An optional ``provider`` names the
+    sequencer the whole list was read from.
+
     A legacy bare list carries no ``fetched_at``, so it can never satisfy a staleness
     check — under ``require_dnc`` it is rejected as un-datable rather than trusted.
     """

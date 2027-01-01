@@ -1,0 +1,20 @@
+# Deliberate prose shrinks — §R10, enforced by tests/lint/prose_check.py.
+#
+# A change may not reduce a file's comment+docstring word count while adding code lines. That
+# shape is how a file stays under its length ceiling without the ceiling being raised, and what
+# it deletes is the rationale for the code that remains. When the prose is genuinely stale —
+# describing a flag, a path or a failure mode that no longer exists — say so here:
+#
+#   <path>  # YYYY-MM-DD <why the deleted text is no longer true>
+#
+# An entry sanctions the shrink in the change that ADDS it, then becomes history: the guard
+# compares this file against its committed version, so a line written last month licenses
+# nothing today. Nothing here ever goes stale, and nothing here is ever pruned.
+#
+# Append only. Git merges this file with merge=union, so parallel branches never conflict here.
+agent/path_confinement.py  # 2026-11-16 the deleted _CWD_EXTRAS comment said a tenant cwd links .claude and CLAUDE.md for the CLI to read; PRD-078 TI-R22 removed that link (a tenant run loads no project settings from its tree, agent/session.py build_agent_options), and the comment left in its place records the change
+agent/publish.py  # 2026-11-16 byte-pinned by tests/regression/test_one_product_untouched.py, so its deleted comments cannot return; their facts live in the runtime contract's publish-gate section (the scheduling bullet)
+agent/permissions.py  # 2026-11-21 PRD-094 OF-R3 supersedes the denylist-only comment at _classify_bash with agent/shell_egress.py and log-only operator_allowlist.py
+gtm_core/lanes/router.py  # 2026-11-24 PRD-101 moved the content linter out of tests/linter into gtm_core/linters, so the deleted "puts tests/linter on sys.path" wording is no longer true; the rewritten comment states the current reason
+gtm_core/runtime_state_pg.py  # 2026-12-14 PRD-113 Track P release A reads cost_usd_v2 alone, so the deleted "COALESCE(cost_usd_v2, cost_usd)" wording in amonth_cost_total no longer describes the query
+scripts/stg_smoke.py  # 2026-12-30 the deleted docstring lines named the removed scripts/rc_e2e_smoke.py and told the reader to run this on staging, which refuses the native sign-up and the prompt run it makes; the docstring now says so

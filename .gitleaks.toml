@@ -22,3 +22,29 @@ useDefault = true
   # rather than hoisted to conftest because gitleaks scans HISTORY — the literal is in
   # 5 past commits, so removing it from the working tree does not clear the gate.
   regexes = ['''p256-key-derivation''', '''test-secret-key-32-bytes-long-xx''']
+
+  # PRD-103 DG-T2's published golden. Two findings live on this one path and both are suppressed
+  # here rather than in .gitleaksignore, which a contract test pins to exactly one historical entry:
+  #
+  #   * generic-api-key — the `did`/`public_key` fields, a base58 `did:key` P-256 PUBLIC key. High
+  #     entropy is the point of a key; a public one is not a credential, and the entire value of this
+  #     fixture is that a second repo can verify against it.
+  #   * private-key — the key that minted the fixture, in the single historical commit 81d871a0
+  #     (already merged to dev, so it cannot be scrubbed without rewriting a shared branch). It is
+  #     DELETED from the tree, and it was never a credential: it matches no `device_keys` row in any
+  #     environment, so no signature made with it is accepted anywhere and nothing needs rotating.
+  #
+  # This entry is path-scoped, so a real secret dropped anywhere else still fails the gate — but it
+  # does mean gitleaks no longer guards THIS path. The replacement guard is a test, which is both
+  # narrower and harder to ignore: tests/backend/test_device_proof.py asserts the golden carries no
+  # field whose name contains "private" and that the file holds no PEM block at all. Keep it.
+  #
+  # profiles/<tenant>/.rendered_manifest.json — written by agent/onboard/staging.py, it maps each
+  # rendered file to the SHA-256 of its bytes so card_save can make key-scoped edits. The
+  # generic-api-key rule matches `"knowledge/brand/tokens.css": "<64 hex>"` (the key contains
+  # "tokens"). A digest of a file is not a credential. Replacement guard:
+  # tests/lint/test_rendered_manifest_shape.py asserts every value is exactly a SHA-256 hex digest.
+  paths = [
+    '''tests/backend/fixtures/device_decision_payload_golden\.json''',
+    '''profiles/[^/]+/\.rendered_manifest\.json''',
+  ]

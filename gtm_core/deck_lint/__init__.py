@@ -53,7 +53,7 @@ CLI:
 
 from __future__ import annotations
 
-from .api import lint, report, verify_manifest  # noqa: F401
+from .api import lint, lint_pptx, report, verify_manifest  # noqa: F401
 from .catalog import (  # noqa: F401
     COMPONENTS,
     DIAGRAM_COMPONENTS,
@@ -79,6 +79,8 @@ from .parse import (  # noqa: F401
     headmatter,
     parse_slides,
 )
+from .pptx_reader import lint_pptx_geometry, parse_pptx  # noqa: F401
+from .rules_artifact import _d11, _d12, _d13  # noqa: F401
 from .rules_claims import (  # noqa: F401
     _KILLED,
     _OUTCOME,
@@ -212,6 +214,9 @@ __all__ = [
     "GUARDED_GRADIENT_TEXT_CLASSES",
     "lint_theme",
     "lint",
+    "lint_pptx",
+    "parse_pptx",
+    "lint_pptx_geometry",
     "question_bank",
     "guardrails_from",
     "question_slides",

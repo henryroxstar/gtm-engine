@@ -20,4 +20,5 @@ SKILL = GTMSkill(
     description=(
         'Draft an authentic, developer-voiced builder story across LinkedIn and X formats grounded in primary git commits and evidence packs. Trigger when the user says "write the builder story", "draft the journey post", "turn this milestone into content", or after builder evidence approval.'
     ),
+    local_visibility="pack_stage",
 )

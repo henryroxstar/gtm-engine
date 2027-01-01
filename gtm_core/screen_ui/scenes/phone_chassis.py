@@ -148,7 +148,11 @@ def placed(geom: PhoneGeometry, scale: float) -> Placed:
 
 
 def _mix(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
-    return tuple(round(x + (y - x) * t) for x, y in zip(a, b, strict=True))
+    return (
+        round(a[0] + (b[0] - a[0]) * t),
+        round(a[1] + (b[1] - a[1]) * t),
+        round(a[2] + (b[2] - a[2]) * t),
+    )
 
 
 def phone_colors(kit: dict, palette: _Palette) -> PhoneColors:
@@ -156,9 +160,8 @@ def phone_colors(kit: dict, palette: _Palette) -> PhoneColors:
     canvas = _hex_to_rgb(palette.canvas, field="canvas")
     ink = _hex_to_rgb(palette.text, field="text")
     raw = (kit.get("palette") or {}) if isinstance(kit, dict) else {}
-    mark_hex = (
-        raw.get("primary") if isinstance(raw, dict) and raw.get("primary") else palette.accent
-    )
+    primary = raw.get("primary") if isinstance(raw, dict) else None
+    mark_hex = primary if primary else palette.accent
     mark = _hex_to_rgb(mark_hex, field="primary")
     if _logo_background(palette) == "light":
         return PhoneColors(canvas, _mix(ink, canvas, 0.18), ink, ink, mark)
@@ -212,7 +215,9 @@ def chassis(p: Placed, colors: PhoneColors) -> tuple[Image.Image, Image.Image]:
     rgb = Image.new("RGB", outer.size, colors.rim)
     rgb.paste(_GLASS, (0, 0, *outer.size), inner)
     out_size = (p.phone_w + 2 * button_margin(p), p.phone_h)
-    return rgb.resize(out_size, Image.LANCZOS), alpha.resize(out_size, Image.LANCZOS)
+    return rgb.resize(out_size, Image.Resampling.LANCZOS), alpha.resize(
+        out_size, Image.Resampling.LANCZOS
+    )
 
 
 @lru_cache(maxsize=4)
@@ -227,7 +232,7 @@ def screen_mask(p: Placed) -> Image.Image:
     big = Image.new("L", (sw * ss, sh * ss), 0)
     corner = max(1, round(p.phone_w * ss * _BODY_RADIUS_FRAC) - p.bezel * ss)
     ImageDraw.Draw(big).rounded_rectangle((0, 0, sw * ss - 1, sh * ss - 1), radius=corner, fill=255)
-    return big.resize((sw, sh), Image.LANCZOS)
+    return big.resize((sw, sh), Image.Resampling.LANCZOS)
 
 
 @lru_cache(maxsize=4)
@@ -246,7 +251,7 @@ def shadow(p: Placed) -> tuple[Image.Image, int, int]:
         fill=round(255 * 0.30),
     )
     mask = mask.filter(ImageFilter.GaussianBlur(max(1, round(p.phone_h * 0.028) // q)))
-    full = mask.resize((size[0] * q, size[1] * q), Image.BILINEAR)
+    full = mask.resize((size[0] * q, size[1] * q), Image.Resampling.BILINEAR)
     return full, -pad, -pad + round(p.phone_h * 0.022)
 
 

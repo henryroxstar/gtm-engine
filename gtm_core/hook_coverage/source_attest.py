@@ -16,8 +16,12 @@ from __future__ import annotations
 
 import datetime
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from .premise import Premise
+
+if TYPE_CHECKING:
+    from ..signal_obs.registry import Registry
 
 #: A membership first seen longer ago than this is a stale fact, not current evidence.
 MAX_AGE = datetime.timedelta(days=365)
@@ -31,7 +35,7 @@ class AttestContext:
     """What one run knows about its source lists: loaded once, then only read."""
 
     product: str
-    registry: object
+    registry: Registry
     observations: tuple[dict, ...]
     capture_shas: frozenset[str]
     today: datetime.date

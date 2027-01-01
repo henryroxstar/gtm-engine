@@ -198,3 +198,15 @@ def test_kill_switch_keep_pending_updates_off_drops_them(monkeypatch, tmp_path):
     c = _cockpit(tmp_path)
     c._begin_boot()
     assert c.drop_pending_updates is True
+
+
+def test_post_init_binds_the_application_on_the_root(tmp_path):
+    """The PTB post-init hook must not crash on start-up. ``RestartSupport._app`` is a read-only view of
+    the root's ``_app`` (``cockpit/base.py``), so assigning it raised AttributeError and the agent
+    container crash-looped (deploy run 44121414038, 2026-11-17). The hook binds the root instead."""
+    c = _cockpit(tmp_path)
+    c._state = None  # no heartbeat task or watchdog thread in this test
+    app = SimpleNamespace(bot=FakeBot())
+    asyncio.run(c._restart.post_init(app))
+    assert c._app is app
+    assert c._restart._app is app

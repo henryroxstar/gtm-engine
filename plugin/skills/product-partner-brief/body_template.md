@@ -43,7 +43,7 @@ hardcoded company strings** — every fact about "our side" is read here, never 
 - **Brand kit** — the single source for colour and typeface:
   `uv run python -m gtm_core.brandkit --profile <active> [--product <slug>]`.
 - **`profiles/<active>/knowledge/brand-notes.md`** — the "don'ts" only; it declares no colours.
-- **`profiles/<active>/knowledge/product.md`** — what our product actually does, and its **shipped
+- **`product.md`** (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) — what our product actually does, and its **shipped
   vs roadmap** boundary. This boundary is load-bearing: see Step 7.
 - **`profiles/<active>/knowledge/company.md`** — standards posture, certifications, ecosystem
   memberships, published research.
@@ -396,9 +396,12 @@ Do not report done until each of these passes. Check them; do not assume.
 **Run the linter on both artifacts** — it is deterministic and finds what a careful read misses:
 
 ```bash
-uv run python -m tests.linter.partnership_brief_linter <brief>.md --check-links
-uv run python -m tests.linter.partnership_brief_linter <brief>.html --mode html
+uv run python -m gtm_core.linters.partnership_brief_linter <brief>.md
+uv run python -m gtm_core.linters.partnership_brief_linter <brief>.html --mode html
 ```
+
+`--check-links` (a HEAD request to every URL in the brief) is an operator-run step only: a hosted run has no
+shell egress, so the flag is refused there and the links are verified by hand or by the operator afterwards.
 
 Zero ERRORs is the bar. **Expect it to find real problems in a draft you believe is finished** —
 on the brief this skill was derived from, it caught an uncited statistic and four unscoped

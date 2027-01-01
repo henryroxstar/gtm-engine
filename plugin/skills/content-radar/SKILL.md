@@ -9,6 +9,8 @@ metadata:
   version: "0.2.0"
   phase: "1"
   capability_tier: pipeline
+  local_visibility: pack_stage
+  recommended_role: brain_radar
 ---
 
 # Content Radar
@@ -137,7 +139,7 @@ After ranking, compare the top clusters against the existing hook bank to surfac
 should enter the library as candidates. Read the current hooks:
 
 ```bash
-python -m gtm_core.hooks list --profile <active> --include-candidates
+python -m gtm_core.hooks list --profile <active> [--product <slug>] --include-candidates
 ```
 
 For each top cluster, ask: **does this signal support a new hook angle that is not already covered by
@@ -147,11 +149,11 @@ a proven/test/candidate hook?** A candidate is warranted when:
 - The angle is on-narrative for the active company's pillars.
 - The angle is distinct from every existing `angle` (not a paraphrase).
 
-When all three hold, propose a candidate hook and persist it to `profiles/<active>/knowledge/hooks.toml`
+When all three hold, propose a candidate hook and persist it to `hooks.toml` (`python -m gtm_core.resolve_knowledge hooks.toml --profile <active> [--product <slug>]`)
 with `status = "candidate"`:
 
 ```bash
-python -m gtm_core.hooks add-candidate --profile <active> --content-root content/<active> \
+python -m gtm_core.hooks add-candidate --profile <active> [--product <slug>] --content-root content/<active> \
   --json '{
     "id": "<kebab-case-hook-id>",
     "angle": "<one-sentence hook angle>",
@@ -164,17 +166,39 @@ python -m gtm_core.hooks add-candidate --profile <active> --content-root content
   }'
 ```
 
+For a second product with no `hooks.toml` of its own, the command refuses (`product-file-missing`)
+rather than write into the company's bank. Report the refusal and the candidate's angle; do not
+retry without `--product`.
+
 Rules for the payload:
 
 - `id` must be kebab-case, unique across the bank, and stable.
 - `formats` should include every format the angle could plausibly take; do not guess performance.
 - `payoff_promise` is a placeholder — the operator refines it when promoting to `test`.
 - `source_signal` must name the cluster and the evidence so the provenance is reviewable. For an
-  X-native angle, you may additionally cite a structure from `docs/x-tweet-patterns.md` in
+  X-native angle, you may additionally cite a structure from `docs/playbooks/x-tweet-patterns.md` in
   `source_signal` (e.g. `pattern=harsh-truth`) as a suggestion — the pattern name is taxonomy only,
   the angle text stays original. `add-candidate` writes no `opening_beats`, so `pattern_id` itself
   is not set here; it is chosen and written on the beat when the operator promotes the candidate
   and content-studio drafts it.
+
+**Annotate every candidate with its HAS read and a visual concept** (from the VFX reference pack:
+[`docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md`](../../../docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md)
+sections 6.2 and 7.1), so the carousel or video that later picks the hook inherits a concrete
+visual instead of starting from a blank page. Add one short clause to `source_signal` and the same
+line under the cluster in the digest:
+
+- **HAS filter** — **Hack**: the shortcut, surprise or contrarian claim that stops the scroll.
+  **Authenticity**: the lived proof only this company can state (a real metric, a mistake, a
+  customer fact from `profiles/<active>/knowledge/`). **Solution**: the one concrete action the
+  reader can take. Write what the signal gives for each; if one is missing, write `missing` rather
+  than inventing it, and say so to the operator.
+- **Visual concept** — a suggested **Symbolic Object** (one physical thing that stands for the
+  problem or the fix) or, for a dry topic with no obvious prop, a **Visual Interrupt** (an
+  unexpected high-contrast image that bridges into the lesson). One line, no more.
+
+Example `source_signal` tail: `HAS: H=<shortcut> · A=<lived proof> · S=<one action>; visual:
+Symbolic Object=<object>`.
 
 Candidates **never enter rotation** until an operator promotes them to `test`. If a cluster matches an
 existing candidate, do not duplicate it. Log any candidates you add in the run manifest outputs under

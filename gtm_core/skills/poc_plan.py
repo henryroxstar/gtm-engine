@@ -17,6 +17,6 @@ SKILL = GTMSkill(
     version="0.1.0",
     phase="5",
     description=(
-        'Turn a proposed solution into a time-boxed proof of concept with pass/fail criteria, a named verifier per criterion, exit criteria, and a technical-win memo. Trigger when the user says "plan a POC for [company]", "pilot plan", "proof of concept scope", or "what would a trial look like for [account]".'
+        'Scope a time-boxed POC with pass/fail criteria, named verifiers, exit criteria, and win memo. Trigger when the user says "plan a POC for [company]", "pilot plan", "proof of concept scope".'
     ),
 )

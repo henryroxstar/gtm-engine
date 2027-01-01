@@ -359,8 +359,9 @@ def test_set_identity_value_verify_failure_leaves_file_untouched(identity_kit_pa
     import gtm_core.brandkit as bk
 
     before = identity_kit_path.read_text(encoding="utf-8")
-    # Force the verify step to see a different value than what was written.
-    monkeypatch.setattr(bk, "lookup", lambda kit, key: "a completely different value")
+    # Force the verify step to see a different value than what was written. Batch 6.9:
+    # set_identity_value reads lookup in brandkit.identity now — patch the usage site.
+    monkeypatch.setattr(bk.identity, "lookup", lambda kit, key: "a completely different value")
     with pytest.raises(ValueError, match="verify failed"):
         set_identity_value(identity_kit_path, "identity.soul_id", "chr_1")
     assert identity_kit_path.read_text(encoding="utf-8") == before

@@ -33,9 +33,10 @@ import shutil
 import subprocess  # nosec B404 — git log orchestration, arg list only, never shell=True
 import sys
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path, PurePosixPath
 
+from . import fsio
 from .paths import PathConfig, resolve_profiles_root
 
 # --- what counts as a managed knowledge topic --------------------------------
@@ -336,20 +337,24 @@ def read_meta(path: Path, knowledge_dir: Path, *, prefix: str = "") -> Knowledge
 
 
 def refreshed_date(path: Path) -> date | None:
-    """The ``refreshed`` frontmatter date of a knowledge file, or None if absent/invalid.
+    """The ``refreshed`` frontmatter date of a knowledge file (or leading ``# refreshed: YYYY-MM-DD``
+    header on ``.toml``/``.txt``), or None if absent/invalid.
 
-    The narrow read used by ``agent.readiness`` to prefer the authoritative human vintage over
-    filesystem mtime — takes a bare path, no knowledge-dir context needed."""
+    The narrow read used by ``agent.readiness`` and ``gtm_core.profile_readiness`` to prefer the
+    authoritative human vintage over filesystem mtime — takes a bare path, no knowledge-dir context needed."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    raw, _ = parse_frontmatter(text)
-    stamp = raw.get("refreshed")
-    if not stamp:
-        return None
+    if path.suffix in (".toml", ".txt"):
+        m = re.search(
+            r"(?m)^#\s*refreshed:\s*(\d{4}-\d{2}-\d{2})\b", "\n".join(text.splitlines()[:10])
+        )
+        stamp = m.group(1) if m else None
+    else:
+        stamp = parse_frontmatter(text)[0].get("refreshed")
     try:
-        return date.fromisoformat(stamp)
+        return date.fromisoformat(stamp) if stamp else None
     except ValueError:
         return None
 
@@ -359,9 +364,7 @@ def due_date(meta: KnowledgeMeta) -> date | None:
     if meta.refreshed is None or meta.review is None:
         return None
     days = REVIEW_CADENCE_DAYS.get(meta.review)
-    if days is None:  # evergreen
-        return None
-    return meta.refreshed + _days(days)
+    return None if days is None else meta.refreshed + timedelta(days=days)
 
 
 def status_of(meta: KnowledgeMeta, today: date) -> str:
@@ -379,15 +382,7 @@ def status_of(meta: KnowledgeMeta, today: date) -> str:
     # (e.g. 14d) isn't reported "due-soon" from the moment it's refreshed. No effect on ≥30d.
     cadence_days = REVIEW_CADENCE_DAYS.get(meta.review or "") or DUE_SOON_WINDOW_DAYS
     window = min(DUE_SOON_WINDOW_DAYS, cadence_days // 2)
-    if today >= due - _days(window):
-        return "due-soon"
-    return "fresh"
-
-
-def _days(n: int):
-    from datetime import timedelta
-
-    return timedelta(days=n)
+    return "due-soon" if today >= due - timedelta(days=window) else "fresh"
 
 
 def managed_roots(profiles_root: Path, profile: str) -> list[tuple[Path, str]]:
@@ -476,7 +471,7 @@ def seed_file(path: Path, knowledge_dir: Path, repo_root: Path, *, prefix: str =
         f"review: {default_review(rel)}\n"
         "---\n"
     )
-    path.write_text(block + text, encoding="utf-8")
+    fsio.atomic_write_text(path, block + text)
     return True
 
 
@@ -578,7 +573,7 @@ def main(argv: list[str] | None = None) -> int:
                         "review": m.review,
                         "source": m.source,
                         "owner": m.owner,
-                        "due": due_date(m).isoformat() if due_date(m) else None,
+                        "due": due.isoformat() if (due := due_date(m)) else None,
                     }
                     for m, status in rows
                 ],

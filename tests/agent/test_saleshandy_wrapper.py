@@ -53,7 +53,7 @@ def test_no_send_activate_or_delete_tool_is_exposed():
 
     # DNC is a suppression control the brain READS and obeys — never one it edits.
     # An add/remove tool would let the brain un-suppress someone who opted out, which
-    # is a compliance failure, not merely a permissions one (docs/email-compliance.md).
+    # is a compliance failure, not merely a permissions one (docs/playbooks/email-compliance.md).
     for name in (
         "add_dnc_items",
         "remove_dnc_items",
@@ -88,7 +88,7 @@ def test_step_variants_path_cannot_be_steered_by_an_id():
         seen.append(path)
         return "[]"
 
-    with patch.object(server, "_call", _fake_call):
+    with patch.object(server.transport, "_call", _fake_call):
         asyncio.run(server._get_step_variants_request("k", "seq/../dnc", "st?x=1"))
     assert seen == ["/sequences/seq%2F..%2Fdnc/steps/st%3Fx%3D1"]
 
@@ -148,7 +148,7 @@ def test_get_inbox_threads_calls_the_documented_endpoint():
         seen.append((method, path, kwargs.get("params"), kwargs.get("json_body")))
         return "[]"
 
-    with patch.object(server, "_call", _fake_call):
+    with patch.object(server.transport, "_call", _fake_call):
         asyncio.run(server.get_inbox_threads(search="acme", page=2, page_size=50))
 
     ((method, path, params, body),) = seen
@@ -166,7 +166,7 @@ def test_get_thread_calls_the_documented_endpoint():
         seen.append((method, path))
         return "[]"
 
-    with patch.object(server, "_call", _fake_call):
+    with patch.object(server.transport, "_call", _fake_call):
         asyncio.run(server.get_thread("t1"))
 
     assert seen == [("GET", "/unified-inbox/emails/t1")]
@@ -214,17 +214,20 @@ def _decorated_tool_names() -> set[str]:
     import ast
     from pathlib import Path
 
-    tree = ast.parse(Path(server.__file__).read_text(encoding="utf-8"))
+    # PI-R4.1: server.py became a package — the registrations live in its submodules,
+    # so scan every module file, not just the barrel __init__.
     names = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
-            continue
-        for dec in node.decorator_list:
-            func = dec.func if isinstance(dec, ast.Call) else dec
-            attr = getattr(func, "attr", None)
-            value = getattr(func, "value", None)
-            if attr == "tool" and getattr(value, "id", None) == "mcp":
-                names.add(node.name)
+    for path in sorted(Path(server.__file__).parent.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
+                continue
+            for dec in node.decorator_list:
+                func = dec.func if isinstance(dec, ast.Call) else dec
+                attr = getattr(func, "attr", None)
+                value = getattr(func, "value", None)
+                if attr == "tool" and getattr(value, "id", None) == "mcp":
+                    names.add(node.name)
     return names
 
 
@@ -265,13 +268,13 @@ def test_the_two_new_tools_are_get_requests():
 
     import asyncio
 
-    original = server._call
-    server._call = fake_call
+    original = server.transport._call
+    server.transport._call = fake_call
     try:
         asyncio.run(server.get_unibox_categories())
         asyncio.run(server.get_outcomes())
     finally:
-        server._call = original
+        server.transport._call = original
     assert [m for m, _p, _k in seen] == ["GET", "GET"]
     assert seen[0][1] == "/unibox/categories"
     assert seen[1][1] == "/unified-inbox/outcome"
@@ -288,13 +291,13 @@ def test_category_ids_rides_in_the_inbox_filter_body():
 
     import asyncio
 
-    original = server._call
-    server._call = fake_call
+    original = server.transport._call
+    server.transport._call = fake_call
     try:
         asyncio.run(server.get_inbox_threads(category_ids=[11, 13]))
         asyncio.run(server.get_inbox_threads())
     finally:
-        server._call = original
+        server.transport._call = original
     assert seen[0][2]["categoryIds"] == [11, 13]
     # ...and omitted entirely when not asked for, so an unfiltered sweep is unchanged.
     assert "categoryIds" not in seen[1][2]

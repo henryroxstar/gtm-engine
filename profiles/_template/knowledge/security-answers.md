@@ -6,8 +6,8 @@ triggers: regulatory-update,product-release
 ---
 # Security answers — the evidence pack
 
-Replace this file with your own answers. It is the **only** source `security-review` may answer
-from: a questionnaire row with no entry here is refused and routed to a named owner, never
+Replace this file with your own answers. It is the **only** place a security
+questionnaire is answered from: a question with no entry here is passed to a named person, never
 answered from general knowledge about how systems like yours usually work. A plausible answer to a
 security questionnaire is a written representation to a customer's risk function, and the person
 who signs it is not the one who wrote it.

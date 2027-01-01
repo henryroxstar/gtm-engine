@@ -15,6 +15,7 @@ SKILL = GTMSkill(
     version="0.1.0",
     phase="3",
     description=(
-        'Safely scan and refresh stale knowledge pack topics from web sources, staging candidate updates for human promotion. Trigger when the user says "refresh knowledge", "refresh the knowledge pack", "update stale knowledge", "what knowledge is due", or "run the knowledge refresh".'
+        'Scan and refresh stale knowledge pack topics from web sources for human promotion. Not for weekly news. Trigger when the user says "refresh knowledge", "update stale knowledge".'
     ),
+    recommended_effort="low",
 )

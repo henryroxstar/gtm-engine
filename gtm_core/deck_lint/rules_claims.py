@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from .model import ERROR, WARN, Finding, Slide
-from .text import _STYLE_BLOCK, _squash, _text_of
+from .text import _full_slide_text, _squash
 
 # ══════════════════════════════════════════════════════════════════════════════════════
 # D3 — dossier guardrails
@@ -31,7 +31,7 @@ UNIVERSAL_BANS: tuple[tuple[str, str], ...] = (
         "the product produces evidence; it is not itself certified — say 'evidence for X'",
     ),
     (
-        r"\bdecentrali[sz]ed identity\b|\bverifiable credential\b|\bDIDs?\b",
+        r"\bdecentrali[sz]ed identity\b|\bverifiable credential\b|(?-i:\bDIDs?\b)|\bdid:[a-z0-9-]+\b",
         "vocabulary ban: say 'its own verified identity', 'who vouched for it'",
     ),
 )
@@ -44,7 +44,7 @@ def _d3(slides: list[Slide], extra: list[tuple[str, str]]) -> list[Finding]:
         for slide in slides:
             if "D3" in slide.suppressed:
                 continue
-            hit = rx.search(_text_of(_STYLE_BLOCK.sub("", slide.body)))
+            hit = rx.search(_full_slide_text(slide))
             if hit:
                 out.append(Finding("D3", "guardrail", ERROR, slide.index, hit.group(0), fix))
     return out
@@ -87,8 +87,7 @@ def _d4(slides: list[Slide], corpus: str | None) -> list[Finding]:
     for slide in slides:
         if "D4" in slide.suppressed:
             continue
-        body = _STYLE_BLOCK.sub("", slide.body)
-        text = _text_of(body)
+        text = _full_slide_text(slide)
 
         hit = _OUTCOME.search(text)
         if hit and not _PRECEDENT.search(slide.notes):
@@ -118,14 +117,15 @@ def _d4(slides: list[Slide], corpus: str | None) -> list[Finding]:
                 )
             )
 
-        if _REGULATOR.search(text) and not _VOLUNTARY.search(slide.notes):
+        regulator = _REGULATOR.search(text)
+        if regulator and not _VOLUNTARY.search(slide.notes):
             out.append(
                 Finding(
                     "D4",
                     "regulatory status",
                     ERROR,
                     slide.index,
-                    _REGULATOR.search(text).group(0),
+                    regulator.group(0),
                     "a slide citing a framework must carry its binding status in the notes "
                     "(voluntary / non-binding / no deadline) so the room is never oversold",
                 )

@@ -85,6 +85,6 @@ def render_still_push_frames(
             ch = cw / out_ratio
         cx, cy = src.width / 2, src.height / 2
         box = (round(cx - cw / 2), round(cy - ch / 2), round(cx + cw / 2), round(cy + ch / 2))
-        frames.append(src.resize((w, h), Image.LANCZOS, box=box))
+        frames.append(src.resize((w, h), Image.Resampling.LANCZOS, box=box))
 
     return _write_frames(frames, out_dir, prefix="still-push")

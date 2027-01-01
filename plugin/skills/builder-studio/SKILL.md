@@ -9,6 +9,7 @@ metadata:
   version: "0.5.0"
   phase: "journey-m2"
   capability_tier: core
+  local_visibility: pack_stage
 ---
 # Builder Studio
 
@@ -43,7 +44,7 @@ safe-to-share violation.
   asset at that segment; otherwise pick the closest persona and say which you chose. When
   `audience-psychology.md` is present, use its per-persona block to pick an angle the reader
   *feels* — but stay inside the founder-fit tags: never lead with a **do-not-drive** angle, and
-  honour each **partial** angle's stated constraint (`docs/audience-psychology-method.md`).
+  honour each **partial** angle's stated constraint (`docs/playbooks/audience-psychology-method.md`).
 
 ## Step 0b — Trend tie-in (mandatory outcome, free — no metered calls)
 
@@ -74,13 +75,13 @@ strengthens the hook.
 
 Follow the voice guide exactly. No fluff. No banned words.
 
-**Hook — use `docs/hook-craft.md`.** Produce **three candidates across distinct archetypes**, each
+**Hook — use `docs/playbooks/hook-craft.md`.** Produce **three candidates across distinct archetypes**, each
 grounded in a real detail from the evidence pack (no invented specificity — the hook rides the
 Step 4b claim check). Present all three at Step 5 as an operator choice; never silently pick one.
 
 ```
 Hook (≤ 140 chars):
-  → An archetype from docs/hook-craft.md (shipped-artifact, counterintuitive-decision, named-number, …).
+  → An archetype from docs/playbooks/hook-craft.md (shipped-artifact, counterintuitive-decision, named-number, …).
   → Not a question. Not "I'm excited to share…". Passes prose-craft (no em dash, no banned words).
   → Example: "I gave my content engine a git log reader. It now writes posts about itself."
 
@@ -225,7 +226,7 @@ Everything in the brief must trace to the evidence pack — no invented componen
 ### LinkedIn asset: platform + prose-quality lint
 
 Resolve the profile ban list, then lint. The prose-quality (human-voice) checks run automatically
-as advisory warnings — `docs/prose-craft.md`:
+as advisory warnings — `docs/playbooks/prose-craft.md`:
 
 ```bash
 BANS=$(python -m gtm_core.resolve_knowledge voice-bans.txt --profile <active>)

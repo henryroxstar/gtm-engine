@@ -14,6 +14,7 @@ ledger rows still carry every run.
 from __future__ import annotations
 
 import os
+import secrets
 import subprocess
 import time
 from pathlib import Path
@@ -38,7 +39,7 @@ def notify(tmp_path):
 
     state = tmp_path / "state"
 
-    def run(job: str, result: str, **env: str) -> subprocess.CompletedProcess:
+    def run(job: str, result: str, *extra: str, **env: str) -> subprocess.CompletedProcess:
         merged = {
             **os.environ,
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
@@ -48,7 +49,7 @@ def notify(tmp_path):
             **env,
         }
         return subprocess.run(
-            ["bash", str(NOTIFY), job, result], env=merged, capture_output=True, text=True
+            ["bash", str(NOTIFY), job, result, *extra], env=merged, capture_output=True, text=True
         )
 
     def pings() -> list[str]:
@@ -146,3 +147,104 @@ def test_the_ping_still_carries_job_result_and_the_journalctl_hint(notify):
     assert "gtm-optout-watch" in body
     assert "exit-code" in body
     assert "journalctl" in body
+
+
+# ── PRD-087 BR-T33: a ping says why, and a passing drill says so ─────────────
+#
+# BR-R13. Every failure used to reach the phone as the same words ("Result: exit-code"). With a
+# third argument, a detail file, the ping carries its first line as the reason, sanitised so
+# Telegram's Markdown cannot reject it. Without one, the message is byte-identical to before. A
+# success is silent unless the unit sets GTM_NOTIFY_SUCCESS=1 and the detail file says something.
+
+#: What the client was handed for a two-argument failure before BR-R13 (captured 2026-11-17).
+_TWO_ARGUMENT_PING = (
+    "-s -o /dev/null https://api.telegram.org/bottest-token/sendMessage -d chat_id=42 "
+    "-d text=⚠️ *GTM VPS — job failed*%0A*Job:* `gtm-optout-watch`%0A*Result:* exit-code"
+    "%0ACheck: `journalctl -u gtm-optout-watch -n 50` -d parse_mode=Markdown"
+)
+
+
+def _why(body: str) -> str:
+    return body.split("*Why:* `", 1)[1].split("`", 1)[0]
+
+
+def test_br_t33_ping_carries_the_reason_and_a_passing_drill_says_so(notify, tmp_path):
+    run, pings = notify
+
+    # Two arguments: today's message, byte for byte.
+    run("gtm-optout-watch", "exit-code")
+    assert pings() == [_TWO_ARGUMENT_PING]
+
+    # A failure with a detail file: its first line, inside a code span.
+    detail = tmp_path / "last-summary"
+    reason = (
+        "restore-check stale: newest gtm-db snapshot is 30.0 h old (limit 26 h). "
+        "Next: systemctl status gtm-backup-nightly.timer"
+    )
+    detail.write_text(reason + "\nsecond line\n")
+    token = secrets.token_hex(16)
+    r = run("gtm-restore-check", "exit-code", str(detail), TELEGRAM_BOT_TOKEN=token)
+    assert f"*Why:* `{reason}`" in pings()[-1], pings()[-1]
+    assert "second line" not in pings()[-1]
+    assert pings()[-1].startswith(f"-s -o /dev/null https://api.telegram.org/bot{token}/")
+    assert token not in r.stdout + r.stderr, "the bot token must never be printed"
+
+    # Sanitising: a backtick, `*`, `&` and a carriage return become `?`; 400 characters cut at 300.
+    detail.write_text("a`b*c&d\re" + "x" * 400 + "\n")
+    run("gtm-backup-freshness", "exit-code", str(detail))
+    why = _why(pings()[-1])
+    assert why.startswith("a?b?c?d?e") and len(why) == 300, why
+
+    # A missing or empty detail file says so.
+    run("gtm-prune-dumps", "exit-code", str(tmp_path / "absent"))
+    assert "*Why:* (no detail file)" in pings()[-1]
+    empty = tmp_path / "empty"
+    empty.write_text("")
+    run("gtm-backup-nightly", "exit-code", str(empty))
+    assert "*Why:* (no detail file)" in pings()[-1]
+
+    # Success: one ✅ line only with GTM_NOTIFY_SUCCESS=1 and a detail that says something.
+    sent = len(pings())
+    passed = tmp_path / "passed"
+    passed.write_text("restore-check ok: snapshot 3.1 h old, 41 tables, restore 212 s\n")
+    run("gtm-restore-check", "success", str(passed), GTM_NOTIFY_SUCCESS="")
+    assert len(pings()) == sent, "success without GTM_NOTIFY_SUCCESS=1 stays silent"
+    run("gtm-restore-check", "success", str(passed), GTM_NOTIFY_SUCCESS="1")
+    assert len(pings()) == sent + 1
+    assert "job ok" in pings()[-1] and "restore 212 s" in pings()[-1], pings()[-1]
+    run("gtm-restore-check", "success", str(empty), GTM_NOTIFY_SUCCESS="1")
+    assert len(pings()) == sent + 1, "an empty detail file sends nothing on success"
+
+    # The stamp is cleared on success as before: the next failure of that job alerts.
+    run("gtm-restore-check", "exit-code", str(detail))
+    assert len(pings()) == sent + 2
+
+
+def test_a_new_reason_within_the_window_alerts_and_the_same_one_does_not(notify, tmp_path):
+    """Red team M-4: a drill `stale` and then, re-run by hand within 6 h, `cannot-decrypt` are both
+    `exit-code`, so the second ping was dropped. The reason is part of the cooldown key now;
+    digits are not, so the same failure with a new number stays one ping."""
+    run, pings = notify
+    detail = tmp_path / "restore-check.last"
+    detail.write_text(
+        "restore-check stale: newest gtm-db snapshot is 73.2 h old (limit 26 h). "
+        "Next: systemctl status gtm-backup-nightly.timer\n"
+    )
+    run("gtm-restore-check", "exit-code", str(detail))
+    assert len(pings()) == 1
+    detail.write_text(
+        "restore-check stale: newest gtm-db snapshot is 74.1 h old (limit 26 h). "
+        "Next: systemctl status gtm-backup-nightly.timer\n"
+    )
+    run("gtm-restore-check", "exit-code", str(detail))
+    assert len(pings()) == 1, "the same reason with a new number is the same failure"
+    detail.write_text(
+        "restore-check cannot-decrypt: the restored credential did not decrypt with the "
+        "separately held vault key. Next: compare key fingerprints\n"
+    )
+    run("gtm-restore-check", "exit-code", str(detail))
+    assert len(pings()) == 2, pings()
+    assert "cannot-decrypt" in pings()[-1] and "still failing" not in pings()[-1]
+    # And that new reason is now the one in cooldown.
+    run("gtm-restore-check", "exit-code", str(detail))
+    assert len(pings()) == 2, pings()

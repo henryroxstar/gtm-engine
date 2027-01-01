@@ -61,3 +61,95 @@ visual_hook = "kinetic_typography_hook"
 caption_voice = "concise_operator"
 max_spend_credits = 5
 
+# --- Optional VFX presets (PRD-077 R4) -------------------------------------------------------
+# Each carries a [presets.<name>.vfx] table: archetype_family (A1..A12), default_recipe (one of the
+# production.vfx recipes), hook_window_s (0 < s <= 3.0), requires_clean_plate (bool), visual_path.
+# The format taxonomy is docs/reference/vfx-content-strategies/viral-vfx-format-taxonomy.md.
+
+[presets.vfx-clone-debate]
+name = "VFX Clone Debate"
+description = "One presenter argues both sides of a trade-off as two locked-off clones in one frame"
+cover = "split_frame_two_selves"
+outlier_structure = "clone_debate_reversal"
+slot_schema = ["clone_a_claim", "clone_b_rebuttal", "evidence_beat", "verdict_cta"]
+cheapest_medium = "video_required"
+capture_mode = "live_action"
+invariant = "locked_off_tripod_matched_light"
+broll_list = ["empty_plate", "evidence_cutaway", "verdict_card"]
+sampling_curve = "2,1,1,1"
+visual_hook = "two_clones_mid_argument"
+caption_voice = "debate_second_person"
+max_spend_credits = 20
+
+[presets.vfx-clone-debate.vfx]
+archetype_family = "A1"
+default_recipe = "split_mask_clone"
+hook_window_s = 2.5
+requires_clean_plate = true
+visual_path = "visual_interrupt"
+
+[presets.vfx-symbolic-object-appear]
+name = "VFX Symbolic Object Appears"
+description = "A prop that stands for the thesis snaps into a clean plate on the first beat"
+cover = "symbolic_object_closeup"
+outlier_structure = "object_snap_thesis_proof"
+slot_schema = ["empty_plate", "object_appears", "thesis_line", "proof_beat", "cta"]
+cheapest_medium = "video_required"
+capture_mode = "live_action"
+invariant = "locked_off_tripod_clean_plate"
+broll_list = ["empty_plate", "object_macro", "proof_screen"]
+sampling_curve = "2,1,1,1,1"
+visual_hook = "object_snaps_into_frame"
+caption_voice = "concise_operator"
+max_spend_credits = 20
+
+[presets.vfx-symbolic-object-appear.vfx]
+archetype_family = "A2"
+default_recipe = "clean_plate_appear"
+hook_window_s = 2.0
+requires_clean_plate = true
+visual_path = "symbolic_object"
+
+[presets.vfx-walkby-thesis-reveal]
+name = "VFX Walk-By Thesis Reveal"
+description = "The presenter walks past a line of text that sits behind them, revealing the thesis"
+cover = "walkby_text_reveal"
+outlier_structure = "occluded_text_sandwich_reveal"
+slot_schema = ["walk_in", "text_revealed", "thesis_expand", "proof_beat", "cta"]
+cheapest_medium = "video_required"
+capture_mode = "live_action"
+invariant = "locked_off_tripod_matched_light"
+broll_list = ["empty_plate", "text_plate", "proof_screen"]
+sampling_curve = "2,1,1,1,1"
+visual_hook = "text_wiped_in_by_walkby"
+caption_voice = "authoritative_narrator"
+max_spend_credits = 20
+
+[presets.vfx-walkby-thesis-reveal.vfx]
+archetype_family = "A3"
+default_recipe = "occluded_text_sandwich"
+hook_window_s = 2.5
+requires_clean_plate = true
+visual_path = "visual_interrupt"
+
+[presets.vfx-screen-popout-demo]
+name = "VFX Screen Pop-Out Demo"
+description = "A product screen blends out of the display into the room as a lit portal"
+cover = "screen_portal_glow"
+outlier_structure = "screen_popout_demo_proof"
+slot_schema = ["screen_idle", "portal_opens", "feature_demo", "proof_beat", "cta"]
+cheapest_medium = "video_required"
+capture_mode = "rendered"
+invariant = "dark_room_screen_glow"
+broll_list = ["screen_recording", "portal_overlay", "proof_screen"]
+sampling_curve = "2,1,1,1,1"
+visual_hook = "screen_light_spills_into_room"
+caption_voice = "instructional_second_person"
+max_spend_credits = 20
+
+[presets.vfx-screen-popout-demo.vfx]
+archetype_family = "A8"
+default_recipe = "screen_blend_portal"
+hook_window_s = 2.5
+requires_clean_plate = false
+visual_path = "symbolic_object"

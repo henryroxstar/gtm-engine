@@ -48,7 +48,7 @@ across two releases. Nothing caught it because every gate downstream trusts the 
 So this file also asserts the tier from the other side: a skill whose body invokes a paid
 GENERATION verb must resolve `oss = "private"`. The escape hatch is an explicit
 `[skills.<name>] oss = "public"` in gating.toml, which already requires a `reason` — that is how
-`airq-scan` (technically PRODUCTION, sold free, shipped public by founder decision) passes. The
+`airq-scan` (technically PRODUCTION, shipped public on purpose) passes. The
 point is that shipping a generation body becomes a decision someone wrote down, rather than a
 by-product of a tier nobody checked.
 
@@ -65,6 +65,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 ALLOWLIST = Path(__file__).with_name("manifest_prose_allow.txt")
+BUDGET_ALLOWLIST = Path(__file__).with_name("description_budget_allowlist.txt")
 
 #: A description above this is over budget whatever it contains — the blunt backstop for
 #: verbose prose that dodges both patterns above.
@@ -73,6 +74,12 @@ ALLOWLIST = Path(__file__).with_name("manifest_prose_allow.txt")
 #: are decoupled from interface contracts (now cleanly in body_template.md under `## Interface Contract`)
 #: and capped at 500 characters to prevent context window saturation in AI agents and Antigravity.
 MAX_DESCRIPTION_CHARS = 500
+#: PRD-093 GM-R2: public+private per-skill cap (unless grandfathered in description_budget_allowlist.txt)
+#: and whole-catalog ceiling across all manifests.
+#: PRD-093 Phase C: `auto`-visible entry-point skills are capped at 200 chars.
+AUTO_SKILL_DESCRIPTION_CAP = 200
+DEFAULT_SKILL_DESCRIPTION_CAP = 300
+MAX_CATALOG_DESCRIPTION_CHARS = 20_000
 
 #: An ISO date, or a "we checked this on..." phrasing followed by a year. Both forms appear
 #: in the prose this rule exists to move.
@@ -124,7 +131,7 @@ def scan_tier_mismatch(repo: Path) -> list[str]:
     overrides = policy.get("skills", {})
     private = private_skill_names(repo)
     findings: list[str] = []
-    for name, path, _tier, _desc in iter_manifests(repo):
+    for name, path, _tier, _desc, _vis in iter_manifests(repo):
         body = repo / "plugin" / "skills" / name / "body_template.md"
         if not body.is_file():
             continue
@@ -172,7 +179,7 @@ def private_skill_names(repo: Path) -> set[str]:
     private_tiers = set(policy.get("defaults", {}).get("oss_private_tiers", ["production"]))
     overrides = policy.get("skills", {})
     names: set[str] = set()
-    for name, _path, tier, _desc in iter_manifests(repo):
+    for name, _path, tier, _desc, _vis in iter_manifests(repo):
         override = overrides.get(name, {})
         if "oss" in override:
             if override["oss"] == "private":
@@ -183,7 +190,7 @@ def private_skill_names(repo: Path) -> set[str]:
 
 
 def iter_manifests(repo: Path):
-    """Yield `(name, path, capability_tier, description)` for every skill manifest."""
+    """Yield `(name, path, capability_tier, description, local_visibility)` for every skill manifest."""
     for path in sorted((repo / "gtm_core" / "skills").glob("*.py")):
         if path.name.startswith("_") or path.name in {"base.py", "registry.py", "codegen.py"}:
             continue
@@ -202,19 +209,27 @@ def iter_manifests(repo: Path):
             name = kw.get("name")
             desc = kw.get("description")
             tier = kw.get("capability_tier")
+            vis = kw.get("local_visibility")
             if not isinstance(name, ast.Constant) or not isinstance(desc, ast.Constant):
+                continue
+            if not isinstance(name.value, str) or not isinstance(desc.value, str):
                 continue
             # `Tier.PRODUCTION` -> "production". Adjacent string literals inside the
             # parenthesised description are folded into one Constant by the parser.
             tier_value = tier.attr.lower() if isinstance(tier, ast.Attribute) else ""
-            yield name.value, path, tier_value, desc.value
+            vis_value = (
+                vis.value
+                if isinstance(vis, ast.Constant) and isinstance(vis.value, str)
+                else "auto"
+            )
+            yield name.value, path, tier_value, desc.value, vis_value
 
 
 def scan(repo: Path) -> list[str]:
     allow = load_allowlist()
     private = private_skill_names(repo)
     findings: list[str] = []
-    for name, path, _tier, desc in iter_manifests(repo):
+    for name, path, _tier, desc, _vis in iter_manifests(repo):
         if name not in private:
             continue
         rel = path.relative_to(repo)
@@ -232,6 +247,66 @@ def scan(repo: Path) -> list[str]:
     return findings
 
 
+def load_description_budget_allowlist(allowlist_path: Path | None = None) -> dict[str, int]:
+    """Load shrink-only per-skill >300-char ceilings (`<skill> <max_chars> <YYYY-MM-DD> <reason>`)."""
+    path = allowlist_path or BUDGET_ALLOWLIST
+    if not path.is_file():
+        raise ValueError(f"description budget allowlist missing: {path}")
+    out: dict[str, int] = {}
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 3)
+        if len(parts) < 4 or not parts[1].isdigit():
+            raise ValueError(
+                f"{path.name}:{lineno}: expected '<skill> <max_chars> <YYYY-MM-DD> <reason>'"
+            )
+        out[parts[0]] = int(parts[1])
+    if not out:
+        raise ValueError(f"description budget allowlist is empty: {path}")
+    return out
+
+
+def scan_description_budget(
+    repo: Path,
+    *,
+    allowlist_path: Path | None = None,
+    max_total_chars: int = MAX_CATALOG_DESCRIPTION_CHARS,
+) -> list[str]:
+    """PRD-093 GM-R2: enforce <=300 (or ratchet ceiling) per skill and <=24,500 catalog total."""
+    try:
+        ratchet = load_description_budget_allowlist(allowlist_path)
+    except (OSError, ValueError) as exc:
+        return [f"  {exc}"]
+
+    findings: list[str] = []
+    manifests = list(iter_manifests(repo))
+    if not manifests:
+        return ["  no skill manifests found under gtm_core/skills/"]
+
+    total = 0
+    for name, path, _tier, desc, vis in manifests:
+        n = len(desc)
+        total += n
+        rel = path.relative_to(repo)
+        if n > MAX_DESCRIPTION_CHARS:
+            findings.append(
+                f"  {rel}: description is {n:,} chars (hard max {MAX_DESCRIPTION_CHARS:,})"
+            )
+            continue
+        default_cap = AUTO_SKILL_DESCRIPTION_CAP if vis == "auto" else DEFAULT_SKILL_DESCRIPTION_CAP
+        cap = ratchet.get(name, default_cap)
+        if n > cap:
+            findings.append(f"  {rel}: description is {n:,} chars (budget {cap:,}; trim or shrink)")
+
+    if total > max_total_chars:
+        findings.append(
+            f"  catalog description total is {total:,} chars (ceiling {max_total_chars:,})"
+        )
+    return findings
+
+
 def main(argv: list[str] | None = None) -> int:
     repo = Path(argv[0]).resolve() if argv else REPO
 
@@ -244,6 +319,13 @@ def main(argv: list[str] | None = None) -> int:
             "  shipped public for seventeen days.\n"
         )
         for f in tier_findings:
+            print(f)
+        return 1
+
+    budget_findings = scan_description_budget(repo)
+    if budget_findings:
+        print("✗ skill manifest description budget exceeded (PRD-093 GM-R2):")
+        for f in budget_findings[:40]:
             print(f)
         return 1
 

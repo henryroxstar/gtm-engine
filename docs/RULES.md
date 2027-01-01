@@ -14,14 +14,14 @@ preference, and "no linter caught it" is not a defence.
 |---|---|---|
 | [§R1](#r1--exception-handling) | Silently swallowed errors (`pass`, bare `except`) | `pytest tests/` |
 | [§R2](#r2--cost-cap-before-paid-calls) | Unbounded spend; running over monthly cap | `agent/ledgers.py` + CI contract tests |
-| [§R3](#r3--mcp-denial-is-by-design) | Routing around the permission policy via shell/HTTP | `agent/permissions.py` deny rules |
+| [§R3](#r3--mcp-denial-is-by-design) | Routing around the permission policy via shell/HTTP | `agent/permissions/` deny rules |
 | [§R4](#r4--skill-de-branding-contract) | Company tokens leaking into de-branded plugin skills | `tests/lint/debrand_check.sh` |
 | [§R5](#r5--untrusted-content-is-data) | Prompt injection from news/web/scraped text | `tests/linter/content_linter.py` |
-| [§R6](#r6--all-external-io-via-mcp) | Raw HTTP calls that bypass the credential model | `agent/permissions.py` + Bash deny rules + `.semgrep/gtm-invariants.yml` (`gtm-no-raw-egress-in-brain`) |
-| [§R7](#r7--autopublish-false-always) | Accidental un-gated publish | `tests/lint/resolve_check.sh` + `agent/publish.py` + `.semgrep/gtm-invariants.yml` (`gtm-no-autopublish-true`) |
+| [§R6](#r6--all-external-io-via-mcp) | Raw HTTP calls that bypass the credential model | `agent/permissions/` + Bash deny rules + `.semgrep/gtm-invariants.yml` (`gtm-no-raw-egress-in-brain`) |
+| [§R7](#r7--autopublish-false-always) | Accidental un-gated publish | `tests/lint/resolve_check.sh` + `agent/publish/` + `.semgrep/gtm-invariants.yml` (`gtm-no-autopublish-true`) |
 | [§R8](#r8--never-bypass-permissions) | Least-privilege regression | `auto-pr-claude-branches.yml` checklist + `.semgrep/gtm-invariants.yml` (`gtm-no-bypass-permissions`) |
 | [§R9](#r9--no-third-party-pii-outside-profiles-and-content) | Real people and real companies as example data in code, tests, docs, fixtures and sample data | `tests/lint/pii_check.py` + `tests/lint/third_party_roster.py` — one implementation at four layers (pre-commit, CI, pytest, release export) |
-| [§R10](#r10--complexity-budget-is-a-ratchet) | God files and god functions; a ceiling silently bumped; a split that drops a package or strands a mock | `tests/lint/complexity_check.py` (pre-commit + pytest) + ruff `C901`/`PLR09xx` + `tests/contracts/test_packaging_manifest.py` |
+| [§R10](#r10--complexity-budget-is-a-ratchet) | God files and god functions; a ceiling silently bumped; growth paid for by deleting the explanation; a split that drops a package or strands a mock | `tests/lint/complexity_check.py` + `tests/lint/prose_check.py` (pre-commit + pytest) + ruff `C901`/`PLR09xx` + `tests/contracts/test_packaging_manifest.py` |
 | [§R11](#r11--gates-must-cross-examine-not-self-certify) | A gate that reads only the field it polices, and so cannot fail | PR review — the question is in the rule |
 | [§R12](#r12--a-probe-needs-a-positive-control) | Trusting a clean result from a probe that never reached the scope; a `200` read as proof a capability ran | `pytest tests/` — every `tests/lint/` checker carries a known-bad case |
 | [§R13](#r13--a-permanent-ban-lives-in-code-not-prose) | A prohibition that lives in a comment; a comment that excuses a deviation and thereby protects it | PR review — "where does the refusal live?" |
@@ -31,6 +31,8 @@ preference, and "no linter caught it" is not a defence.
 | [§R17](#r17--a-providers-rate-lives-in-one-module-and-is-pointed-at-from-everywhere-else) | A provider rate copied into prose, going stale silently across many files | `tests/lint/provider_rate_check.py` — pre-commit, CI, pytest, release export |
 | [§R18](#r18--a-check-that-cannot-discriminate-is-not-a-check) | A check whose verdict is constant — unsatisfiable by construction, silent on unrecognised input, or absent from the path the work takes; and a broken instrument read as a defect in the data | PR review — the question is in the rule; one pinning test per instance (`test_judge_lane_rubric.py`, `test_persona_cue_boundaries.py`, `test_prospects_consolidate.py`) |
 | [§R19](#r19--an-axis-may-not-score-our-own-research-coverage) | An axis that awards points for a fact about OUR RESEARCH rather than the account — dossier length, evidence-link count, team count, description length, row completeness. Gating on them is required; scoring them is the ban | `gtm_core/scorecard/loader.py` `_check_coverage_proxy` at card load; `tests/unit/test_scorecard_engine.py` (parameterised over the denylist, both directions) |
+| [§R20](#r20--background-task-retention) | Dropped background tasks or shutdown races due to GC | `tests/contracts/test_asyncio_task_retention.py` |
+| [§R21](#r21--one-opt-out-ledger-one-path-one-writer) | An opt-out recorded where no gate reads; a copy that overwrites an opt-out written elsewhere; an opt-out dropped behind a weaker reason; on C1, a gate that misses another company's opt-out | `tests/contracts/test_suppression_one_path.py` + `tests/contracts/test_suppression_one_loader.py` + `tests/contracts/test_suppression_runs_on_host_python.py` + `tests/unit/test_suppression_record.py` |
 
 ---
 
@@ -43,43 +45,76 @@ in review, and neither should be listed as one.
 | Allowlist | Where it lives | What it refuses |
 |---|---|---|
 | **Overlay allowlist** | [`gtm_core/experiments.py`](../gtm_core/experiments.py) — `OVERLAYABLE`, with `REFUSED` naming what may never be overridden | An experiment overlay that carries a file outside the allowlist is **rejected at admission** (`experiments.admit`), before the run starts. `PROFILE.md`, `voice.md`, `BRAND.toml` and the ban lists are `REFUSED` by name. Governed additionally by the `GTM_EXPERIMENT_OVERLAY_ENABLED` kill switch, closed by default. |
-| **Staged-topic extension allowlist** | [`gtm_core/knowledge_staging.py`](../gtm_core/knowledge_staging.py) — `_ALLOWED_SUFFIXES = {".md", ".txt", ".toml", ".css"}` | A staged topic carrying any other extension raises. A topic with no extension still defaults to `.md`. Coercion is what produced the defect this closes — appending `.md` to `icp-scoring.toml` left the three machine-readable targeting files with no staged-review path at all — so the fix cannot be more coercion. `.css` is admitted so compiled `brand/tokens.css` can be staged and promoted atomically alongside `BRAND.toml` via `gtm_core.brand_intake`. |
+| **Staged-topic extension allowlist** | [`gtm_core/knowledge_staging/`](../gtm_core/knowledge_staging/) — `_ALLOWED_SUFFIXES = {".md", ".txt", ".toml", ".css"}` | A staged topic carrying any other extension raises. A topic with no extension still defaults to `.md`. Coercion is what produced the defect this closes — appending `.md` to `icp-scoring.toml` left the three machine-readable targeting files with no staged-review path at all — so the fix cannot be more coercion. `.css` is admitted so compiled `brand/tokens.css` can be staged and promoted atomically alongside `BRAND.toml` via `gtm_core.brand_intake`. |
 | **Signal Event Ledger Allowlist** | [`gtm_core/signal_events/cli.py`](../gtm_core/signal_events/cli.py) — `content/<profile>/signals/events-YYYY-MM.jsonl` | Signal events are confined strictly to monthly partitioned ledgers (`events-YYYY-MM.jsonl`), buffer files (`unresolved_events.jsonl`, `invalid_events.jsonl`), or probe records (`probe_results.jsonl`). Any attempt to traverse profiles outside the content root is rejected via `_safe_segment`. |
 
 **The writer set for `profiles/`, stated once.** `profiles/` is read-only at runtime, with
-**eight** exceptions — a singleton claim would be wrong, and was restated in four docs
+**twenty** exceptions — a singleton claim would be wrong, and was restated in four docs
 before this was checked. **This section is the only place the SHAPE of those writes is
 stated.** Every other document that mentions them carries the name list and a link back here;
 a restatement of the scope is what drifted last time, and three documents ended up giving three
-different counts, two of them also miscounting which writers were key-scoped. The eight fall
-into three groups, and the difference between the groups is the whole guarantee:
+different counts, two of them also miscounting which writers were key-scoped. The twenty fall
+into four groups, and the difference between the groups is the whole guarantee:
 
-- **Three are key-scoped and re-parsed** — `brandkit.set_identity_value`,
-  `funnel.record_actuals`, `messaging.angle_status`. Each locates one key, changes it, and
-  re-parses to prove nothing else moved. A reviewer can read the diff.
-- **Three replace the whole file** — `knowledge_staging.promote`, `hooks.save_hooks`,
-  `messaging.matrix_view.write_matrix`. There is no key to scope and no diff worth reading, so
+- **Eight are key-scoped and re-parsed** — `brandkit.set_identity_value`,
+  `funnel.record_actuals`, `messaging.angle_status`, `product_declare.add`,
+  `email_tool_set.set_email_tool`, the card save (`onboard.card_save`, through
+  `gtm_core.profile_keys`), `profile_keys.set_key` (the operator's one-key edit of the same files) and
+  `packs.tenant.narrow` (the `active` line of `packs.toml`). Each locates one
+  key, changes it, and re-parses to prove nothing else moved. A reviewer can read the diff.
+- **Six replace the whole file** — `knowledge_staging.promote`, `hooks.save_hooks`,
+  `messaging.matrix_view.write_matrix`, `onboard.staging` (a new company's rendered tree),
+  `product_summary.regenerate` (a derived view) and `services.onboard_jobs` (a job record). There is no key to scope and no diff worth reading, so
   each is bounded by something else: an operator `diff`-then-`promote` step, the bank's own
-  verbs, a generated-banner refusal. See the two paragraphs below for what makes each
+  verbs, a generated-banner refusal, a person's activation of the staged draft, a record that
+  holds no tenant fact. See the two paragraphs below for what makes each
   acceptable — none of them is a licence to whole-file-replace a knowledge fact generally.
-- **Two only ADD** — `voc.registry.apply` appends `[[competitor]]` blocks;
-  `knowledge_meta.seed_file` prepends a frontmatter block to a managed topic that has none.
-  Neither rewrites an existing byte, and neither is verified to round-trip the way the
-  key-scoped three are.
+- **Three only ADD** — `voc.registry.apply` appends `[[competitor]]` blocks;
+  `knowledge_meta.seed_file` prepends a frontmatter block to a managed topic that has none;
+  `services.onboard_state` drops an empty cancel marker beside a job record. None rewrites an
+  existing byte, and none is verified to round-trip the way the key-scoped ones are.
+- **Three REMOVE a whole thing** (PRD-075 A1-R1's fourth group, the removers) —
+  `profile_delete` (a company's folders), `product_copies` (a product's redundant copies of a
+  company file, `--apply` only) and `services.company_delete` (its onboarding job records). All three
+  run only on a person's request: `profile_delete` and `product_copies` are destructive commands, person-only on the
+  API and the operator's own command line and never the brain (`DESTRUCTIVE_COMMANDS`); `services.company_delete` has
+  no command line and runs only inside the person-only `DELETE /v1/profiles/{p}`. The smaller removing verbs
+  (`product_declare.remove`, `knowledge_staging.delete`) live in modules the table already
+  names and are described below the table.
 
 The `Scope` column says which shape each row is, rather than letting the table imply one
-guarantee for all eight:
+guarantee for all twenty:
 
 | Writer | Writes | Scope |
 |---|---|---|
-| [`knowledge_staging.promote`](../gtm_core/knowledge_staging.py) | the knowledge **corpus** (`knowledge/<topic>`) | operator-invoked, `diff`-before-`promote` |
+| [`knowledge_staging.promote`](../gtm_core/knowledge_staging.py) | the knowledge **corpus** (`knowledge/<topic>` or `products/<slug>/<topic>`) | operator-invoked, `diff`-before-`promote`. **For a second product** (`--product <slug>`), `resolve_product_topic` confines staging and promotion to `products/<slug>/<topic>`, refuses the default product's company-wide path (`product-is-default`), and refuses `TENANT_WIDE` files (`product-overrides-tenant-fact`) (`tests/unit/test_multi_product_intake.py`). **A bare `products/<slug>/` topic is checked too, with or without `--product`:** `stage` and `promote` refuse any write `run_scope.write_refusal` names (an undeclared product folder, a company-wide or unclassified file under a product, a slug differing only in case) (`tests/unit/test_product_write_guard.py`) |
 | [`hooks.save_hooks`](../gtm_core/hooks.py) | `knowledge/hooks.toml` | the hook bank's own verbs. **For a second product** it writes that product's own `products/<slug>/hooks.toml` or refuses, so a product with no copy of its own cannot replace the company's file (`tests/unit/test_run_scope.py`) |
 | [`brandkit.set_identity_value`](../gtm_core/brandkit.py) | `knowledge/BRAND.toml` identity handles | `identity-kit`, key-scoped, atomic |
 | [`funnel.record_actuals`](../gtm_core/funnel.py) | `knowledge/funnel-yields.toml` measured yields | the `prospect` skill at run end; closed `STAGES` key set, merge-and-preserve |
 | [`messaging.angle_status`](../gtm_core/messaging/angle_status.py) | one `[[angle]]`'s `status` in `knowledge/angles.toml`, plus a dated history comment inside that same block | `messaging angle promote\|retire`, operator-invoked; one line edited in place, verified to round-trip before it lands, atomic |
-| [`messaging.matrix_view.write_matrix`](../gtm_core/messaging/matrix_view.py) | the **whole** of `knowledge/hook-matrix.md` — a regeneration, not an edit | `messaging matrix`, operator-invoked; **not key-scoped**. Bounded by a banner check instead: a target whose line 1 lacks `<!-- gtm_core.messaging:generated` is refused outright — never merged, never backed up and replaced. Acceptable only because the file is **derived**: every byte is a function of `angles.toml`, so a lost edit is a rebuild rather than a loss. **For a second product** the destination is `products/<slug>/hook-matrix.md` — the folder that product's `angles.toml` resolves from — and the slug is a bare name (`_safe_segment`) checked by the run scope before it reaches the writer, so a traversal slug is refused before this code runs, and the resolved target is confined a second time (`_confine_matrix_target` in `gtm_core/messaging/cli.py`) (`tests/unit/test_matrix_writer_confine.py`) |
+| [`messaging.matrix_view.write_matrix`](../gtm_core/messaging/matrix_view.py) | the **whole** of `knowledge/hook-matrix.md` — a regeneration, not an edit | `messaging matrix`, operator-invoked, and in-process after a user promotes a file that feeds a product's matrix (`gtm_core/messaging/regenerate.py`, the same confinement); **not key-scoped**. Bounded by a banner check instead: a target whose line 1 lacks `<!-- gtm_core.messaging:generated` is refused outright — never merged, never backed up and replaced. Acceptable only because the file is **derived**: every byte is a function of `angles.toml`, so a lost edit is a rebuild rather than a loss. **For a second product** the destination is `products/<slug>/hook-matrix.md` — the folder that product's `angles.toml` resolves from — and the slug is a bare name (`_safe_segment`) checked by the run scope before it reaches the writer, so a traversal slug is refused before this code runs, and the resolved target is confined a second time (`_confine_matrix_target` in `gtm_core/messaging/cli.py`) (`tests/unit/test_matrix_writer_confine.py`) |
 | [`voc.registry.apply`](../gtm_core/voc/registry.py) | appends operator-accepted `[[competitor]]` blocks to `knowledge/competitors.toml`, and restamps the file's global `reviewed` date | `python -m gtm_core.voc.registry apply --accept <name>`, reached from `market-harvest`; **not key-scoped** — one block per name the operator explicitly named, duplicates skipped and reported, no existing competitor row rewritten |
 | [`knowledge_meta.seed_file`](../gtm_core/knowledge_meta.py) | a frontmatter block (`source` / `refreshed` / `review`) at the TOP of a managed topic under `knowledge/**` or `products/**` that has none | `python -m gtm_core.knowledge_meta seed --profile <p>\|--all`, operator-invoked and routine — it is the Definition-of-Done fix the frontmatter gate itself prints. **Add-only, not key-scoped**: idempotent (a topic that already has frontmatter is returned untouched), and it PREPENDS — the file's existing bytes are re-written verbatim after the block, so no prose is ever rewritten. It is the only writer whose target set is *every* managed topic in a profile at once rather than one named file |
+| [`product_declare.add`](../gtm_core/product_declare.py) | one appended entry in the `products:` list of `PROFILE.md` | `python -m gtm_core.product_declare add`, and the products API for a logged-in user (the first writer a user, not an operator, can reach). **Add-only and key-scoped**: one flow-style line inserted after the list's last entry, the slug and name written JSON-quoted so text a user typed cannot become structure, no other byte moved (line endings and a missing final newline included). Verified by re-parse through the reader a run uses — the result must be exactly the old block plus the new entry, every other key equal — or nothing is written (`declare-unverified`). Never writes `default_product` (it refuses a block that does not name one), capped at 10 products, and serialised under `profile_lock`, atomic. Declaring does not make the product selectable: a run offers it only once its folder holds every required file (`tests/unit/test_product_declare.py`) |
+| [`email_tool_set.set_email_tool`](../gtm_core/email_tool_set.py) | the single `email_tool:` line of `PROFILE.md` — which sequencer the profile stages and enrolls into | `python -m agent.onboard_cli set-email-tool`, and the Settings control for a logged-in user. Key-scoped: the value must be one of the engine's four sequencers, the edited text is re-parsed by the reader a run uses before it lands, atomic, under `profile_lock`. It never touches a vendor, a campaign or a do-not-contact list (`tests/unit/test_email_tool_set.py`) |
+| [`onboard.card_save.update_structured_profile`](../agent/onboard/card_save.py) | the generated files of a PROMOTED company whose card the user edited, plus `.draft.json` and `.rendered_manifest.json`; `PROFILE.md` and `knowledge/BRAND.toml` key by key | `PATCH /v1/profiles/{p}/structured` for a logged-in user (PRD-075 A1-R2/R3/R14). Renders the OLD and the NEW draft and writes only the files whose bytes differ AND whose live bytes still match the manifest (a changed-outside file is skipped and reported by section, never overwritten); never an existing seed-once file. `PROFILE.md`/`BRAND.toml` go through [`gtm_core.profile_keys`](../gtm_core/profile_keys.py), which edits the card editor's own keys, re-parses with the reader a run uses and refuses (`profile_update_unverified`) unless only those keys moved. Atomic, manifest last, under `profile_lock(blocking=False)` (a held lock answers 409 `profile_busy`); a missing or unreadable manifest refuses (`profile_manifest_unreadable`). Products are not editable here (`products_not_editable_here`) (`tests/agent/test_onboard_card_save.py`) |
+| [`profile_keys.set_key`](../gtm_core/profile_keys.py) | ONE card-owned key: a `PROFILE.md` line (`company`, `title`, `language` …) or a `knowledge/BRAND.toml` leaf in `BRAND_OWNED_PATHS` (`palette.primary`, `disclosure.line` …) | `python -m gtm_core.profile_keys set --profile P --key K=V`, the operator's adapter over the same `edit_profile_md`/`edit_brand_toml` the card save calls (one writer, two adapters; PRD-075 A1-R21). **Key-scoped and re-parsed**: a key the cards do not own (`products`, `default_product`, `email_tool`, the budget keys, `[identity]`) is refused `key-not-owned`; a value on more than one line is refused; the result must re-parse with only that key moved (`profile-update-unverified`). `disclosure.line` became card-owned with PRD-106 `PC-R7`: it is the tenant's own EU AI Act Art. 50 line and a hosted customer has no CLI, so `PATCH /v1/profiles/{p}/structured` — a person-only route — is how they set it; both adapters stay person-only. Under `profile_lock(blocking=False)` (a held lock exits 3 and writes nothing), atomic, file mode kept. It does not touch `.draft.json` or the manifest. In `DESTRUCTIVE_COMMANDS`: denied to the brain on every confinement and, through `.claude/settings.json`, to an interactive session; the operator types it (`tests/unit/test_profile_keys_cli.py`) |
+| [`onboard.staging.promote`](../agent/onboard/staging.py) | a NEW company's whole rendered tree: `stage` writes `profiles/.staging/<slug>/`, `promote` renames it to `profiles/<slug>/`, `unpromote` renames it back, `cancel` removes the staged folder, `apply_company_override` rewrites the company card files of a staged draft | onboarding, reached by `POST /v1/onboard/{id}/promote` for a logged-in user and `agent.onboard_cli promote` for the operator after approving in the conversation. **Whole-file, bounded by the staging step**: nothing reaches `profiles/<slug>/` except by the promote rename of a folder a person saw, and a hosted run cannot call it (`PROMOTING_COMMANDS`). Promote refuses an existing company (`profile_already_exists`) and compensates by renaming back when the database commit fails (PRD-075 A1-R16) |
+| [`profile_delete.remove_files`](../gtm_core/profile_delete.py) | REMOVES `profiles/<p>/`, `profiles/.staging/<p>/` and `content/<p>/` (never `.lock` until released); writes nothing | company delete, the file half (PRD-075 A1-R9/R13.7/R18/R20). **Destructive**: person-only on the API (`DELETE /v1/profiles/{p}`) and the operator's `agent.onboard_cli delete-company`; on `DESTRUCTIVE_COMMANDS`/`DESTRUCTIVE_MODULES`, never the brain. Confined to the roots it is given (a symlink, a path outside the root or a reserved folder is refused before the first byte), keeps the company's opt-outs first and proves it by re-read (`suppression_retention_failed`), retried once, resumable |
+| [`services.onboard_jobs._write`](../backend/services/onboard_jobs.py) | one JSON record per onboarding job at `profiles/.staging/.jobs/<id>.json` (status, heartbeat, the staged slug); no tenant fact | the hosted onboarding runner, per job. Whole-file, `tmp` then `os.replace`; a record belongs to one workspace and is read back by workspace. Bookkeeping that happens to live beside the staged drafts, which is why it is tabled rather than exempted (`tests/backend/test_onboard_jobs_cancel_race.py`) |
+| [`services.onboard_state.cancel_job`](../backend/services/onboard_state.py) | an empty cancel marker beside a job record (`<id>.cancel`), and, through `agent.onboard.staging.cancel`, the staged draft that job made | `DELETE /v1/onboard/{id}` and abandoned sign-up provisioning (PRD-075 A1-R7). Add-only for the marker; a job still running notices it before its next write and discards what it made |
+| [`services.company_delete_files.remove_job_records`](../backend/services/company_delete_files.py) | REMOVES the onboarding job records (and cancel markers) of this workspace whose staged draft was the deleted company | the hosted half of company delete, after `profile_delete` (PRD-075 A1-R9). A remover of bookkeeping only: it matches on workspace id and slug and touches nothing else under `.staging/` |
+| [`product_summary.regenerate`](../gtm_core/product_summary.py) | `knowledge/product.md`, the whole file, when it carries the generator's banner | called by `product_declare.add`/`edit`/`remove` under the company lock, and `python -m gtm_core.product_summary check\|regenerate` for the operator (PRD-075 A1-R4, F2). **Derived, so whole-file is acceptable** (the same argument as `hook-matrix.md`): every section is a function of `PROFILE.md`'s products plus the sections already written, matched by the `<!-- product: slug -->` marker so a rename keeps its description. A `product.md` WITHOUT the banner is hand-kept and is never touched (`not-generated`); the lifecycle frontmatter stays on the file and `refreshed` moves only when the content does. Atomic; never raises for a view it cannot rebuild (`tests/unit/test_product_summary.py`) |
+| [`packs.tenant.narrow`](../gtm_core/packs/tenant.py) | the top-level `active = [...]` line of `packs.toml`, removing packs from it | `PATCH /v1/profiles/{p}/packs` for a logged-in user and `python -m gtm_core.packs.tenant narrow --remove-pack X` for the operator (PRD-075 A1-R17, D16). **Key-scoped and narrow-only**: a request naming a pack that is not active is refused (`pack_change_not_narrowing`) and nothing is written; overrides, comments and line endings are kept; the new text is re-parsed and must equal the old with only `active` changed (`profile_update_unverified` otherwise); atomic, under `profile_lock`. There is no function that adds a pack (`tests/unit/test_packs_tenant_narrow.py`) |
+| [`product_copies.apply`](../gtm_core/product_copies.py) | REMOVES `products/<slug>/icp-personas.md`, `market-scan-config.md` or `gift-artifacts.txt` whose body equals the company file's; writes a snapshot under `content/<p>/product-copies-removed/` and a marker | `python -m gtm_core.product_copies --profile P --profiles-root R --content-root R --apply` (PRD-075 A1-R4, F1). **Destructive, opt-in, report by default.** Body (frontmatter ignored) must match; a copy with its own body is never touched; both roots are required, nothing is guessed; each file is saved before it is removed; a product folder or file that is a link is skipped; the company lock is taken without waiting. On `DESTRUCTIVE_MODULES` and `OPERATOR_OWNED` (`tests/unit/test_product_copies.py`) |
+
+**The scan that holds the table is wider than `gtm_core/` (PRD-075 A1-R1).** [`tests/contracts/test_profiles_writer_set_is_complete.py`](../tests/contracts/test_profiles_writer_set_is_complete.py) reads `agent/`, `backend/`, `mcp_server/` and `cockpit/` as well, and also treats a parameter or attribute named `profile_dir`, `live_root` or `staged_root` as a profiles folder. A row for a writer outside `gtm_core/` links `../<package>/<path>.py` and starts its label with the first folder under the package. Widening it turned up six writers the earlier cuts had not tabled: the card save, `agent.onboard.staging`, `profile_delete` (a dict of paths, a shape the scan did not follow until now), and three pieces of onboarding job bookkeeping. Three more modules are flagged and are NOT writers (`backend.artifacts`, `backend.services.runs.fake`, `backend.session`: a `profile_root` that is the company's content folder, and the creation of an empty workspace root), so they are listed with their reason in the test's `_NOT_PROFILES_WRITES`, which fails when an entry stops being flagged or becomes a row. `confine.confined_dir` and its two siblings are named as identity validators so one `agent/` caller cannot turn them into producers for every module that writes `content/`. The Telegram `/wizard` was the seventh finding and is gone, not tabled (D9, below). Cut 3 added three writers of its own to the table: `product_summary`, `packs.tenant` and `product_copies`.
+
+**The Telegram `/wizard` no longer writes `profiles/` (PRD-075 A1-R19, D9).** It used to write `voice.md`, `icp-personas.md`, `competitors.md` and `pillars.md` straight into the live folder and patch two fields of `PROFILE.md`, with no staging and no diff. It now refuses as soon as it is typed, before it asks anything, with "Profile setup moved to Claude Code on the laptop: run the setup skill.", and it is not in `/help`. `agent/wizard.py` keeps only the read-only `knowledge_status`. On the operator VPS the `gtm-agent` container (the cockpit) also mounts `./profiles` at `/app/profiles` read-only (`docker-compose.yml`), so a write could not succeed there even if one came back (`tests/cockpit/test_wizard_refusal.py` reads both). The `/onboard` flow stays: it stages a draft and promotes only on `/onboard_confirm`.
+
+**Three removers are not described by the rows above (PRD-075 A1 Cut 2b).** `product_declare.edit` and `product_declare.remove` re-emit or delete ONE entry's line of the `products:` list (and, for the default, swap the value of `default_product`), key-scoped and verified by re-parse like `add`; `remove` also deletes `products/<slug>/` and the product's staged candidates, after the new text is proven and before `PROFILE.md` is rewritten. `knowledge_staging.delete` snapshots one live topic file, then unlinks it, refusing the files runs and the cards need. All three live in modules the table already names, so the completeness check is satisfied; the rows for `product_declare.add` and `knowledge_staging.promote` describe those modules' other verbs only. They are removers, the fourth group in the taxonomy at the top of this section. They are destructive or structural edits: reachable from the API (people only) and the operator CLI, never from a skill (`DESTRUCTIVE_COMMANDS`, below).
+
+**Company delete (PRD-075 A1 Cut 2a) is the last remover, and the one that removes a whole company.** [`gtm_core.profile_delete`](../gtm_core/profile_delete.py) deletes `profiles/<p>/`, `profiles/.staging/<p>/` and `content/<p>/` (never `.lock` until the caller has released it), confined to the roots it is given: a symlink, a path that resolves outside its root, or a reserved folder (`_system`, `_workspace`, `_template`, `.staging`, anything starting `_` or `.`) is refused before the first byte goes. What it keeps before it removes anything, and the order of the delete's steps, are stated once in [`runtime-contract.md`](reference/runtime-contract.md) ("Company delete"). It takes no lock itself: the caller (the hosted route, `agent.onboard_cli delete-company`) holds `profile_lock(blocking=False)` across the steps. It is on `DESTRUCTIVE_MODULES` and `OPERATOR_OWNED` in `tests/lint/destructive_reachability.py`, so no skill-cited module may reach it, and it has no command line of its own: `agent.permissions.DESTRUCTIVE_COMMANDS` denies every Bash call that names it, and the verbs `gtm_core.suppression fold`, `gtm_core.product_declare remove|edit`, `gtm_core.profile_keys set`, `gtm_core.knowledge_staging delete` and `agent.onboard_cli delete-company`, for the brain on every confinement and, through `.claude/settings.json`, for an interactive session (the operator types them). The table is verb-level because skills cite the safe verbs of those modules. **A command that names one of those modules must spell its verb as a literal word:** once a Bash segment runs a listed module (`-m`, `-um`, `module.__main__`, `python -m runpy <module>`, or its script file, `agent/onboard_cli.py` and the like), any shell variable, substitution, backtick, glob or brace list in the segment, or a pipe through `xargs`/`eval`, is refused, because the verb is then not readable (a quoted value that merely contains such a character is a literal and passes). **Python that reads its program from stdin** (`python <<'EOF'`, `echo … | python`, `python < f.py`, `python /dev/stdin`, a bare `python`) is denied like `python -c`, on every confinement, because it reaches `gtm_core.profile_delete.remove_files` without naming a module. **One normal form, read by every check (independent re-audit of the Bash layer).** [`agent/shell_normalise.py`](../agent/shell_normalise.py) turns the command into what the shell will tokenise before the hard-deny floor, this table, the stdin rule and the ledger rule read it: a backslash-newline is removed as the shell removes it (the old space-join read `r\<newline>m` as `r m` and let `rm`, `curl` and a ledger name past every check); a comment and a here-document body keep their words but lose their quotes and backslashes (an apostrophe in a comment used to make every splitter read the next line as quoted); NUL, ESC, a carriage return that is not a plain CRLF, a command over 64 KiB or nested past 20 levels, and any construct the normaliser cannot prove it reads as the shell does deny the command (a `$'…'` string with a backslash, a here-document delimiter that is not one plain word or one whole quoted word, a `<<` inside `${ }`, an arithmetic `((` not closed by `))`, a here-document opened in a construct that ends before its body, a `case` or a quote inside a substitution, zsh-only `${(…)`, `(e:…)` and `} always {`); a program word the shell would expand (a glob, a brace list, `=cmd`, a `{` glued to its command) and zsh's `repeat`/`emulate` are refused too, a wrapper's options that take a value (`env -u X`, `timeout -s SIG`, `xargs -I X`) are skipped to find the program it runs, and any exception while judging a call is a denial (one recorded as the ordinary denial). The third audit added (one program finder, `agent/shell_programs.py`): redirects are set off and skipped wherever they stand, `function`/`coproc` and a word after zsh's `[[ ]]` are refused, the unreadable-program-word rule also reads every substitution body, the program after a wrapper and `find -exec`'s target past its own wrappers, a backslash-newline inside an operator and an unquoted here-document substitution whose end a plain count cannot prove are refused, and `m4`, `tclsh`, `less +…`, `man -P`, `git rebase --exec|bisect run|filter-branch|submodule foreach|difftool --extcmd`, `nix-shell --run` and `R`/`Rscript`/`julia -e` join the command-string runners. Words that only introduce a command (`if then do ! {`) and `( )` are separators, so `if true; then rm x; fi`, `{ rm x; }`, `(rm x)` and `doppler run -- rm x` reach the floor, as do `uv run rm x`, `poetry run`, `pyenv exec`, `direnv exec` (their options are skipped with their values) and `env -S`. **Fail closed on what cannot be read:** a program word that is still a variable or substitution (`P=rm; $P x`); a `-m` module that is not a literal name (`-m$M`, `-m runpy $M`, `-m $(cat f)`); a module compared without case (`PYTHONCASEOK=1 python -m Agent.Onboard_cli` imports it on a case-insensitive disk); a Python build the old test did not know (`python3.13t`, `pypy3`, `ipython`); `python -m asyncio|code|pdb|sqlite3|…` and a bare `node`/`perl`/`ruby`/`php`/`lua`, or `-e`/`-r`, which read their program from stdin like `python -`; tools that run a command string (`git -c`, `sqlite3 .shell`, `osascript`, `watch`, `script`, `parallel`, `tar --checkpoint-action`, `rsync -e`, `zip -TT`, `make -f`, `awk system()`, `source <(...)`, `find -exec {}`). **Once a command names a guarded module** (its dotted name or script file, anywhere in the text) every segment must be Python (judged by the rules above) or a read-only text tool (`cat`, `head`, `grep`, `ls`, `echo`, `git commit`…): an `alias`, a function, `git -c`, `tee >(...)`, a `PAGER='…' git` environment value, `source`/`.`/`make`, an `echo … > file` that writes the name into a file, or a script path assembled from a variable is refused. **The limit, stated plainly:** a table of commands cannot read a script a run wrote itself and then runs through an interpreter this list does not name (`Write` then `python tmp/x.py`, or a program that opens a path it computes); that case is bounded by path confinement (`WRITABLE_SCRIPT_EXEC`, hosted runs only) and the stdin rule, not by this table, and a check can differ from the run it precedes (a file edited between them). `GTM_TENANT_LAUNCHER=1` with `GTM_RUN_ISOLATION=container` is what closes those, not a longer list; `tests/unit/test_permissions_normalisation.py` pins every spelling the re-audit found and the controls that must stay allowed. `tests/contracts/test_destructive_commands_mirror.py` holds the table and the settings rules together; `tests/contracts/test_one_writer_two_adapters.py` holds the API route and the CLI to the same writer functions.
 
 **What makes a whole-file write acceptable is the target, never the writer.**
 `matrix_view.write_matrix` replaces the entire file, so there is no key to scope and no diff
@@ -118,7 +153,7 @@ wrong way round. Nothing here deletes an angle — `retire` sets a status.
 **The fourth was added to this table on 2026-09-23, having existed unlisted since August.** It
 is the one a reader is most likely to miss, because it does not look like a knowledge write: a
 run measures its own yields and writes them back so the model self-corrects. It is the weakest
-of the eight — no operator invokes it and no human sees a diff — so it is bounded instead by its
+of the first ten — no operator invokes it and no human sees a diff — so it is bounded instead by its
 key set: an unknown stage name raises rather than being written,
 a corrupt file is refused rather than overwritten, and the write merges into the existing table
 rather than replacing it, which is what keeps a tenant's derivation block alive across runs.
@@ -153,7 +188,7 @@ count in the sentence that opens this section is parsed and asserted **equal** t
 rows below (`tests/contracts/test_icp_check_is_read_only.py`), so a row can no longer land
 while the prose stays at the old number.
 
-Every other module — `icp_check` included — holds no writer for `profiles/` at all. Of the eight,
+Every other module — `icp_check` included — holds no writer for `profiles/` at all. Of the first ten,
 `knowledge_staging.promote` is the one the extension allowlist governs, and the `.toml`
 half of that allowlist is paired with a round-trip parse gate: a staged `.toml` must
 `tomllib.loads` (and parse to something non-empty) *before* it may overwrite the live file. A
@@ -194,7 +229,7 @@ except json.JSONDecodeError as exc:
 ```
 
 **In notification paths** (where a failure must never block the main action), catch narrowly and
-document why silence is intentional — see `agent/permissions.py:make_cockpit_can_use_tool()`:
+document why silence is intentional — see `agent/permissions/gate.py:make_cockpit_can_use_tool()`:
 
 ```python
 try:
@@ -260,7 +295,7 @@ Detection only today; no automated response-on-break.
 
 ## §R3 — MCP denial is by design
 
-If `agent/permissions.py` denies a tool call, that is the policy working correctly. **Do not
+If `agent/permissions/` denies a tool call, that is the policy working correctly. **Do not
 route around it** with `subprocess`, `requests`, `httpx`, `urllib`, or a nested shell.
 
 ```python
@@ -277,8 +312,9 @@ subprocess.run(["curl", "-X", "POST", webhook_url, "-d", json.dumps(payload)])
 # If that's also denied, surface it to the operator — don't route around it.
 ```
 
-The deny-list in `agent/permissions.py:_DANGEROUS_PROGRAMS` is mirrored in `.claude/settings.json`
-so the floor holds even if the callback is misconfigured.
+The deny-list in `agent/permissions/shell.py:_DANGEROUS_PROGRAMS` is mirrored in `.claude/settings.json`
+so the floor holds even if the callback is misconfigured. For the full text-only shell refusal
+classes (`ShellRefusal` R0–R5) and stated residuals, see SECURITY-SELF-ASSESSMENT (AC-6 and §6.8).
 
 **A denial is final — do not retry.** Re-issuing the same denied call changes nothing and burns
 budget. The permission callbacks enforce this with **two** loop guards: (1) a per-call strike guard —
@@ -302,13 +338,13 @@ structurally unrepresentable, not merely denied. A **hosted vendor connector** b
 its tool surface is the vendor's choice. Apollo's official hosted OAuth connector is the first case
 — alongside the person/company enrichment tools the `prospect` skill wants, it exposes
 `apollo_emailer_messages_send_now`, sequence/contact/account writes, and purchase tools. For any
-such connector family, `agent/permissions.py`'s `_MCP_CONNECTOR_ALLOWLISTS` replaces the class-allow
+such connector family, `agent/permissions/`'s `_MCP_CONNECTOR_ALLOWLISTS` replaces the class-allow
 with an explicit allowlist keyed on the tool **leaf** name, not the server — a claude.ai-authorized
 connector's server segment is a per-user UUID, so a server-keyed rule (or a declarative
 `disallowed_tools` entry) can't target it reliably. A leaf matching a listed family prefix (e.g.
 `apollo_`) is allowed only if it's on that family's allowlist; anything else — including a tool the
 vendor adds later — is denied by default (fail-closed). See
-`agent/permissions.py:_APOLLO_READ_TOOLS` for the reference instance (AP-02).
+`agent/permissions/mcp.py:_APOLLO_READ_TOOLS` for the reference instance (AP-02).
 
 ---
 
@@ -375,7 +411,7 @@ There is no repo-wide sanitiser, and this rule used to name a helper that was
 never written. What ships, and is tested, is
 stripping at the chokepoints where a control marker could *do* something:
 
-* `agent/publish.py` and `agent/reply.py` strip their own control vocabulary
+* `agent/publish/` and `agent/reply.py` strip their own control vocabulary
   (`_CONTROL_SENTINEL_RE`) out of a parsed gate body, so quoted text can never forge or
   nest a second gate of the same kind.
 * Both parsers read every non-body field from **outside** the body span, so a well-formed
@@ -418,24 +454,34 @@ import httpx
 resp = httpx.post("https://api.linkedin.com/v2/ugcPosts", json=payload, headers={"Authorization": ...})
 
 # ✅ Correct — publish via the pinned MCP tool; credentials stay in the server, not here
-# The brain emits a ⟦GATE:publish⟧ block; agent/publish.py makes the call after human approval.
+# The brain emits a ⟦GATE:publish⟧ block; agent/publish/ makes the call after human approval.
 ```
 
-`agent/permissions.py:_DANGEROUS_PROGRAMS` is the Bash-level floor — `curl` and `wget`, and
+`agent/permissions/shell.py:_DANGEROUS_PROGRAMS` is the Bash-level floor — `curl` and `wget`, and
 also `rm`, `npm`, `npx`, `uvx`, `pip`, `sudo`, `ssh`, `scp`, `nc`, `dd`, `chmod`, `chown`,
-`eval`, `ffmpeg`, `ffprobe`, `env`, `printenv`. `agent/session.py` sets `disallowed_tools`
+`eval`, `ffmpeg`, `ffprobe`, `env`, `printenv`. `agent/session/` sets `disallowed_tools`
 matching those programs, and [`.claude/settings.json`](../.claude/settings.json) mirrors a
 subset declaratively so the deny holds even if the callback is bypassed. The code classifier
 is authoritative: it resolves transparent wrappers (`env`, `xargs`, `timeout`, `nice`,
 `nohup`, `command`, `stdbuf`, `setsid`, and `find -exec`) to the program that actually runs,
 which a settings rule cannot do — `env curl …` is denied as `curl`, not allowed as `env`.
+Operand-level secret checks, env-dump refusals, `NETWORK_CLIENTS`, remote `git`/`uv`/`pip`
+operands, dangerous env prefixes, and the `GH_READ_VERBS` allowlist are enforced on every run
+(one home: SECURITY-SELF-ASSESSMENT §6.8).
+
+**The sequencer adapters are the same rule one level down.** Instantly, Smartlead and lemlist are reached
+only through `agent/mcp/sequencer/`, whose adapters hold a hardcoded vendor host and send nothing outside a
+per-vendor `(method, path)` allowlist or inside its never-send list (activate, resume, reply, forward,
+do-not-contact removal, passthrough). No adapter imports an HTTP client; `SequencerAdapter.request` is the
+only door, so the route check always runs
+(`tests/contracts/test_sequencer_adapters_share_one_safety_shape.py`).
 
 ---
 
 ## §R7 — `autopublish: false` always
 
 Every profile's `PROFILE.md` must have `autopublish: false`. The publish path in
-`agent/publish.py` checks this flag and the human-gate sentinel before making any external call.
+`agent/publish/` checks this flag and the human-gate sentinel before making any external call.
 Gate 2 (publish) is permanent — no code path may auto-approve it.
 
 ```python
@@ -444,7 +490,7 @@ if telegram_button_pressed:
     await publish_client.post(payload)   # gate not enforced in code
 
 # ✅ Correct — publish.py enforces both the flag and the exact-bytes check
-# agent/publish.py raises PublishGateError if autopublish=true or gate sentinel absent
+# agent/publish/ raises PublishGateError if autopublish=true or gate sentinel absent
 # The Telegram handler then surfaces the error to the operator
 ```
 
@@ -493,7 +539,7 @@ quoted *inside* post text is promoted to a real one while the operator's preview
 
 ## §R8 — Never bypass permissions
 
-`agent/session.py` must always use `permission_mode="default"` with a `can_use_tool` callback.
+`agent/session/` must always use `permission_mode="default"` with a `can_use_tool` callback.
 `bypassPermissions` is a security regression (OWASP ASI02, ASI05; NIST AC-6) regardless of
 how headless the run is. The only other place that may build SDK options is the tool-less
 onboarding extraction (`agent/onboard/extract.py:_extraction_options`), and
@@ -508,7 +554,7 @@ options = AgentOptions(
     permission_mode="bypassPermissions",  # every tool call auto-approved, incl. Bash on VPS
 )
 
-# ✅ Correct — default mode + explicit callback (current agent/session.py pattern)
+# ✅ Correct — default mode + explicit callback (current agent/session/ pattern)
 from agent.permissions import make_headless_can_use_tool, DANGEROUS_TOOL_DENY_RULES
 
 options = AgentOptions(
@@ -518,7 +564,7 @@ options = AgentOptions(
 )
 ```
 
-See `agent/permissions.py` for the full classifier. The deny floor is also mirrored declaratively
+See `agent/permissions/` for the full classifier. The deny floor is also mirrored declaratively
 in `.claude/settings.json` so it holds even if the callback is misconfigured.
 
 **Interpreter allow-lists are pinned to specific scripts, never the bare interpreter.** `python`,
@@ -644,8 +690,35 @@ returns — with a frozen grandfather list that only ever shrinks. Growth is not
 needs its own dated reason (a note written for an earlier raise does not cover a later one; for a
 `noqa`, a linked design doc in the PR).
 
+**The rule's other half: growth may not be paid for with the explanation.** A change may not
+reduce a file's comment **and docstring** word count while adding code lines. Deleting the
+paragraph that says why the code is shaped this way is the cheapest possible way to fit under a
+ceiling, and it is the one edit a length check rewards. When prose is genuinely stale — it
+describes a flag, a path or a failure mode that no longer exists — delete it and say so:
+`path  # YYYY-MM-DD <why>` in `tests/lint/prose_shrink_allowlist.txt`, in the same change.
+
+**Why that half exists.** On 2026-11-14 a launch-hardening queue of parallel worktrees showed the
+pattern in eight changes at once: six pending branches and two already-landed PRs had each added
+code to a listed file and trimmed comments or compressed docstrings to stay under its recorded
+ceiling. What went missing was not decoration — it was why cancellation re-checks a non-terminal
+status, why the gate poll is a backstop rather than a dependency ("correctness lives in the row,
+latency lives in Redis"), and the statement of why the two run executors share no
+abstraction (§6.4 of [the complexity-budget PRD](prds/2026-09-01-complexity-budget-and-decomposition.md)). A comment-line sweep found three of one branch's five losses; the two largest (229
+words and 94 words) were **docstrings**, which is why the check counts words of comments *and*
+docstrings rather than grepping for `#`.
+
+**Why it fires on a shape, not on a shrink.** Code up **and** prose down is the payment; either
+alone is ordinary work. Removing a function with its docstring shrinks both. Adding a feature
+with its rationale grows both. A reflow that rewraps the same sentences changes neither word
+count. The gate is silent for all three and speaks only for the trade.
+
+**Why the sanction is append-only.** An entry sanctions the shrink in the change that **adds**
+it — the guard diffs the list against its committed version, so a line written last month
+licenses nothing today. Unlike a ceiling, a spent entry can never be stale, so this list has no
+counterpart to the stale-entry check and is never pruned.
+
 **Why a ratchet and not a sweep.** At the freeze (2026-09-02) 53 production files were over 500
-lines and three over 3,000; `backend/routers/runs.py` — the run lifecycle: Gate 2, cancellation,
+lines and three over 3,000; the run lifecycle coordinator — Gate 2, cancellation,
 SSE — carried a 407-line function with a self-aware `noqa`. Nothing measured file size, so
 nothing stopped the next one: `gtm_core/knowledge_meta.py` crossed 500 while the PRD was being
 drafted and `gtm_core/voc/capture.py` crossed it the day after. Fifty files cannot be split in one
@@ -659,22 +732,28 @@ design note.
 — the content linters there gate real tenant artifacts and are production code by function.
 `test_*.py`, `conftest.py`, `profiles/` and `content/` are never governed.
 
-**Enforcement — one implementation, four layers.** `tests/lint/complexity_check.py` with
-`tests/lint/complexity_allowlist.txt` (the ceilings) and `tests/lint/retired_patch_paths.txt`:
+**Enforcement — two scripts, five layers.** The ceilings: `tests/lint/complexity_check.py` with
+`tests/lint/complexity_allowlist.txt` and `tests/lint/retired_patch_paths.txt`; the prose: item 4:
 
 1. **pre-commit** (`.pre-commit-config.yaml` → `complexity-ratchet`) — staged files, with
    `--base HEAD`: a ceiling raised, or an entry added, without a dated reason written for it
    fails *at the moment it is made*, compared against the committed list. Every listed file is
    validated on every run, and both lists are in the hook's `files:`, so a commit that touches
    only a list still runs the whole guard. A `--base` that does not resolve is a failure, never
-   a skip — the only legitimate skip is a ref that carries no allowlist yet (the freeze commit).
+   a skip — the ceiling check's only legitimate skip is a ref that carries no allowlist yet
+   (the freeze commit).
 2. **CI** (`.github/workflows/ci.yml` → integrity gates) — the whole scope, with
    `--base origin/<PR base>` on a pull request: the raise guard survives `--no-verify` and a
    machine without the hook. On a push there is no base, so growth/stale/retired run without it.
 3. **pytest** (`tests/lint/test_complexity_check.py`) — the rule's own behaviour (every
    predicate, the escape valve, the guards) plus the whole scope without a base; it runs in the
    standard `pytest tests/` lane.
-4. **ruff** (`pyproject.toml` `[tool.ruff.lint]`) — `C90`/`PLR0911`/`PLR0912`/`PLR0915` at the
+4. **prose** (`tests/lint/prose_check.py` with `tests/lint/prose_shrink_allowlist.txt`) — the
+   same three layers as the ceilings: pre-commit (`prose-ratchet`, `--base HEAD`), CI against
+   the PR base, and `tests/lint/test_prose_check.py` for the rule's own behaviour. Without a
+   base there is no "before", so it is a **declared no-op** rather than a guess — the prose
+   check's one declared skip, and it says so in its output.
+5. **ruff** (`pyproject.toml` `[tool.ruff.lint]`) — `C90`/`PLR0911`/`PLR0912`/`PLR0915` at the
    thresholds in `[tool.ruff.lint.mccabe]`/`[tool.ruff.lint.pylint]`; the grandfather block
    under `per-file-ignores` is frozen and entries are only ever removed. `PLR0913` (max-args)
    is deliberately off: the deterministic CLIs legitimately thread keyword arguments, and its
@@ -713,6 +792,8 @@ Two permanent companions guard the failure classes a module split introduces **s
 | A function trips `C901`/`PLR09xx` | refactor it; a new `# noqa` needs a linked design doc |
 | A split retires a dotted path | append it to `retired_patch_paths.txt` — **only if the old module no longer uses it** — and re-point any test patch at where the name is now *used* |
 | Substantially editing a listed file | the boy-scout clause: leave the ceiling lower than you found it |
+| A listed file must grow and the prose guard fires | **raise the ceiling** — that is what it is for. Restore the comment/docstring text first, then the dated entry |
+| The deleted prose was genuinely stale | `path  # 2026-11-14 <why it is no longer true>` in `prose_shrink_allowlist.txt`, in the same change |
 
 ```python
 # Before — the 614-line CLI dispatcher grows another subcommand; nothing notices.
@@ -721,9 +802,9 @@ def main(argv):
     elif args.cmd == "music":        # +80 lines: 3,599 → 3,679, still green everywhere
 
 # After — the commit fails, and says what to do:
-#   gtm_core/video_finish.py: 3679 lines > ceiling 3599
+#   gtm_core/video_finish/: 3679 lines > ceiling 3599
 #       a listed file may shrink but never grow: trim it back, or raise the ceiling
-#       with a dated reason:  gtm_core/video_finish.py 3679  # YYYY-MM-DD <why>
+#       with a dated reason:  gtm_core/video_finish/ 3679  # YYYY-MM-DD <why>
 # The subcommand lands as its own module; the ceiling comes down with the split.
 ```
 
@@ -971,8 +1052,8 @@ Generation verbs only, not every metered call. `add_captions`, `transcribe` and
 
 **The escape hatch is a decision, not a silence.** An explicit `[skills.<name>] oss = "public"`
 in `gtm_core/gating.toml` satisfies the rule, and that table already refuses an override with no
-`reason`. `airq-scan` is the standing case: technically PRODUCTION, sold free and shipped public
-by founder decision, with the reasoning recorded beside it. Shipping a generation body stays
+`reason`. `airq-scan` is the standing case: technically PRODUCTION, shipped public
+on purpose, with the reasoning recorded beside it. Shipping a generation body stays
 possible; it stops being possible *by accident*.
 
 **Enforcement.** `tests/lint/manifest_prose_check.py` (the same checker as §R15 — one hook, four
@@ -996,7 +1077,7 @@ notes**. When the billing model turned out to be per-second rather than per-job,
 against. Nothing caught it, because no rule asked where a rate was allowed to live.
 
 **The rule.** A rate literal may appear only in the module that OWNS it (`RATE_HOMES` in the
-checker: `gtm_core/heygen_cost.py`, `gtm_core/video_preflight.py`, the Apollo connector). Every
+checker: `gtm_core/heygen_cost.py`, `gtm_core/video_preflight/`, the Apollo connector). Every
 other surface points at that module instead of repeating the number.
 
 **Scope is the surfaces the brain reads and acts on** — skill bodies, skill manifests, pack node
@@ -1195,6 +1276,44 @@ defines them as a work queue was never loaded.
   reporting "flip rate 0.0%" for a pool where 36% of recipients had changed verdict. It shipped
   with no test. **A grouping key is a claim about identity: prove it on real data, and make the
   tool fail loudly when the key is unstable, rather than emit a confident wrong number.**
+
+## §R20 — Background Task Retention
+
+**The rule.** Any call to asyncio `create_task` in production services (`gtm_core/`, `agent/`) must retain a strong reference in a tracked task set until completion via `add_done_callback` discard or a dedicated task set.
+
+```python
+# ❌ Wrong — untracked background task subject to GC mid-flight or shutdown drop
+asyncio.create_task(some_coroutine())
+
+# ✅ Correct — retain strong reference until completion
+_background_tasks: set[asyncio.Task[Any]] = set()
+
+task = asyncio.create_task(some_coroutine())
+_background_tasks.add(task)
+task.add_done_callback(_background_tasks.discard)
+```
+
+**Why.** CPython's event loop only retains weak references to tasks scheduled via asyncio create_task. An untracked task can be garbage collected while still executing if no other strong reference exists. During graceful shutdown or worker recycling, untracked tasks cannot be drained, resulting in dropped database operations, truncated metering settlement, or orphaned reservations.
+
+**Enforced.** Tested via static analysis and contract tests (`tests/contracts/test_asyncio_task_retention.py`).
+
+---
+
+## §R21 — One opt-out ledger, one path, one writer
+
+**The rule.** The opt-out ledger is `gtm_core.prospect_paths.suppression_ledger()` and nothing else. Every reader and writer reaches it through that function; no module builds `prospects/.pool/suppression.csv` or `prospects/suppression.csv` by hand. The only function that appends to a ledger is `gtm_core.suppression.record()`; no other module opens, renames or rewrites the ledger, and `tests/contracts/test_suppression_one_path.py` holds both lines statically, with planted controls. It takes the ledger lock, applies **opt-out precedence** (a `dnc-optout` replaces a weaker reason for the same person, and nothing replaces an opt-out), and raises on failure. A caller never swallows that error. A copy between machines goes through `gtm_core.suppression merge` (a union), never `cp`. A hosted run cannot write a `suppression.csv` or anything under `_workspace/` (`agent/path_confinement.py`).
+
+**The ledger class is out of a hosted run's shell, not only its Write tool (PRD-075 A1 Cut 3, D9).** The class is `suppression.csv` and its siblings (`.suppression.lock`, `.suppression-folded`, `*.folding`, `.pool/.snapshots/`), everything under `_workspace/` and `_system/`, the audit trail (`history.jsonl`, `costs.jsonl`, `denials.jsonl`, `dispatch-intents.jsonl`, `lanes-state.jsonl`), the consolidate-time DNC cache `dnc-emails.json` (2026-11-05 audit F4: its one writer, `write-dnc-cache`, merges and never drops an entry; it names no path, so it stays allowed, while its `--out` onto the cache is refused), and — added 2026-11-14 by PRD-081 `GE-R3`/`GE-R11`, D7 — the GDPR erasure witness `erasure-log.jsonl` plus the ledger verifier's two side files by suffix, `*.redacted.json` and `*.accepted-gaps.json`: together they are the only excuse the ledger hash-chain accepts, so whoever can write them can excuse an audit row they just edited. `agent/ledger_guard.py` defines that hosted class (`LEDGER_FILE_NAMES`, `SIDECAR_SUFFIXES` `.folding`/`.redacted.json`/`.accepted-gaps.json`, `RESERVED_DIRS` `_workspace`/`_system`, `.pool/.snapshots/`); `agent/shell_paths.py` and `agent/shell_ledger.py` apply it to a hosted run's Bash. On **every** run, confined or not, `agent/protected_state.py` and `agent/protected_shell.py` (enforced before any settings allow rule on operator sessions by `agent/operator_verdict.py`) guard the wider 8 protected-state targets — `erasure-log.jsonl`, `*.redacted.json`, `*.accepted-gaps.json`, `dispatch-intents.jsonl`, `_system/cockpit-state.json`, `_system/cockpit-heartbeat`, plus `[^/]+\.deleted\.jsonl` and `_cockpit/pending.json` (neither in `ledger_guard.py`'s lists; the rest of `ledger_guard.py`'s class is hosted-only) — plus `dispatch-intents`/`dispatch_intents_cli` settle verbs; its pure-text shell matching rules live in `agent/protected_state.py` (`agent/protected_shell.py`) and its unconfined operator residuals are enumerated in `SECURITY-SELF-ASSESSMENT §AU-9`. Refused: `sed -i`, in-place `awk`, `ed`/`patch`, `tee`, `>`/`>>` and `truncate` on a ledger, through a glob, a brace list, a symlink or a `cd`; `find` with `-delete` or `-exec` over a folder that holds a ledger (unless its `-name` filters rule every ledger out); `mv` of a ledger, of the folder holding one, or of anything onto one; `cp`/`rsync`/`install` that lands a file under a ledger's name (including from a directory destination) or merges a ledger-carrying tree over one; `cp -l` and `ln` that hard-link one; `ln` that replaces the folder; `tar`/`unzip` extracted over such a folder; `python -m json.tool|zipfile|tarfile|…` writing its operands there. A path built from a variable or a substitution is refused as unresolvable, never guessed. `rm`, `dd`, `chmod` and `python -c`/`python -` are denied outright by the base policy. Reading, `cp` of a ledger to a new name, and any command on an ordinary content file stay allowed; `tests/unit/test_ledger_class_shell_confinement.py` pins each verb with a planted allowed control. **Added after the independent re-audit:** a symbolic link (`ln -s`, `cp -s`) whose target is a ledger or a folder holding one is refused (a relative target is read from the link's own folder), and so is any later write, in the same command line, to a link that line created; `find` is judged on the whole expression in the order it runs (a `-name` test after `-delete` or `-exec` narrows nothing); `rsync --delete|--remove-source-files`, `cpio -i`, `7z x`, `pax -r`, `gzip`/`bzip2`/`xz`/`zstd`/`zip`, `uniq` and `xxd` (their second operand), `shuf|iconv|base64|tree|less -o`, and `--output FILE` on any program are writers; a `sed` or `awk` script that names a ledger (`w <file>`, `print > "<file>"`) is refused, and an `awk` redirect must be a quoted literal place; a file name is compared without case (a case-insensitive disk); and **a program the policy does not model, handed any word that names a ledger, is refused** unless it is a modelled reader (`git diff --output=…`, `gzip`, a tool nobody listed). `make`, `php`, `lua`, `tclsh`, `pytest`, `python -m pytest|unittest|doctest` and `sqlite3 .read` run files; in a hosted run they may not run a file under `content/` or `profiles/`. **What this does not cover**, because the shell cannot be fully parsed: a program the policy does not model that opens a path itself (a compiled binary, `perl`/`ruby` scripts the policy cannot read); a platform module run as `python -m gtm_core.<x>` that takes an output path (`--out`, `--into`) of its own; a path computed by a variable or substitution inside an unmodelled program; a TOCTOU between the check and the command; a symlink planted between them; a glob or folder larger than 5,000 matches or 50,000 entries (that is refused, not checked). The OS-level second layer (`GTM_TENANT_LAUNCHER=1`) is what closes those, and until it is on the host the confinement is "partial" (SECURITY-SELF-ASSESSMENT §6 item 20).
+
+**On a hosted (C1) workspace there is a second ledger**, `gtm_core.prospect_paths.workspace_suppression_ledger(content_root)` (`<workspace content>/_workspace/suppression.csv`, no default; `_workspace` is a reserved slug). Opt-out intake (the API, `dnc_add`, `dnc_adapter`, and the sweep only through `dnc_add`; never the webhook) writes the company ledger and the workspace ledger in the same `record()` call, with the workspace ledger passed explicitly. Every reason outside the closed set `COMPANY_SCOPED_REASONS` goes workspace-wide, so an unknown reason counts as an opt-out. **Every gate reads through one loader**, `gtm_core.suppression.load_suppression_index(profile, content_root)`: company ∪ workspace on C1, refusing rather than reading the company ledger alone; no module reads a `suppression_ledger()` path itself (`tests/contracts/test_suppression_one_loader.py`, planted control). The lock wait is bounded (`LedgerLockTimeout`). `fold --workspace` is the re-runnable reconcile, and the backend's startup runs it. C2/C3 have no workspace ledger.
+
+**Why.** The API, `dnc_add` and `dnc_adapter` wrote one file while every gate read another, so an opt-out could be recorded and never enforced. The nightly `cp -p` from the laptop then overwrote the operator box's ledger with the laptop's, erasing any opt-out written on the box. The old dedupe skipped a person already held under a weaker reason, dropping the opt-out.
+
+**The VPS host runs the merge with its own `python3`** (3.11+, no `uv`, no virtualenv), so `gtm_core.suppression` and `gtm_core.fsio` import only the standard library.
+
+**Enforced.** `tests/contracts/test_suppression_one_path.py` (no hand-built path, with a planted control), `tests/contracts/test_suppression_runs_on_host_python.py`, `tests/unit/test_suppression_record.py`, `tests/unit/test_suppression_fold_merge.py`, `tests/unit/test_prospects_sync_merge.py`, `tests/unit/test_suppression_ledger_confinement.py`, `tests/contracts/test_suppression_one_loader.py`, `tests/unit/test_suppression_workspace.py` and `tests/backend/test_suppression_workspace_live.py` (dbtest). Design: [`prds/2026-11-03-prd-075-a1-profile-state-write-contract.md`](prds/2026-11-03-prd-075-a1-profile-state-write-contract.md) A1-R13.
+
+---
 
 ## Graceful Degradation & Fallbacks
 - **Missing Connector:** Work with what is available and say plainly what was used and what was not. Uploaded or pasted files are a complete input.

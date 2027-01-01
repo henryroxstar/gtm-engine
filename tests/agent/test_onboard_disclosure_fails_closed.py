@@ -86,8 +86,13 @@ def test_the_registry_tables_are_still_inherited():
 
     Excluding one filename is a blunt instrument; this pins that it stayed one filename wide
     and did not take the fact registry out with it.
+
+    `role-vocabulary.toml` is no longer on this list: it is not a registry table (the registry
+    reads seats from it, and falls back to the shipped default when it is absent), and the
+    skeleton's copy is a fictional example that is now withheld on purpose
+    (`TEMPLATE_KNOWLEDGE_EXCLUDED`; `tests/agent/test_onboard_fresh_tenant_role_vocabulary.py`).
     """
     files: dict[str, str] = {}
     _supplement_from_template(files, _TEMPLATE)
-    for name in ("claims.toml", "proof.toml", "angles.toml", "role-vocabulary.toml"):
+    for name in ("claims.toml", "proof.toml", "angles.toml"):
         assert f"knowledge/{name}" in files

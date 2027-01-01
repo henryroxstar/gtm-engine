@@ -6,15 +6,13 @@ import sys
 import uuid
 from pathlib import Path
 
-from .. import prospect_paths
 from ..lane_verdicts import LANE_VERDICTS
 from ..merge_hygiene import blocks as mh_blocks
 from ..merge_hygiene import check_row as mh_check_row
 from ..page_inputs import write_inventory_or_warn
 from ..prospects_item import VocabularyRefusal, check_vocabulary
 from ..prospects_state import ACCOUNT_ID_FIELD, _identity_keys
-from ..suppression import EVAL_DISQUALIFIED
-from ..suppression import load_index as load_suppression_index
+from ..suppression import EVAL_DISQUALIFIED, load_suppression_index
 from .accounts import (
     ACCOUNT_FACT_COLUMNS,
     SIGNAL_GROUP_COLUMNS,
@@ -443,7 +441,7 @@ def consolidate(
     # stamping here is what makes them true. Previously `suppression apply` was a separate
     # command a human had to remember to re-run after each consolidate, and the one time
     # nobody did, 55 exclusions were silently wiped an hour after being recorded.
-    ledger_index = load_suppression_index(prospect_paths.suppression_ledger(profile, content_root))
+    ledger_index = load_suppression_index(profile, content_root)
     ledger_marked = 0
     for row in all_rows:
         hit = ledger_index.match(row)

@@ -14,7 +14,7 @@ the nine-item change list in the 2026-09-07 storytelling-method PRD.
 
 **Direct-response steering (0.7.0, 2026-09-14).**
 When planning an item with `goal: "conversion"`, Step 1 pairs it with one of the 5
-frameworks in `docs/direct-response-patterns.md`, names the giveaway asset in `key_points`,
+frameworks in `docs/playbooks/direct-response-patterns.md`, names the giveaway asset in `key_points`,
 and leaves `brief.protagonist` unset so downstream execution bypasses the story graph.
 """
 
@@ -29,6 +29,6 @@ SKILL = GTMSkill(
     version="0.7.0",
     phase="2",
     description=(
-        'Propose the week\'s multi-platform content plan from radar digests, platform playbooks, and hook banks behind Gate 1 approval. Trigger when the user says "plan this week\'s content", "make a content plan", "what should we post this week", "draft the plan", or after a radar run.'
+        'Propose the week\'s multi-platform content plan from radar digests behind Gate 1 approval. Not for drafting posts. Trigger when the user says "plan this week\'s content", "make a content plan".'
     ),
 )

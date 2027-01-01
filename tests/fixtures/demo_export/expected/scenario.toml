@@ -1,0 +1,113 @@
+# Generated from: implementation-runbook-example-freight-2026-10-29.md
+# Contract: demo-export.toml. Open items: 3, each flagged at its line.
+# This folder is a scenario pack (pack.toml, lenses, staged fixtures); the importer takes the slug from [scenario].
+
+[scenario]
+slug      = "example-freight"
+title     = "Example Freight: which agent may book a shipment"
+use_case  = "shipment-booking"
+# DRAFT: the design does not name an industry pack.
+industry  = "logistics"
+products  = ["agent-gateway"]
+brain     = "scripted"
+
+[[agent]]
+id     = "dispatch-agent"
+name   = "Dispatch agent"
+role   = "Books shipments on a dispatcher's behalf."
+scopes = ["shipment:read", "shipment:book"]
+acts_for      = "staff:dispatcher-03"
+acts_for_role = "Dispatcher"
+
+[[agent]]
+id     = "audit-sub"
+name   = "Audit sub-agent"
+role   = "Reads shipments to screen paperwork."
+scopes = ["shipment:read"]
+acts_for      = "staff:auditor-11"
+acts_for_role = "Freight auditor"
+
+# The people the agents act for, and what each may do themselves.
+[[person]]
+id   = "staff:dispatcher-03"
+role = "Dispatcher"
+may  = ["shipment:read", "shipment:book"]
+
+[[person]]
+id   = "staff:auditor-11"
+role = "Freight auditor"
+may  = ["shipment:read"]
+
+[[tool]]
+name        = "get_shipment"
+description = "Read one shipment record."
+requires    = "shipment:read"
+fixture     = "fixtures/shipment.json"
+
+[[tool]]
+name        = "book_shipment"
+description = "Book a carrier for a shipment."
+requires    = "shipment:book"
+fixture     = "fixtures/booking.json"
+
+# matrix: Scoped credentials and caller identity with a requiring policy | Enforced | claim=identity
+[[claim]]
+id        = "identity"
+primitive = "agent-identity"
+say       = "A call with no credential, or a forged one, is refused by the surface policy."
+
+# matrix: Per-agent least privilege | Enforced | claim=least-privilege
+[[claim]]
+id        = "least-privilege"
+primitive = "per-tool-scope"
+say       = "An agent can call only the tools its credential carries."
+
+# matrix: Direct path closed | Enforced | claim=direct-path
+[[claim]]
+id        = "direct-path"
+primitive = "anti-bypass"
+say       = "The upstream refuses a call that did not come through the gateway."
+
+# matrix: Audit log of policy decisions | Enforced | claim=none
+# No claim: the contract maps this row to no primitive. The log is not signed or chained.
+
+# matrix: Gateway-to-gateway federation | Design-target | claim=federation
+[[claim]]
+id        = "federation"
+primitive = "g2g-federation"
+say       = "DRAFT: a second gateway would let each side verify the other's agent."
+stand_in  = "Not configured in this runbook; shown as a target only."
+
+[[beat]]
+id    = "booked"
+kind  = "result"
+agent = "dispatch-agent"
+tool  = "book_shipment"
+claim = "least-privilege"
+say   = "The dispatch agent books the shipment because its credential carries the booking scope."
+
+[[beat]]
+id    = "sub-agent-deny"
+kind  = "deny"
+agent = "audit-sub"
+tool  = "book_shipment"
+claim = "least-privilege"
+say   = "The audit sub-agent is verified and still cannot book. It holds read access only."
+
+[[beat]]
+id    = "stranger-deny"
+kind  = "trace"
+claim = "identity"
+say   = "A call with no credential, or a forged one, is refused before the booking tool is reached."
+
+[[beat]]
+id    = "direct-path"
+kind  = "trace"
+claim = "direct-path"
+say   = "A call straight to the upstream, around the gateway, is refused."
+
+[[beat]]
+id    = "federation"
+kind  = "trace"
+claim = "federation"
+say   = "DRAFT: with a second gateway, each side would verify the other's agent."

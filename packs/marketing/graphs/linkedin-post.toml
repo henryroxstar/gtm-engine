@@ -14,6 +14,7 @@ variant = "linkedin-post"
 id = "radar"
 model_role = "brain_radar"
 skill = "content-radar"
+mcp_servers = ["news", "firecrawl", "worker", "web_extract"]
 prompt = "Run the content-radar skill for the active profile."
 
 [[nodes]]
@@ -22,6 +23,7 @@ depends_on = ["radar"]
 model_role = "brain_plan"
 skill = "content-plan"
 gate = true
+mcp_servers = []
 prompt = "Run the content-plan skill. Propose this week's content plan for the active profile and present it for approval."
 
 [[nodes]]
@@ -29,6 +31,7 @@ id = "research"
 depends_on = ["plan"]
 model_role = "brain_radar"
 skill = "content-research"
+mcp_servers = ["firecrawl", "news", "worker", "web_extract"]
 prompt = "Run the content-research skill for all planned items in the approved plan for the active profile."
 
 [[nodes]]
@@ -36,6 +39,7 @@ id = "studio"
 depends_on = ["research"]
 model_role = "brain_plan"
 skill = "content-studio"
+mcp_servers = ["worker", "judge"]
 prompt = "Run the content-studio skill for all researched items in the approved plan for the active profile. For each item, produce and lint the asset for its platform (LinkedIn, X, or Instagram) and locale. Copy/brief only — do NOT generate any paid visuals in this automated stage. Report any item that fails to lint rather than skipping it."
 
 [[nodes]]

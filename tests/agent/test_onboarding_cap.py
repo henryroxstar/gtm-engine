@@ -13,11 +13,9 @@ What is pinned, each with a positive twin (a refusal that is also a broken path 
 * a real extraction call records a row, the next call sees it, and the cap eventually trips;
 * the call is held to the month's remaining budget (``max_budget_usd``), and a call whose cost the
   provider never reported is charged at that ceiling, not at zero;
-* a spend ledger that cannot be totalled raises instead of reading as $0.
-
-Not covered, said where it can be found: the Firecrawl crawl itself is not priced (no per-page price
-exists in ``provider_costs.toml``), so only the brain calls add to the total; the cap is checked before a
-crawl but a crawl adds nothing to it.
+* a spend ledger that cannot be totalled raises instead of reading as $0;
+* a URL crawl writes one ``onboard.crawl`` cost row against the onboarding cap, and a second crawl over the
+  cap is refused before the paid call (PRD-080 BL-R7 part 1, BL-R19 part 1, T7a).
 """
 
 from __future__ import annotations
@@ -150,7 +148,7 @@ def test_a_url_crawl_with_a_cap_does_reach_the_provider(tmp_path, monkeypatch):
 def test_an_extraction_refuses_before_the_model_when_the_cap_is_unset(tmp_path, monkeypatch):
     calls: list[str] = []
 
-    async def spy(prompt, cfg):
+    async def spy(prompt, cfg, **_kw):
         calls.append(prompt)
         return "{}"
 
@@ -165,7 +163,7 @@ def test_a_product_re_extraction_refuses_before_the_model_when_the_cap_is_unset(
 ):
     calls: list[str] = []
 
-    async def spy(prompt, cfg):
+    async def spy(prompt, cfg, **_kw):
         calls.append(prompt)
         return "{}"
 
@@ -179,7 +177,7 @@ def test_a_product_re_extraction_refuses_before_the_model_when_the_cap_is_unset(
 def test_an_extraction_with_a_cap_does_reach_the_model(tmp_path, monkeypatch):
     calls: list[str] = []
 
-    async def spy(prompt, cfg):
+    async def spy(prompt, cfg, **_kw):
         calls.append(prompt)
         raise RuntimeError("stop here: the gate was passed")
 
@@ -286,3 +284,73 @@ def test_a_call_that_fails_before_any_answer_records_nothing(tmp_path, monkeypat
     with pytest.raises(RuntimeError, match="connect"):
         asyncio.run(extract_mod._run_brain_query("p", cfg))
     assert _onboarding_month_spend(cfg) == 0.0
+
+
+def test_t7a_onboarding_url_crawl_writes_one_cost_row_and_second_over_cap_is_refused(
+    tmp_path, monkeypatch
+):
+    """PRD-080 BL-R7 part 1, BL-R19 part 1 / T7a: one onboarding crawl writes 1 cost row; next over cap is refused before HTTP."""
+    from gtm_core.credit_rates import firecrawl_credits_to_usd
+
+    http_calls: list[str] = []
+
+    class _Resp:
+        def __init__(self, body: dict):
+            self._body = body
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._body
+
+    class _Client:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def post(self, url, **_kw):
+            http_calls.append(f"POST {url}")
+            return _Resp({"id": "crawl-t7a"})
+
+        def get(self, url, **_kw):
+            http_calls.append(f"GET {url}")
+            return _Resp(
+                {
+                    "status": "completed",
+                    "creditsUsed": 2,
+                    "data": [
+                        {"markdown": "# Page 1\nAcme builds enterprise tools."},
+                        {"markdown": "# Page 2\nPricing and security."},
+                    ],
+                }
+            )
+
+    monkeypatch.setattr(ingest_mod.httpx, "Client", _Client)
+    # A crawl needs its 8-page maximum left before it starts; this one is charged its 2 reported credits.
+    cap_usd = firecrawl_credits_to_usd(ingest_mod.CRAWL_PAGE_LIMIT)
+    crawl_usd = firecrawl_credits_to_usd(2)
+    cfg = _cfg(tmp_path, cap_usd)
+
+    text = ingest_mod._ingest_url("https://acme.example.test", cfg)
+    assert "Page 1" in text and "Page 2" in text
+    assert len(http_calls) == 2
+
+    ledger = cfg.content_root / "_system" / "costs.jsonl"
+    assert ledger.exists()
+    rows = [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+    assert len(rows) == 1
+    assert rows[0]["event_type"] == "onboard.crawl"
+    assert rows[0]["cost_usd"] == pytest.approx(crawl_usd)
+    assert _onboarding_month_spend(cfg) == pytest.approx(crawl_usd)
+
+    # The second crawl's maximum no longer fits, so it is refused BEFORE any paid HTTP call is made.
+    http_calls.clear()
+    with pytest.raises(OnboardingCapReachedError):
+        ingest_mod._ingest_url("https://acme.example.test/second", cfg)
+    assert http_calls == []

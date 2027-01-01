@@ -18,30 +18,35 @@ Both ``gtm_core.paths.PathConfig`` and ``agent.config.Config`` satisfy this.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-try:  # POSIX advisory file lock; absent on non-POSIX (tests still run, just unlocked)
-    import fcntl
-except ImportError:  # pragma: no cover — Windows/other
-    fcntl = None  # type: ignore[assignment]
+from .append_only import (  # noqa: F401
+    GENESIS_HASH,
+    _cut_torn_tail,
+    _is_whole_row,
+    _last_line,
+    _line_sha256,
+    _recent_rows,
+    _utc_now_iso,
+    append_chained,
+    claim_chained,
+    jsonl_lines,
+)
+from .denial_summary import reason_code, summarize
+from .fsio import atomic_write_json
 
-#: Genesis marker for the first chained record in a ledger file (NIST AU-9 tamper-evidence).
-GENESIS_HASH = "GENESIS"
+# The append lock (and the POSIX advisory lock under it) lives in ledger_lock since D8 (2026-11-15);
+# keep re-exporting locked_ledger here because gtm_core.erasure and callers reference it on ledgers.
+from .ledger_lock import locked_ledger  # noqa: F401
 
 if TYPE_CHECKING:
     # Accept any config-like object with a content_root attribute.
     # Both PathConfig and agent.config.Config satisfy this at runtime.
     _ConfigLike = Any
-
-
-def _utc_now_iso() -> str:
-    """Current UTC time as an ISO-8601 string with a trailing ``Z``."""
-    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 # Re-exported: the strict/windowed reads live in ledger_reads (split out under the §R10 ceiling);
@@ -72,119 +77,6 @@ def _stamp_run_id(record: dict) -> dict:
     if not run_id or record.get("run_id"):
         return record
     return {**record, "run_id": run_id}
-
-
-def _line_sha256(line: str) -> str:
-    """SHA-256 hex digest of a single ledger line's raw bytes (trailing newline stripped)."""
-    return hashlib.sha256(line.rstrip("\n").encode("utf-8")).hexdigest()
-
-
-def _is_whole_row(fragment: bytes) -> bool:
-    """True when ``fragment`` is one complete JSON object: a record, not the front half of one."""
-    try:
-        return isinstance(json.loads(fragment.decode("utf-8")), dict)
-    except (ValueError, UnicodeDecodeError):
-        return False
-
-
-def _cut_torn_tail(path: Path) -> None:
-    """Remove an unacknowledged trailing fragment: bytes after the last newline.
-
-    Every record is written as ``line + "\\n"`` in one write, so a file that does not end in a newline
-    ends in a write that never finished — a worker killed mid-append. That fragment was never a record
-    (nothing was told it succeeded), and left in place the NEXT append lands on the same line and
-    fuses the two into one corrupt line: the new spend is lost to a lenient read and a strict read
-    refuses for ever (:mod:`gtm_core.ledger_reads`). Called under the append lock, so it cannot be
-    another writer's write in progress. A file that ends in a newline, or is empty, is untouched. A fragment
-    that is itself one whole JSON object is a record that merely lacks its newline: it is terminated and kept,
-    never cut, because erasing it would lose a row from an append-only audit ledger.
-    """
-    try:
-        with path.open("rb+") as fh:
-            fh.seek(0, os.SEEK_END)
-            size = fh.tell()
-            if size == 0:
-                return
-            fh.seek(size - 1)
-            if fh.read(1) == b"\n":
-                return
-            data_end = size
-            block = 65536
-            pos = size
-            keep = 0  # no newline anywhere: the whole file is one fragment
-            while pos > 0:
-                start = max(0, pos - block)
-                fh.seek(start)
-                chunk = fh.read(pos - start)
-                idx = chunk.rfind(b"\n")
-                if idx != -1:
-                    keep = start + idx + 1
-                    break
-                pos = start
-            if keep < data_end:
-                fh.seek(keep)
-                if _is_whole_row(fh.read(data_end - keep)):
-                    fh.seek(0, os.SEEK_END)
-                    fh.write(
-                        b"\n"
-                    )  # a whole record that lacks only its newline: terminate it, keep it
-                else:
-                    fh.truncate(keep)
-    except FileNotFoundError:
-        return
-
-
-def _last_line(path: Path) -> str | None:
-    """Return the last non-empty line of ``path`` (newline stripped), or ``None`` if empty/missing.
-
-    Reads backwards from EOF in blocks so a large ledger is not scanned front-to-back on every
-    append (O(tail), not O(file)).
-    """
-    try:
-        with path.open("rb") as fh:
-            fh.seek(0, 2)  # SEEK_END
-            end = fh.tell()
-            if end == 0:
-                return None
-            block = 8192
-            data = b""
-            pos = end
-            while pos > 0:
-                step = min(block, pos)
-                pos -= step
-                fh.seek(pos)
-                data = fh.read(step) + data
-                # Once we have a newline separating the last line from a prior one, stop.
-                stripped = data.rstrip(b"\n")
-                if b"\n" in stripped:
-                    break
-            last = data.rstrip(b"\n").rsplit(b"\n", 1)[-1]
-            if not last:
-                return None
-            return last.decode("utf-8", errors="surrogateescape")
-    except (OSError, FileNotFoundError):
-        return None
-
-
-def _recent_rows(path: Path, nbytes: int = 65536) -> list[dict]:
-    """The JSON rows in the last ``nbytes`` of ``path``, oldest first; a partial or bad line is skipped."""
-    try:
-        with path.open("rb") as fh:
-            fh.seek(0, 2)
-            end = fh.tell()
-            fh.seek(max(0, end - nbytes))
-            data = fh.read().decode("utf-8", errors="replace")
-    except OSError:
-        return []
-    rows: list[dict] = []
-    for line in data.splitlines()[1 if end > nbytes else 0 :]:
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(obj, dict):
-            rows.append(obj)
-    return rows
 
 
 class Ledgers:
@@ -223,6 +115,32 @@ class Ledgers:
     def _ensure_base(self) -> None:
         self._base.mkdir(parents=True, exist_ok=True)
 
+    def _single_store(self):
+        """The hosted single-store port, or ``None`` when this process writes local ledgers.
+
+        One decision point for the audit and denial methods below (PRD-107 SS-R3): with the single
+        store on, a hosted run's audit chain, denials and published-hash set live in
+        ``workspace_audit_events`` and ``workspace_denial_events`` and no ``*.jsonl`` is touched.
+        Off — a laptop, or the dual-store transition — this is ``None`` and every method takes the
+        file path it always took, with zero sockets.
+
+        Cost rows are NOT routed yet: that is SS-R5's O(1) spend cutover, which moves the budget
+        guards and the fallback reconciler together. Routing only the audit funnel here means a
+        half-migrated spend store cannot appear.
+        """
+        from gtm_core.runtime_state import hosted_single_store, resolve_runtime_state
+
+        if not hosted_single_store():
+            return None
+        return resolve_runtime_state(profile=self._profile, content_root=self._cfg.content_root)
+
+    @property
+    def history_in_store(self) -> bool:
+        """True when the audit history is in the hosted single store, not in ``history.jsonl``."""
+        from gtm_core.runtime_state import hosted_single_store
+
+        return hosted_single_store()
+
     def _append_jsonl(self, path: Path, record: dict, *, once: Any = None) -> dict:
         """Append one record, chaining it to the previous raw line (NIST AU-9).
 
@@ -238,37 +156,45 @@ class Ledgers:
         inside the lock, so two writers that race to record the same event write one row.
         """
         self._ensure_base()
-        enriched = dict(record)
-        enriched.setdefault("ts", _utc_now_iso())
-        with path.open("a+", encoding="utf-8") as fh:
-            if fcntl is not None:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-            try:
-                _cut_torn_tail(path)
-                if once is not None:
-                    for seen in reversed(_recent_rows(path)):
-                        if once(seen):
-                            return seen
-                last = _last_line(path)
-                enriched["prev_sha256"] = _line_sha256(last) if last is not None else GENESIS_HASH
-                line = json.dumps(enriched, ensure_ascii=False)
-                fh.write(line + "\n")
-                fh.flush()
-            finally:
-                if fcntl is not None:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-        return enriched
+        return append_chained(path, record, once=once)
 
     # -- dispatch intents (F4) — the store logic lives in gtm_core.dispatch_intents --------------------
 
     def read_dispatch_rows(self) -> list[dict]:
-        """Every row of ``dispatch-intents.jsonl``, STRICTLY: a line that is not a JSON object raises
-        ``ValueError`` (a send must be refused against a ledger it cannot read, never authorised by
-        skipping the unreadable part). A missing file is simply empty."""
+        """Every row of ``dispatch-intents.jsonl`` (or ``dispatch_intents`` under single-store),
+        STRICTLY: a line that is not a JSON object raises ``ValueError`` (a send must be refused
+        against a ledger it cannot read, never authorised by skipping the unreadable part). A
+        missing file is simply empty."""
+        store = self._single_store()
+        if store is not None:
+            return store.dispatch_rows()
         return _read_rows_strict(self._dispatch_path)
 
     def append_dispatch(self, record: dict) -> dict:
-        """Append one intent/outcome/resolve row (chained like every other ledger)."""
+        """Append one intent/outcome/resolve row (chained like every other ledger, or routed to
+        ``dispatch_intents`` through :class:`RuntimeStatePort` when single-store is enabled)."""
+        store = self._single_store()
+        if store is not None:
+            kind = str(record.get("kind") or "")
+            batch_id = str(record.get("batch_id") or "")
+            outcome_state = str(record.get("state") or "") if kind == "outcome" else kind
+            if outcome_state == "sent":
+                outcome_state = "dispatched"
+            if batch_id and outcome_state in {"dispatched", "failed", "unknown"}:
+                store.record_dispatch_outcome(
+                    batch_id,
+                    outcome_state,
+                    detail=str(record["detail"]) if record.get("detail") else None,
+                )
+            elif kind == "claim":
+                store.claim_dispatch(
+                    str(record.get("scope") or ""),
+                    list(record.get("recipients") or ()),
+                    tool=str(record.get("tool") or "dispatch"),
+                    label=str(record["label"]) if record.get("label") else None,
+                    provider=str(record.get("provider") or "saleshandy"),
+                )
+            return {**record, "ts": record.get("ts") or _utc_now_iso()}
         return self._append_jsonl(self._dispatch_path, record)
 
     def claim_dispatch(self, guard: Any, record: dict) -> tuple[Any, dict | None]:
@@ -278,31 +204,35 @@ class Ledgers:
         value to refuse it. Because the check and the append share the lock, two processes racing to
         claim overlapping recipients cannot both pass (the ``once=`` predicate used elsewhere reads only
         the last 64 KB and cannot express "any prior intent"). Returns ``(refusal, None)`` or
-        ``(None, written_row)``.
+        ``(None, written_row)``. Under ``GTM_HOSTED_SINGLE_STORE=1`` the check-and-insert runs under
+        Postgres's per-scope advisory transaction lock instead of a host-local file lock.
         """
+        store = self._single_store()
+        if store is not None:
+            outcome = store.claim_dispatch(
+                str(record.get("scope") or ""),
+                list(record.get("recipients") or ()),
+                tool=str(record.get("tool") or "dispatch"),
+                label=str(record["label"]) if record.get("label") else None,
+                provider=str(record.get("provider") or "saleshandy"),
+            )
+            if not outcome.ok:
+                return outcome, None
+            return None, {**record, "batch_id": outcome.batch_id, "ts": _utc_now_iso()}
         self._ensure_base()
-        enriched = dict(record)
-        enriched.setdefault("ts", _utc_now_iso())
-        path = self._dispatch_path
-        with path.open("a+", encoding="utf-8") as fh:
-            if fcntl is not None:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-            try:
-                _cut_torn_tail(path)
-                refusal = guard(_read_rows_strict(path))
-                if refusal is not None:
-                    return refusal, None
-                last = _last_line(path)
-                enriched["prev_sha256"] = _line_sha256(last) if last is not None else GENESIS_HASH
-                fh.write(json.dumps(enriched, ensure_ascii=False) + "\n")
-                fh.flush()
-            finally:
-                if fcntl is not None:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-        return None, enriched
+        return claim_chained(self._dispatch_path, guard, record)
 
     def append_history(self, record: dict) -> None:
-        """Append an audit record to ``history.jsonl`` (timestamped if needed)."""
+        """Append an audit record to ``history.jsonl`` (timestamped if needed).
+
+        Under the hosted single store the row goes to ``workspace_audit_events`` instead, chained by
+        the database under an advisory lock rather than by the file's append lock.
+        """
+        store = self._single_store()
+        if store is not None:
+            payload = {k: v for k, v in record.items() if k != "event"}
+            store.append_audit(str(record.get("event") or "history"), payload)
+            return
         self._append_jsonl(self._history_path, record)
 
     def append_cost(self, record: dict, *, once: Any = None) -> dict:
@@ -314,11 +244,25 @@ class Ledgers:
         row's natural key (rows carry no id of their own) and is what a render manifest records
         as ``cost_ledger_ts`` so a spend can be tied back to the row that metered it — see
         :func:`gtm_core.render_manifest.write_render_manifest`.
+
+        Under the hosted single store (PRD-107 SS-R5) the row goes to ``cost_records`` instead and
+        comes back with its ``record_id`` — the V119 partial unique index, not ``once``, is what
+        makes a retried write an upsert of its own row. ``once`` is therefore ignored there: a
+        predicate over a JSONL tail cannot express "this record_id already landed", and the
+        database can.
         """
         record = _stamp_run_id(record)
+        store = self._single_store()
+        if store is not None:
+            record_id = store.record_cost(record)
+            return {
+                **record,
+                "record_id": record_id,
+                "ts": record.get("ts") or _utc_now_iso(),
+            }
         return self._append_jsonl(self._costs_path, record, once=once)
 
-    def append_denial(self, record: dict) -> None:
+    def append_denial(self, record: dict[str, Any]) -> None:
         """Append a permission-policy event to ``denials.jsonl`` (timestamped if needed).
 
         One record per denied/escalated tool call (and per operator approve/deny on the
@@ -326,28 +270,31 @@ class Ledgers:
         interactive Claude Code shows every borderline call to a human, so nothing is ever
         silently lost — headless runs get this ledger instead, so "what was blocked this
         week, by which tool, how often" is a query, not archaeology.
+
+        Under the hosted single store the row goes to ``workspace_denial_events``, which is
+        append-only to ``gtm_api`` at the SQL level — a stronger guarantee than the file's.
         """
+        store = self._single_store()
+        if store is not None:
+            store.append_denial(record)
+            return
         self._append_jsonl(self._denials_path, record)
 
     def denials_summary(self, days: int = 7, recent: int = 10) -> dict:
-        """Aggregate ``denials.jsonl`` over the trailing ``days`` window.
+        """Aggregate ``denials.jsonl`` (or ``workspace_denial_events`` under single-store) over the
+        trailing ``days`` window.
 
         Returns ``{"profile", "days", "total", "by_tool", "by_decision", "by_outcome",
-        "recent"}`` where ``recent`` holds the newest ``recent`` records (ts/tool/
-        decision/outcome/detail only). Malformed lines and records without a parseable
+        "by_source", "by_reason", "recent", "would_deny_total", "would_deny_by_tool",
+        "would_deny_by_reason"}`` where ``recent`` holds the newest ``recent`` records (ts/tool/
+        decision/outcome/source/reason/detail only). Malformed lines and records without a parseable
         ``ts`` are skipped — a summary must never crash on a hand-edited ledger.
         """
-        out: dict = {
-            "profile": self._profile,
-            "days": days,
-            "total": 0,
-            "by_tool": {},
-            "by_decision": {},
-            "by_outcome": {},
-            "recent": [],
-        }
+        store = self._single_store()
+        if store is not None:
+            return store.denials_summary(days=days, recent=recent)
         if not self._denials_path.is_file():
-            return out
+            return summarize(self._profile, days, recent, [])
         cutoff = datetime.now(UTC).timestamp() - days * 86400
         rows: list[dict] = []
         with self._denials_path.open("r", encoding="utf-8") as fh:
@@ -369,21 +316,8 @@ class Ledgers:
                     continue
                 if when < cutoff:
                     continue
-                rows.append(rec)
-        out["total"] = len(rows)
-        for rec in rows:
-            for field, bucket in (
-                ("tool", "by_tool"),
-                ("decision", "by_decision"),
-                ("outcome", "by_outcome"),
-            ):
-                key = str(rec.get(field, "unknown"))
-                out[bucket][key] = out[bucket].get(key, 0) + 1
-        out["recent"] = [
-            {k: rec.get(k) for k in ("ts", "tool", "decision", "outcome", "detail")}
-            for rec in rows[-recent:]
-        ]
-        return out
+                rows.append({**rec, "reason": reason_code(rec.get("reason"), rec.get("outcome"))})
+        return summarize(self._profile, days, recent, rows)
 
     def write_run_manifest(self, manifest: dict) -> Path:
         """Write/overwrite the run manifest at ``runs/<run_id>.json``.
@@ -397,11 +331,16 @@ class Ledgers:
         payload = dict(manifest)
         payload.setdefault("profile", self._profile)
         path = self._runs_dir / f"{run_id}.json"
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        # Temp file + rename: a kill mid-write leaves the previous manifest whole, never a torn
+        # one, so resume reads a real stage status (PRD-080 BL-R22).
+        atomic_write_json(path, payload)
         return path
 
     def month_cost_total(self, year_month: str | None = None) -> float:
         """Sum ``cost_usd`` across all cost records in the given ``YYYY-MM`` window."""
+        store = self._single_store()
+        if store is not None:
+            return store.month_cost_total(year_month)
         return sum_month_costs(self._costs_path, year_month)
 
     def over_monthly_cap(self, cap_usd: float) -> bool:
@@ -420,13 +359,37 @@ class Ledgers:
         scalar form (``{"units": N, "unit_kind": "<key>"}``). Corrupt/blank lines are skipped (same
         contract as :meth:`month_cost_total`); a missing file returns ``0.0``. ``strict`` is the
         tenant opt-in that refuses instead (see :func:`unit_total_in`).
+
+        Under the hosted single store (PRD-107 SS-R5) this is one indexed SQL read over
+        ``cost_records`` — a half-open month range the planner can serve — not an ``O(lines)`` scan
+        of a file that is no longer written. There is no such thing as a corrupt row there, so
+        ``strict`` has nothing to refuse on.
         """
+        store = self._single_store()
+        if store is not None:
+            return store.unit_total(tool, unit_key, year_month)
         return unit_total_in(self._costs_path, tool, unit_key, year_month, strict=strict)
 
     def iter_history(self):
         """Yield every history record in file order. Skips blank/corrupt lines
         (same robustness contract as ``published_content_hashes``). Missing file
-        -> nothing."""
+        -> nothing.
+
+        Under the hosted single store the rows come from ``workspace_audit_events`` in ``seq``
+        order, reshaped back to the JSONL record a reader expects — so ``radar_check``,
+        ``_scan_history``, ``workspace_stop``'s held-reply count and ``GET /v1/ledger/history`` all
+        keep working without knowing which store they read (PRD-107 SS-R3).
+        """
+        store = self._single_store()
+        if store is not None:
+            for row in store.audit_rows():
+                record = {"event": row.event_type, **row.payload}
+                if row.run_id:
+                    record["run_id"] = row.run_id
+                if row.recorded_at:
+                    record["ts"] = row.recorded_at
+                yield record
+            return
         if not self._history_path.exists():
             return
         with self._history_path.open("r", encoding="utf-8") as fh:
@@ -460,7 +423,13 @@ class Ledgers:
         The method name predates scheduling and is kept: it is wired in as the
         publisher's ``is_published`` predicate in several places, and the meaning it
         carries there — "already committed, do not send again" — is unchanged.
+
+        Under the hosted single store the same rule is applied to ``workspace_audit_events`` in
+        ``seq`` order, so the duplicate-publish guard reads one store whichever way the run wrote.
         """
+        store = self._single_store()
+        if store is not None:
+            return store.published_content_hashes()
         committed = {"published", "scheduled"}
         last_event: dict[str, str] = {}
         if not self._history_path.is_file():

@@ -10,6 +10,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { CDP_CONNECT_TIMEOUT_MS, watchChromeLaunch } from './chrome_launch.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(HERE, '../../..')
@@ -259,26 +260,47 @@ async function renderWithChrome(chromePath) {
 
   let ws = null
   try {
-    let wsEndpoint = null
-    await new Promise((resolve, reject) => {
-      const to = setTimeout(() => reject(new Error('Timeout launching Chrome')), 15000)
-      proc.stderr.on('data', (chunk) => {
-        const str = chunk.toString()
-        const m = str.match(/DevTools listening on (ws:\/\/[^\s]+)/)
-        if (m && !wsEndpoint) {
-          wsEndpoint = m[1]
-          clearTimeout(to)
-          resolve()
-        }
-      })
-      proc.on('error', reject)
-    })
+    // The handshake lives in chrome_launch.mjs so its chunk-boundary and dead-browser cases
+    // are testable without a browser (tests/js/chrome_launch.test.mjs).
+    const wsEndpoint = await watchChromeLaunch(proc).endpoint
 
     ws = new WebSocket(wsEndpoint)
     let msgId = 1
     const pending = new Map()
 
+    /*
+     * The CONNECT is its own waitable, with its own bound. `pending` is empty until the first
+     * send() below, so the close/error/exit handlers have nothing to reject before then: a
+     * Chrome that announces its endpoint and never accepts the CDP connection used to hang
+     * here forever, with no timeout on `ws.onopen` and no outer bound anywhere above it.
+     * Raising the launch budget to 90 s (chrome_launch.mjs) strictly enlarges the set of runs
+     * that reach this line, so the "a dead browser is noticed rather than waited out"
+     * guarantee has to hold across the whole launch, not just its first half.
+     */
+    let connectSettled = false
+    let settleConnect = () => {}
+    const connected = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(
+          new Error(
+            `CDP WebSocket did not open within ${CDP_CONNECT_TIMEOUT_MS} ms ` +
+              `(endpoint ${wsEndpoint})`
+          )
+        )
+      }, CDP_CONNECT_TIMEOUT_MS)
+      settleConnect = (err) => {
+        if (connectSettled) return
+        connectSettled = true
+        clearTimeout(timer)
+        if (err) reject(err)
+        else resolve()
+      }
+    })
+
     const failPending = (err) => {
+      // Before the first send(), the connect is the only thing waiting — settle it too, or a
+      // close/error/exit during the handshake is a silent indefinite wait.
+      settleConnect(err)
       for (const [id, req] of pending.entries()) {
         pending.delete(id)
         req.reject(err)
@@ -324,7 +346,9 @@ async function renderWithChrome(chromePath) {
       ws.send(JSON.stringify(msg))
     })
 
-    await new Promise((res) => { ws.onopen = res })
+    ws.onopen = () => settleConnect(null)
+
+    await connected
 
     // Create target and attach with flat protocol
     const target = await send('Target.createTarget', { url: targetUrl })

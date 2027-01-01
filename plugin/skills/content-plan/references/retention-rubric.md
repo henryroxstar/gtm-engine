@@ -47,6 +47,21 @@ the idea.
 > across the asset); **V8** additionally flags captions that diverge from the spoken line, because
 > two independent text streams double the load rather than reinforcing.
 
+### Two opening-hook checks that sit beside Part A
+
+Both are pass/fail **flags with a named fix**, kept out of the /14 for the same reason as the three
+finish checks below: that number feeds the spend gate, and a denominator that drifts is a threshold
+nobody can reason about. The method for each is in
+[`docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md`](../../../../docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md).
+
+- **5-Layer hook, in the first 1.7 to 3.0 seconds.** The opening cut fires a visual action, on-screen
+  text, a spoken line, a sound cue, and a first caption line that works as a second hook. A layer
+  that is missing is named, not waived. Intro retention scores 2 only when the plan can show all
+  five. The deterministic half runs at the script stage; this flag is what plan review asks first.
+- **5-Point pre-post check on the finished file.** 9:16 frame, key words inside the safe zone, a live
+  audio track, a hook that reads with the sound off, and one call to action. `video-score` records
+  each as pass or fail beside the Part A and Part B scores.
+
 ### Re-score the RENDERED asset, not just the plan
 
 Part A above is scored on a *planned treatment* — that is what makes it a free pre-render gate.

@@ -88,6 +88,41 @@ def t10_render_integrity(text: str, line_of) -> list[Finding]:
     return findings
 
 
+def _classify_css_rules(
+    rules: list[tuple[str, str]],
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    # (?<![-\w]) not \b: "\bheight" also matches inside "line-height", which made every
+    # typographic rule look like a painting one and reintroduced the false positives.
+    paints = re.compile(r"(?<![-\w])(display|width|height|background|border|box-shadow)\s*:")
+    painted: dict[str, set[str]] = {}  # cls -> child tags whose rule draws something
+    listish: dict[str, set[str]] = {}  # cls -> the list-item tags it expects
+    own_body: dict[str, str] = {}
+    for selector, body in rules:
+        for sel in selector.split(","):
+            sel = sel.strip()
+            m = re.fullmatch(r"\.(-?[A-Za-z_][\w-]*)", sel)
+            if m:
+                own_body[m.group(1)] = own_body.get(m.group(1), "") + " " + body
+                continue
+            m = re.fullmatch(r"\.(-?[A-Za-z_][\w-]*)\s+([a-z]+)", sel)
+            if not m:
+                continue
+            cls, tag = m.group(1), m.group(2)
+            if tag in {"dt", "dd"}:
+                listish.setdefault(cls, set()).add(tag)
+            elif tag == "li":
+                listish.setdefault(cls, set())  # confirmed below by list-style
+            if paints.search(body):
+                painted.setdefault(cls, set()).add(tag)
+    # An `li` rule only implies a list container when the class calls itself one.
+    for cls in list(listish):
+        if not listish[cls] and "list-style" not in own_body.get(cls, ""):
+            del listish[cls]
+        elif not listish[cls]:
+            listish[cls] = {"li"}
+    return painted, listish
+
+
 def t13_component_contract(text: str, line_of) -> list[Finding]:
     """Is a styled component being used with markup its own CSS cannot style?
 
@@ -121,9 +156,6 @@ def t13_component_contract(text: str, line_of) -> list[Finding]:
       through ``.gloss dt`` / ``.gloss dd`` and was written as ``<div><b>…</b><span>…</span></div>``,
       so the definition typography silently never applied.
     """
-    # (?<![-\w]) not \b: "\bheight" also matches inside "line-height", which made every
-    # typographic rule look like a painting one and reintroduced the false positives.
-    PAINTS = re.compile(r"(?<![-\w])(display|width|height|background|border|box-shadow)\s*:")
     findings: list[Finding] = []
     styles = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", text, re.S | re.I))
     if not styles:
@@ -131,32 +163,7 @@ def t13_component_contract(text: str, line_of) -> list[Finding]:
     markup = re.sub(r"<style[^>]*>.*?</style>", "", text, flags=re.S | re.I)
     rules = re.findall(r"([^{}]+)\{([^}]*)\}", styles)
 
-    painted: dict[str, set[str]] = {}  # cls -> child tags whose rule draws something
-    listish: dict[str, set[str]] = {}  # cls -> the list-item tags it expects
-    own_body: dict[str, str] = {}
-    for selector, body in rules:
-        for sel in selector.split(","):
-            sel = sel.strip()
-            m = re.fullmatch(r"\.(-?[A-Za-z_][\w-]*)", sel)
-            if m:
-                own_body[m.group(1)] = own_body.get(m.group(1), "") + " " + body
-                continue
-            m = re.fullmatch(r"\.(-?[A-Za-z_][\w-]*)\s+([a-z]+)", sel)
-            if not m:
-                continue
-            cls, tag = m.group(1), m.group(2)
-            if tag in {"dt", "dd"}:
-                listish.setdefault(cls, set()).add(tag)
-            elif tag == "li":
-                listish.setdefault(cls, set())  # confirmed below by list-style
-            if PAINTS.search(body):
-                painted.setdefault(cls, set()).add(tag)
-    # An `li` rule only implies a list container when the class calls itself one.
-    for cls in list(listish):
-        if not listish[cls] and "list-style" not in own_body.get(cls, ""):
-            del listish[cls]
-        elif not listish[cls]:
-            listish[cls] = {"li"}
+    painted, listish = _classify_css_rules(rules)
 
     def elements(cls: str):
         for m in re.finditer(rf'<(\w+)[^>]*class="[^"]*\b{re.escape(cls)}\b[^"]*"[^>]*>', markup):

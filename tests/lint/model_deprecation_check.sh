@@ -33,7 +33,7 @@ fail=0
 # Match a QUOTED model id of a known family (so "deepseek-worker"/"gemini-image-worker"
 # tool names don't false-positive); drop full-line comments (the id is documentation).
 SCAN_DIRS=(agent gtm_core backend mcp_server cockpit)
-PATTERN="[\"'](claude-(sonnet|haiku|opus|[0-9])|deepseek-(chat|reasoner|coder|v[0-9]|[0-9]))[a-z0-9._-]*[\"']"
+PATTERN="[\"'](claude-(sonnet|haiku|opus|[0-9])|deepseek-(chat|reasoner|coder|flash|v[0-9]|[0-9])|gemini-[0-9]|higgsfield-ai/|eleven_(multilingual|turbo|flash|monolingual))[a-z0-9._/-]*[\"']"
 hardcoded=""
 for d in "${SCAN_DIRS[@]}"; do
   [ -d "$SCAN_ROOT/$d" ] || continue

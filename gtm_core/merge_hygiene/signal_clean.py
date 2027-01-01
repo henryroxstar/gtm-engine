@@ -105,6 +105,30 @@ def _split_top_level(text: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
+def _fits(s: str) -> bool:
+    return SIGNAL_MIN_CHARS <= len(s) <= SIGNAL_MAX_CHARS
+
+
+def _clause_renderable(clause: str, original: str) -> bool:
+    if not _fits(clause):
+        return False
+    # An em dash is banned in outreach copy, and a retained segment should never carry one.
+    if EM_DASH in clause:
+        return False
+    if clause.count("(") != clause.count(")") or clause.count('"') % 2:
+        return False
+    if not _has_letters(clause):
+        return False
+    # A source cut off mid-thought: no terminal punctuation, no closing bracket, and the
+    # reduction changed nothing, so there was no complete lead fact to take. Compared
+    # against the value as research wrote it, not against the date-stripped one — dropping
+    # a stamp IS a reduction, and measuring against its own output would read every
+    # date-stamped fact as untouched and then judge the letter the stamp used to follow.
+    if clause == original and not re.search(r"[.)\"'\d]$|[a-z]$", original):
+        return False
+    return True
+
+
 def signal_clause(why_now: str) -> str:
     """Reduce a research ``why_now`` to a clause safe to render in a cold email, or ``""``.
 
@@ -127,9 +151,6 @@ def signal_clause(why_now: str) -> str:
     raw = _drop_trailing_provenance(original)
     if not raw:
         return ""
-
-    def _fits(s: str) -> bool:
-        return SIGNAL_MIN_CHARS <= len(s) <= SIGNAL_MAX_CHARS
 
     # Keep the whole value when it already fits — splitting a value that needed no split
     # is how "MediPath Fusion, agentic AI-powered RCM platform unveiled at HIMSS" gets
@@ -155,23 +176,7 @@ def signal_clause(why_now: str) -> str:
     # rather than at the end of the whole value.
     clause = _drop_trailing_provenance(clause)
 
-    if not _fits(clause):
-        return ""
-    # An em dash is banned in outreach copy, and a retained segment should never carry one.
-    if EM_DASH in clause:
-        return ""
-    if clause.count("(") != clause.count(")") or clause.count('"') % 2:
-        return ""
-    if not _has_letters(clause):
-        return ""
-    # A source cut off mid-thought: no terminal punctuation, no closing bracket, and the
-    # reduction changed nothing, so there was no complete lead fact to take. Compared
-    # against the value as research wrote it, not against the date-stripped one — dropping
-    # a stamp IS a reduction, and measuring against its own output would read every
-    # date-stamped fact as untouched and then judge the letter the stamp used to follow.
-    if clause == original and not re.search(r"[.)\"'\d]$|[a-z]$", original):
-        return ""
-    return clause
+    return clause if _clause_renderable(clause, original) else ""
 
 
 def is_synthetic_signal(why_now: str) -> bool:

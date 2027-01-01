@@ -122,6 +122,15 @@ from .timing import (  # noqa: F401
     _lint_vo_duration_parity,
     _lint_vo_measured_parity,
 )
+from .vfx import (  # noqa: F401
+    VFX_EDITORIAL_RECIPES,
+    VFX_FULL_RECIPES,
+    VFX_RECIPES,
+    VFX_SUBTLE_RECIPES,
+    _lint_vfx,
+    vfx_entries,
+    vfx_errors,
+)
 
 __all__ = [
     "VO_WORDS_PER_SEC",

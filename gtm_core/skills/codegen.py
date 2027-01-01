@@ -18,7 +18,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .base import GTMSkill
+from .base import VALID_LOCAL_VISIBILITIES, GTMSkill
 
 _OPEN = "---\n"
 _CLOSE = "\n---\n"
@@ -70,6 +70,17 @@ def _wrap(text: str, width: int = _WRAP_WIDTH) -> list[str]:
     return lines
 
 
+_LATENCY_LABELS: dict[str, str] = {
+    "instant": "Instant (<10s)",
+    "interactive": "Interactive (~1m)",
+    "marathon": "Marathon (2–15m)",
+}
+_MARATHON_HEADSUP = (
+    "> **Heads-up (multi-minute workflow):** Before starting your first tool batch, give the "
+    "operator a 1-line summary of the scope and expected duration (typically 2–15 minutes).\n\n"
+)
+
+
 def render_frontmatter(skill: GTMSkill) -> str:
     """Emit deterministic YAML frontmatter. `description` is a folded block scalar
     (`>-`) so newlines fold to spaces — the same value the prior hand-authored
@@ -83,6 +94,14 @@ def render_frontmatter(skill: GTMSkill) -> str:
     if skill.phase is not None:
         out.append(f'  phase: "{skill.phase}"')
     out.append(f"  capability_tier: {skill.capability_tier.value}")
+    if skill.local_visibility != "auto":
+        out.append(f"  local_visibility: {skill.local_visibility}")
+    if skill.recommended_role != "brain_plan":
+        out.append(f"  recommended_role: {skill.recommended_role}")
+    if skill.recommended_effort is not None:
+        out.append(f"  recommended_effort: {skill.recommended_effort}")
+    if skill.latency_class != "interactive":
+        out.append(f"  latency_class: {skill.latency_class}")
     if skill.requires_capability:
         out.append(f"  requires_capability: [{', '.join(skill.requires_capability)}]")
     out.append("---")
@@ -106,7 +125,8 @@ Active profile: the one in your system instructions, or, in the desktop app, the
 
 
 def render(skill: GTMSkill, body: str) -> str:
-    text = render_frontmatter(skill) + body
+    lead = _MARATHON_HEADSUP if skill.latency_class == "marathon" else ""
+    text = render_frontmatter(skill) + lead + body
     if skill.fallback_note:
         text = text.rstrip("\n") + (
             "\n\n## Degraded mode (no paid connectors)\n\n" + skill.fallback_note + "\n"
@@ -137,14 +157,15 @@ def say_phrases(description: str) -> tuple[str, ...]:
     """Parse trigger phrases from a skill's description.
 
     Finds the clause starting with 'says' and extracts all double-quoted
-    strings that follow it. Returns () if no such clause exists.
+    strings that follow it, stopping before any trailing 'Not for ...'
+    negative boundary. Returns () if no such clause exists.
     """
     import re
 
     match = re.search(r"\bsays\b(.*)", description, re.IGNORECASE | re.DOTALL)
     if not match:
         return ()
-    tail = match.group(1)
+    tail = re.split(r"\.\s+Not\s+for\b", match.group(1), maxsplit=1, flags=re.IGNORECASE)[0]
     quotes = re.findall(r'"([^"]+)"', tail)
     return tuple(quotes)
 
@@ -158,7 +179,9 @@ def _say_cell(description: str) -> str:
 
 def _blurb(description: str, width: int = 116) -> str:
     """One-line table cell from a (long) description — markdown stripped, word-boundary truncation."""
-    clean = description.split("Trigger when the user says")[0].strip()
+    import re
+
+    clean = re.split(r"Trigger when the user says|\bNot for\b", description, maxsplit=1)[0].strip()
     d = " ".join(clean.replace("**", "").replace("`", "").split())
     if len(d) <= width:
         return d
@@ -168,6 +191,8 @@ def _blurb(description: str, width: int = 116) -> str:
 def render_index(skills: list[GTMSkill]) -> str:
     rows = [
         f"| [`{s.name}`](../plugin/skills/{s.name}/SKILL.md) | {s.capability_tier.value} "
+        f"| {s.local_visibility} "
+        f"| {_LATENCY_LABELS.get(s.latency_class, _LATENCY_LABELS['interactive'])} "
         f"| {', '.join(s.requires_capability) if s.requires_capability else '—'} "
         f"| {_say_cell(s.description)} "
         f"| {_blurb(s.description)} |"
@@ -183,8 +208,8 @@ def render_index(skills: list[GTMSkill]) -> str:
         f"**{len(skills)} skills**, generated from the manifests in `gtm_core/skills/`. This is the "
         "single source of truth for the skill inventory — other docs link here rather than restate it.",
         "",
-        "| Skill | Tier | Requires product capability | Say this | What it does |",
-        "|---|---|---|---|---|",
+        "| Skill | Tier | Visibility | Duration | Requires product capability | Say this | What it does |",
+        "|---|---|---|---|---|---|---|",
     ]
     return "\n".join(header + rows) + "\n"
 
@@ -219,6 +244,9 @@ def check(plugin_root: Path | None = None) -> list[str]:
     skills = registry.all_skills()
     drift: list[str] = []
     for skill in skills:
+        if skill.local_visibility not in VALID_LOCAL_VISIBILITIES:
+            drift.append(f"{skill.name} (invalid local_visibility: {skill.local_visibility!r})")
+            continue
         # A brand-new manifest has no generated SKILL.md yet (and may not have had its
         # body written). That is drift — the state a `generate-all` resolves — not an
         # error: reading it blind raised FileNotFoundError and buried the gate's

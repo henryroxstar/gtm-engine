@@ -17,6 +17,15 @@ from public signals), explicitly **not an official AIRQ audit.**
 
 ## Load context (in this order)
 
+> **Knowledge resolution (product-aware).** Wherever this skill loads a per-product knowledge file —
+> `hook-matrix.md` or `case-studies.md` — resolve its path with
+> `python -m gtm_core.resolve_knowledge <file> --profile <active> [--product <slug>]` and read whatever
+> path it prints, instead of opening `knowledge/<file>` directly. The helper returns the product-level
+> file (`products/<slug>/<file>`) when present and falls back to the profile-level `knowledge/<file>`
+> otherwise. Pass `--product` when the run is bound to one product (the lead `default_product` from
+> PROFILE.md, or a product the operator named); omit it for profile-wide work — a profile that keeps one
+> shared knowledge pack always falls back to the profile level, so nothing changes for it.
+
 1. **PROFILE** — `profiles/<active>/PROFILE.md`. Pull `name`, `title`, `email_signature`,
    `brand_name`, `language`, `monthly_tool_budget_usd`, `per_run_cap_usd`, the Higgsfield connection
    status (`connected | not connected`), and the `products[]` list (slug, name, capabilities). Sign
@@ -40,8 +49,8 @@ from public signals), explicitly **not an official AIRQ audit.**
    are declared.
 5. **Voice (for the LinkedIn copy)** — `profiles/<active>/knowledge/voice.md` (structure, banned
    fluff words, persona adjustments, self-check). If `voice_style` is set in PROFILE, that overrides
-   the calibration examples. Angle ideas: `profiles/<active>/knowledge/hook-matrix.md`; proof, if you
-   bridge: `profiles/<active>/knowledge/case-studies.md`.
+   the calibration examples. Angle ideas: `hook-matrix.md` (`python -m gtm_core.resolve_knowledge hook-matrix.md --profile <active> [--product <slug>]`); proof, if you
+   bridge: `case-studies.md` (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`).
 
 ## Step 1 — Gather inputs (accept three modes; merge them)
 
@@ -271,7 +280,7 @@ are the durable artifacts; generation is additive.
 
 ## Guardrails
 
-- **Product-accuracy discipline** — tag any claim that the product breaks an attack leg SHIPPED/CONDITIONAL/ROADMAP (never present a roadmap control as shipped), and verify cited external facts: `docs/product-accuracy.md`.
+- **Product-accuracy discipline** — tag any claim that the product breaks an attack leg SHIPPED/CONDITIONAL/ROADMAP (never present a roadmap control as shipped), and verify cited external facts: `docs/playbooks/product-accuracy.md`.
 - **Indicative, never official.** Always print/state the "public signals — not an official AIRQ audit"
   caveat. We improve the inputs AIRQ measures; we don't issue an AIRQ score.
 <!-- lint-ok SD11: the maturity-tag rule stated twice, not two rules. Step 6's blockquote says

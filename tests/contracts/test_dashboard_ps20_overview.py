@@ -59,7 +59,11 @@ def test_one_line_per_campaign_read_off_the_figures(tmp_path):
 def test_the_campaign_lines_add_up_to_the_scope(tmp_path):
     m = gd.build_model(_with_c2(tmp_path, _fixture_10_24_1(tmp_path)), tmp_path)
     lines = section(vo._overview_view(m), "campaign-lines")
-    got = [int(_fig(lines, f"campaign-contacted-{s}")) for s in ("c1", "c2")]
+    got: list[int] = []
+    for s in ("c1", "c2"):
+        fig = _fig(lines, f"campaign-contacted-{s}")
+        assert fig is not None
+        got.append(int(fig))
     assert got == [10, 1] and sum(got) == _scope_figures(m)["contacted"][0]["current"]
     assert _fig(lines, "campaign-contacted-unlinked") is None  # X belongs to c2 now
 

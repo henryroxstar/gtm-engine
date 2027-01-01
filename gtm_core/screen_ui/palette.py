@@ -6,9 +6,9 @@ from pathlib import Path
 from PIL import Image
 
 try:
-    from ..video_lint import SAFE_AREAS, SafeArea
+    from ..video_lint.model import SAFE_AREAS, SafeArea
 except ImportError:
-    from . import SAFE_AREAS, SafeArea
+    from .safe_areas import SAFE_AREAS, SafeArea
 from .base import SceneError
 
 # ── brand resolution ────────────────────────────────────────────────────────────────────────────
@@ -175,7 +175,7 @@ def _prepare_logo(
     logo = Image.open(path).convert("RGBA")
     target_w = max(1, round(frame_w * target_w_frac))
     target_h = max(1, round(logo.height * (target_w / logo.width)))
-    return logo.resize((target_w, target_h), Image.LANCZOS)
+    return logo.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
 
 def _paste_logo(frame: Image.Image, logo: Image.Image, *, x: int, y: int, opacity: float) -> None:
@@ -192,6 +192,10 @@ def _paste_logo(frame: Image.Image, logo: Image.Image, *, x: int, y: int, opacit
         frame.alpha_composite(logo, dest=(x, y))
         return
     r, g, b, a = logo.split()
-    a = a.point(lambda v: round(v * opacity))
+
+    def scale(v: int) -> float:
+        return round(v * opacity)
+
+    a = a.point(scale)
     faded = Image.merge("RGBA", (r, g, b, a))
     frame.alpha_composite(faded, dest=(x, y))

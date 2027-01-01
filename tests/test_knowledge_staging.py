@@ -15,6 +15,9 @@ import pytest
 from gtm_core import knowledge_meta as km
 from gtm_core import knowledge_refresh as kr
 from gtm_core import knowledge_staging as ks
+from gtm_core.knowledge_staging import paths as ks_paths
+from gtm_core.knowledge_staging import promotion as ks_promote
+from gtm_core.knowledge_staging import staging as ks_stage
 
 TODAY = date(2026, 6, 1)
 
@@ -246,7 +249,8 @@ def test_a_toml_promote_records_provenance_as_a_comment_header(tmp_path):
 
 def test_dropping_toml_from_the_allowlist_breaks_the_round_trip(monkeypatch):
     """Proves the closed allowlist is what admits .toml — not an incidental code path."""
-    monkeypatch.setattr(ks, "_ALLOWED_SUFFIXES", frozenset({".md"}))
+    for _sub in (ks_paths, ks_stage):
+        monkeypatch.setattr(_sub, "_ALLOWED_SUFFIXES", frozenset({".md"}))
     with pytest.raises(ValueError, match="extension"):
         ks._safe_topic_relpath("icp-scoring.toml")
 
@@ -258,7 +262,8 @@ def test_removing_the_parse_gate_lets_a_malformed_rubric_through(tmp_path, monke
     _write(live, _RUBRIC)
     broken = "[weights\nseniority = "
 
-    monkeypatch.setattr(ks, "_require_parsable_toml", lambda text, topic: None)
+    for _sub in (ks_stage, ks_promote):
+        monkeypatch.setattr(_sub, "_require_parsable_toml", lambda text, topic: None)
     ks.stage(content_root, "acme", "icp-scoring.toml", broken)
     ks.promote(profiles_root, content_root, "acme", "icp-scoring.toml", today=TODAY)
 

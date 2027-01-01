@@ -332,6 +332,7 @@ def test_the_lede_says_how_many_are_sending_and_how_many_are_loaded_but_paused()
         "(nothing goes out until you start them)."
     )
     mixed = sending_line(3, {"sending": 0, "paused": 1, "unknown": 2})
+    assert mixed is not None
     assert "2 status unknown" in mixed and "until you start them" not in mixed
     assert sending_line(4, None) is None
 

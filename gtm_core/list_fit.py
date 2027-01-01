@@ -1,6 +1,6 @@
 """Pre-enrolment list gates: is this list worth sending to at all?
 
-The repo already gates *rendering* (`tests/linter/merge_render_linter.py`), *row hygiene*
+The repo already gates *rendering* (`gtm_core/linters/outreach/`), *row hygiene*
 (:mod:`gtm_core.merge_hygiene`) and *compliance* (:mod:`gtm_core.email_compliance`). All three
 answer "is this row well-formed and legal to mail?". None answers the prior question:
 **is this person someone who could act on the offer, and is the research good enough to open on?**
@@ -39,9 +39,8 @@ from typing import Any
 from .finding_budget import WARN_BUDGET, BudgetVerdict, budget_verdict, render_budget
 from .merge_hygiene import SIGNAL_MAX_AGE_DAYS, signal_is_fresh, signal_latest_date
 from .merge_hygiene.signal_dates import signal_recency_score
-from .prospect_paths import suppression_ledger
 from .signal_quality import derive_signal_quality_tier, is_cxo, load_signal_quality_config
-from .suppression import load_index as load_suppression_index
+from .suppression import load_suppression_index
 
 __all__ = [
     "RoleFit",
@@ -513,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
         rows = list(csv.DictReader(fh))
     if not args.include_suppressed:
         before = len(rows)
-        index = load_suppression_index(suppression_ledger(args.profile)) if args.profile else None
+        index = load_suppression_index(args.profile) if args.profile else None
         rows = [
             r
             for r in rows

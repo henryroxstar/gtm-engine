@@ -212,7 +212,9 @@ def email(value: str) -> str:
     else:
         new_local = given if len(local) <= len(given) + 2 else f"{given}{family[0]}"
     if re.search(r"\d$", local):
-        new_local += re.search(r"\d+$", local).group(0)
+        trailing = re.search(r"\d+$", local)
+        assert trailing is not None  # a final digit means trailing digits exist
+        new_local += trailing.group(0)
     return f"{new_local}@{domain(host)}"
 
 

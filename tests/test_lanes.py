@@ -1686,3 +1686,26 @@ def test_hold_sheet_loads_default_bodies_for_profile(tmp_path, monkeypatch):
     assert len(groups) == 1
     assert "agent security" in groups[0]["body"]
     assert "Hi {{First Name}}" in groups[0]["body"]
+
+
+def test_a_decision_appended_after_a_cut_off_line_does_not_fuse(tmp_path):
+    """LW-T4g (PRD-091 LW-R4 row 5): fragment stays verbatim on its line; appended rows parse cleanly."""
+    path = tmp_path / "hold-decisions.jsonl"
+    prior = {"stamp": "2026-08-20", "email": "pat@fixture.example", "decision": "generic"}
+    fragment = b'{"stamp": "2026-08-21", "em'
+    path.write_bytes((json.dumps(prior) + "\n").encode("utf-8") + fragment)
+
+    rows = [
+        {"stamp": "2026-08-22", "email": "lee@fixture.example", "decision": "salvage"},
+        {"stamp": "2026-08-22", "email": "sam@fixture.example", "decision": "generic"},
+    ]
+    dec._append_jsonl(path, rows)
+
+    raw_lines = path.read_bytes().split(b"\n")[:-1]
+    assert raw_lines[0] == json.dumps(prior).encode("utf-8")
+    assert raw_lines[1] == fragment
+    assert [json.loads(line) for line in raw_lines[2:]] == rows
+
+    # Strict reader still stops on the kept fragment, as before.
+    with pytest.raises(json.JSONDecodeError):
+        dec._read_jsonl(path)

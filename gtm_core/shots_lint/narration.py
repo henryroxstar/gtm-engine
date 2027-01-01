@@ -86,6 +86,9 @@ def _well_formed_lines(lines: list, errors: list[str]) -> list[tuple[int, float,
             errors.append(f"{prefix} len_s must be a number > 0")
             ok = False
         if ok:
+            # `ok` stayed True only because both numeric checks above passed.
+            assert isinstance(onset, (int, float)) and not isinstance(onset, bool)
+            assert isinstance(length, (int, float)) and not isinstance(length, bool)
             usable.append((i, float(onset), float(length)))
     return usable
 
@@ -139,13 +142,15 @@ def _lint_narration_timeline(doc: dict, errors: list[str]) -> None:
                 f"{prev_end:g}s — {prev_end - onset:.2f}s of the two reads overlap and both will "
                 "play. Move this onset to at least the earlier line's end, or shorten that line."
             )
-        if has_total and onset + length > float(total) + _NARRATION_TOLERANCE_S:
-            errors.append(
-                f"{prefix} ends at {onset + length:.2f}s, past total_duration_s={total:g} — the "
-                f"last {onset + length - float(total):.2f}s of this line plays over no picture "
-                "and the mux cuts it, so the film ends mid-sentence. Move the line earlier or "
-                "extend the cut."
-            )
+        if has_total:
+            assert isinstance(total, (int, float)) and not isinstance(total, bool)
+            if onset + length > float(total) + _NARRATION_TOLERANCE_S:
+                errors.append(
+                    f"{prefix} ends at {onset + length:.2f}s, past total_duration_s={total:g} — the "
+                    f"last {onset + length - float(total):.2f}s of this line plays over no picture "
+                    "and the mux cuts it, so the film ends mid-sentence. Move the line earlier or "
+                    "extend the cut."
+                )
         if prev_end is None or onset + length > prev_end:
             prev_end, prev_end_i = onset + length, i
 

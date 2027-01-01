@@ -17,8 +17,9 @@ healthy list; folding them in would make the baseline predict "do not send" for 
 every row, which scores a great TPR and a useless TNR — a classifier that says no to
 everything is not a baseline, it is a broken one.
 
-Imports the linter through the same ``sys.path`` insert :mod:`gtm_core.cells` uses for
-``seat_of`` and :mod:`gtm_core.build_eval_sheet` uses for ``render``/``parse_spec``. Two
+Imports the linter from :mod:`gtm_core.linters.outreach`, the same home
+:mod:`gtm_core.cells` uses for ``seat_of`` and :mod:`gtm_core.build_eval_sheet` uses for
+``render``/``parse_spec``. Two
 implementations of "what does this row's copy actually look like" would drift, and the
 drift would be invisible: the baseline would score copy nobody sends.
 """
@@ -31,19 +32,15 @@ import json
 import sys
 from pathlib import Path
 
-from .eval_calibration import _row_id
-
-_LINTER_DIR = Path(__file__).resolve().parent.parent / "tests" / "linter"
-if str(_LINTER_DIR) not in sys.path:  # pragma: no cover - import plumbing
-    sys.path.insert(0, str(_LINTER_DIR))
-
-from outreach import (  # noqa: E402
+from gtm_core.linters.outreach import (
     _load_bans,
     _load_domain_aliases,
     _load_premise_vocab,
     lint_merge_render,
     parse_spec,
 )
+
+from .eval_calibration import _row_id
 
 __all__ = ["baseline_predictions", "main"]
 
@@ -128,9 +125,9 @@ def baseline_predictions(
         touches,
         rows,
         signoff=signoff,
-        extra_bans=_load_bans(ban_file) if ban_file else (),
-        case_studies=_load_bans(case_study_file) if case_study_file else (),
-        banned_stems=_load_bans(stem_file) if stem_file else (),
+        extra_bans=_load_bans(str(ban_file)) if ban_file else (),
+        case_studies=_load_bans(str(case_study_file)) if case_study_file else (),
+        banned_stems=_load_bans(str(stem_file)) if stem_file else (),
         spec_text=spec_text,
         premise_vocab=_load_premise_vocab(profile, product)
         if profile

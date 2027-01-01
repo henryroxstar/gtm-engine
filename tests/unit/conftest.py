@@ -11,6 +11,19 @@ import pytest
 
 SOURCE_URL = "https://members.example.test/list"
 
+# Two clocks, because one source cannot be valid on both. `registry._check_source` refuses an expiry
+# more than MAX_EXPIRY_DAYS (180) after the day the registry is loaded with, and an expiry before
+# that day makes the source inert.
+#   - A test that injects its own day (`today=`, `World.run(day=...)`) uses the fixed pair: neither
+#     date is compared with the real clock, so it means the same thing on any calendar date.
+#   - A test that goes through a command, which reads the real clock, calls `World.use_real_clock()`
+#     and gets a pair that moves with it: run day < today < expiry, 90 days apart.
+FIXED_RUN_DAY = "2026-10-01"
+FIXED_EXPIRES_ON = "2027-01-20"
+_TODAY = datetime.date.today()
+RUN_DAY = (_TODAY - datetime.timedelta(days=60)).isoformat()
+EXPIRES_ON = (_TODAY + datetime.timedelta(days=30)).isoformat()
+
 _SOURCE = """
 [[source]]
 id = "north-directory"
@@ -26,7 +39,7 @@ cadence_days = 30
 extractor = "{extractor}"
 extractor_args = {args}
 max_members = {max_members}
-expires_on = "2026-12-01"
+expires_on = "{expires_on}"
 owner = "ops"
 """
 
@@ -47,6 +60,13 @@ class World:
     content_root: Path
     profile: str = "realshape"
     product: str = "alpha"
+    run_day: str = FIXED_RUN_DAY
+    expires_on: str = FIXED_EXPIRES_ON
+
+    def use_real_clock(self) -> None:
+        """Rewrite the registry so it is live today, for a test that runs a command."""
+        self.run_day, self.expires_on = RUN_DAY, EXPIRES_ON
+        self.registry()
 
     @property
     def sources_dir(self) -> Path:
@@ -83,6 +103,7 @@ class World:
                 args=args,
                 max_members=max_members,
                 timing=timing,
+                expires_on=self.expires_on,
             ),
             encoding="utf-8",
         )
@@ -116,10 +137,10 @@ class World:
 
         return store_capture(SOURCE_URL, text, sources_dir=self.sources_dir, fetched_at=fetched_at)
 
-    def run(self, day: str = "2026-10-01", run_id: str = "run1", **kw):
+    def run(self, day: str | None = None, run_id: str = "run1", **kw):
         from gtm_core.signal_obs import extract
 
-        d = datetime.date.fromisoformat(day)
+        d = datetime.date.fromisoformat(day or self.run_day)
         return extract.run_extract(
             self.profile,
             "north-directory",

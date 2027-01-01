@@ -9,13 +9,13 @@ metadata:
   version: "0.4.0"
   phase: "10"
   capability_tier: production
+  local_visibility: pack_stage
 ---
 This capability is part of the hosted GTM Engine and is not included in this copy.
 
 Tell the user in one plain sentence: "Video and visual rendering are part of the hosted
-product, so I can't do this step here. I can still write the script and the storyboard if
-that helps." Then stop. Do not improvise a replacement and do not fall back to another skill
-(an improvised substitute would spend budget on something the pack does not specify).
+product, so I can't do this step here." Then stop. Do not improvise a replacement and do not fall back to
+another skill (an improvised substitute would spend budget on something the pack does not specify).
 
 Its declared interface is above (`video-clip`, tier `production`).
 Pack graph node(s) that invoke it: `video/live-action-video`, `video/repurpose-clips`.

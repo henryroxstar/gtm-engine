@@ -19,4 +19,6 @@ SKILL = GTMSkill(
     description=(
         'Scoring stage of the video pipeline (routed via video-router): scores rendered or clipped video variants on retention and virality to recommend optimal cuts and platform destinations. Trigger when the user says "score the renders", "score video variants", "check virality", "rank the variants", or as the score stage of the video pack.'
     ),
+    local_visibility="pack_stage",
+    recommended_role="brain_radar",
 )

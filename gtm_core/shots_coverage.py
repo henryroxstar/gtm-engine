@@ -20,6 +20,9 @@ Per shot (``id``, else the positional ``shot-NN`` that ``video_finish.burn`` key
   finish: the finish manifest's ``transitions`` records the join INTO this shot (join k is into
   shot k+1) with the same kind and duration, which is what ``video_finish stitch`` writes beside
   the master when it honours the declaration.
+- ``production.vfx`` — plan/render: every recipe is well-formed (``shots_lint.vfx``); finish:
+  ``<dir>/shots-vfx/<id>-vfx.json`` says ``executed`` and names the declared recipes in order,
+  or the finish manifest's ``vfx`` list carries a row for the shot.
 - ``sfx`` (not "silent"/"none") — render/finish: ``<dir>/sfx/cues.json`` has a cue for the shot
   whose file exists. ``audio_bed`` (not silent) — a ``bed`` or ``room_tone`` with a file.
 - ``end_frame`` — render/finish: the render manifest's entry with the same ``n`` carries a
@@ -48,6 +51,7 @@ from .paths import PathConfig, _safe_segment
 from .shots_lint.keyframe import is_keyframe_shot
 from .shots_lint.overlay import normalize_overlay_kind, overlay_entries
 from .shots_lint.transition import transition_errors, transition_in
+from .shots_lint.vfx import as_number, vfx_entries, vfx_errors, vfx_recipes
 
 __all__ = [
     "Finding",
@@ -62,6 +66,7 @@ __all__ = [
     "cue_present",
     "bed_present",
     "overlay_burned",
+    "vfx_executed",
     "captions_sidecar",
     "manifest_entry",
     "main",
@@ -215,7 +220,8 @@ def _product_finding(
     doc: dict, product: str | None, profile: str | None, profiles_root: Path | None
 ) -> Finding | None:
     """Plan stage only: a named product must resolve to a kit under the bound profile."""
-    production = doc.get("production") if isinstance(doc.get("production"), dict) else {}
+    production_raw = doc.get("production")
+    production = production_raw if isinstance(production_raw, dict) else {}
     slug = str(product or doc.get("product") or production.get("product") or "").strip()
     if not slug:
         return None
@@ -258,6 +264,58 @@ def _overlay_findings(shot: dict, sid: str, stage: str, run_dir: Path, finish: d
             else f"no shots-overlaid/{sid}-overlaid.overlays.json and no finish-manifest entry"
         )
         yield (not burned), Finding(sid, "production.overlay", "video_finish overlays", detail)
+
+
+def vfx_executed(run_dir: Path, shot_id: str, recipes: list[str], finish: dict | None) -> bool:
+    """``video_finish vfx-composite`` ran THIS shot's recipes, in the order the shot declared them.
+
+    The sidecar ``<dir>/shots-vfx/<id>-vfx.json`` must say ``executed`` and name the same recipes;
+    failing that, the finish manifest's ``vfx`` list must carry a row for the shot. Recipes are
+    compared as an ordered list: running the zoom before the clone is a different film.
+
+    A note is not proof: the sidecar counts only beside the real, non-empty ``<id>-vfx.mp4`` it
+    describes, and a shot id that is not one safe path segment is never executed (so it cannot
+    pick which file elsewhere on disk is the evidence)."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", shot_id) or ".." in shot_id:
+        return False
+    folder = run_dir / "shots-vfx"
+    sidecar = load_json(folder / f"{shot_id}-vfx.json")
+    out = folder / f"{shot_id}-vfx.mp4"
+    real = out.is_file() and out.stat().st_size > 0
+    if real and sidecar and sidecar.get("executed") is True and sidecar.get("recipes") == recipes:
+        return True
+    rows = (finish or {}).get("vfx")
+    return isinstance(rows, list) and any(
+        isinstance(r, dict)
+        and str(r.get("shot_id") or "") == shot_id
+        and r.get("recipes") == recipes
+        for r in rows
+    )
+
+
+def _vfx_findings(shot: dict, sid: str, stage: str, run_dir: Path, finish: dict | None):
+    entries = vfx_entries(shot)
+    if not entries:
+        return
+    field = "production.vfx"
+    if stage in ("plan", "render"):
+        duration = as_number(shot.get("duration_s"))
+        errors = [
+            msg
+            for k, entry in enumerate(entries)
+            for msg in vfx_errors(entry, f"vfx[{k}]", shot_duration_s=duration)
+        ]
+        detail = errors[0] if errors else f"{len(entries)} recipe(s) well-formed"
+        yield bool(errors), Finding(sid, field, "shots_lint.vfx recipe", detail)
+        return
+    recipes = vfx_recipes(shot)
+    done = vfx_executed(run_dir, sid, recipes, finish)
+    detail = (
+        "sidecar or finish-manifest entry names the declared recipes in order"
+        if done
+        else f"no executed shots-vfx/{sid}-vfx.json and no finish-manifest entry for {recipes}"
+    )
+    yield (not done), Finding(sid, field, "video_finish vfx-composite", detail)
 
 
 def _join_recorded(finish: dict | None, join: int, entry: dict) -> bool:
@@ -319,6 +377,7 @@ def _shot_findings(
     sid = shot_id_of(shot, i)
     out: list[tuple[bool, Finding]] = list(_overlay_findings(shot, sid, stage, run_dir, finish))
     out.extend(_transition_findings(shot, i, sid, stage, finish))
+    out.extend(_vfx_findings(shot, sid, stage, run_dir, finish))
     if stage in ("render", "finish"):
         out.extend(_audio_findings(shot, sid, run_dir, cues))
         if is_keyframe_shot(shot):
@@ -358,7 +417,8 @@ def check_coverage(
     render = load_json(render_manifest or run_dir / f"render-{slug}.json")
     finish = load_json(finish_manifest or run_dir / f"finish-{slug}.json")
     cues = load_json(run_dir / "sfx" / "cues.json")
-    shots = doc.get("shots") if isinstance(doc.get("shots"), list) else []
+    shots_raw = doc.get("shots")
+    shots = shots_raw if isinstance(shots_raw, list) else []
 
     missing: list[Finding] = []
     ok: list[Finding] = []

@@ -85,12 +85,14 @@ _MARKER_RE = re.compile(
 DEFAULT_GLOBS: tuple[str, ...] = (
     "plugin/skills/prospect/body_template.md",
     "plugin/skills/email-sequence/body_template.md",
+    "plugin/skills/profile-deepen/body_template.md",
     "plugin/skills/prospect/SKILL.md",
     "plugin/skills/email-sequence/SKILL.md",
+    "plugin/skills/profile-deepen/SKILL.md",
     "gtm_core/enrollment_gate.py",
     "gtm_core/prospect_guards.py",
     "gtm_core/account_folder.py",
-    "gtm_core/preflight_report.py",
+    "gtm_core/preflight_report/*.py",
     "gtm_core/signal_first_status.py",
 )
 

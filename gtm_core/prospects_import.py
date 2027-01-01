@@ -209,15 +209,29 @@ def count_export_rows(csv_path: str | Path) -> int:
 
 
 def dedupe_against_exclude(
-    candidates: list[dict], exclude_names: set[str]
+    candidates: list[dict], exclude_names: set[str] | list[str]
 ) -> tuple[list[dict], list[str]]:
-    """Split candidates into (kept, dropped-company-names) using the net-new
-    exclude set (normalized-name match)."""
-    exclude_norm = {_norm(n) for n in exclude_names}
+    """Split candidates into (kept, dropped-company-names) using net-new exclude set (domain-first)."""
+    ex_dom = {
+        s[2:].strip().lower()
+        if s.startswith("d:")
+        else s[7:].strip().lower()
+        if s.startswith("domain:")
+        else s.lower()
+        for s in exclude_names
+        if s and ("." in s and " " not in s or s.startswith(("d:", "domain:")))
+    }
+    ex_comp = {_norm(s[2:] if s.startswith("c:") else s) for s in exclude_names if s}
     kept, dropped = [], []
     for c in candidates:
-        if _norm(c["company"]) in exclude_norm:
-            dropped.append(c["company"])
+        dom = str(c.get("domain") or "").strip().lower()
+        comp = str(c.get("company") or "").strip()
+        if dom and ex_dom:
+            is_dup = dom in ex_dom
+        else:
+            is_dup = _norm(comp) in ex_comp
+        if is_dup:
+            dropped.append(comp)
         else:
             kept.append(c)
     return kept, dropped
@@ -415,8 +429,8 @@ def finalize(
     if second:
         columns = [*_HUBSPOT_COLUMNS, "GTM_Account_ID"]
 
-        def render(row: dict) -> list:
-            return [*base_render(row), row.get("account_id", "")]
+        def render(a: dict) -> list:
+            return [*base_render(a), a.get("account_id", "")]
 
     else:
         columns, render = _HUBSPOT_COLUMNS, base_render

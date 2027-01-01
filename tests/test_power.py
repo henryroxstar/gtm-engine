@@ -58,8 +58,8 @@ def _first_party_imports(source: str) -> list[str]:
 
 
 def test_power_is_importable_without_touching_sys_path():
-    """The reason for the move: cells.py mutates sys.path at import to reach
-    tests/linter. gtm_distill must not inherit that plumbing to ask a statistics
+    """The reason for the move: cells.py imports the copy-gate package at import to
+    reach seat_of. gtm_distill must not inherit that plumbing to ask a statistics
     question.
 
     Run in a subprocess so a prior ``cells`` import elsewhere in this session cannot

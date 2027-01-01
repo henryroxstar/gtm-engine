@@ -3,7 +3,7 @@
 How GTM Engine is put together, for someone reading the code. The [README](../README.md) is
 orientation — start there. This document is the deeper technical companion: the layering, the
 runtimes, the data contracts, and the invariants the whole system is built to hold. The enforced
-Python rules (§R1–§R19) referenced throughout live in [`docs/RULES.md`](RULES.md).
+Python rules (§R1–§R21) referenced throughout live in [`docs/RULES.md`](RULES.md).
 
 The one-line version: **the model is the brain, a deterministic Python runner is the skeleton, and
 your company data is swapped in at runtime.** Everything below is a consequence of taking those three
@@ -48,37 +48,34 @@ tenant.
 
 ---
 
-## 2. One engine, four runtimes
+## 2. One engine, two open-source runtimes
 
 Every skill is written **once** in `gtm_core` as a pure-Python library. Thin runtimes wrap it. A new
 skill is available on every surface without touching runtime code.
 
 ```
- CLIENTS:    Plugin (local)      self-hosted agent       3rd-party agents        mobile / web app
-                  │                     │                      │                       │
- RUNTIMES:   Plugin Runtime        Agent Runtime          MCP Server            Backend API
-             (Agent SDK)         (headless SDK +         (curated tools,        (FastAPI, JWT,
-                                  a chat cockpit)         API-key auth)          workspace RLS)
-                  └──────────────────────┴──────────────────────┴───────────────────────┘
-                                              │
- ENGINE:                              gtm_core  (pure Python)
-                          skills · pipeline · profiles · schemas · ledgers · capabilities
-                                              │
+ CLIENTS:    Plugin (local / desktop)    self-hosted agent (VPS)
+                  │                              │
+ RUNTIMES:   Plugin Runtime                 Agent Runtime
+             (Claude Agent SDK)            (headless SDK +
+                                            Telegram cockpit)
+                  └──────────────┬───────────────┘
+                                 │
+ ENGINE:                     gtm_core  (pure Python)
+              skills · pipeline · profiles · schemas · ledgers · capabilities
+                                 │
  EXEC PLANE (all via MCP):   web scrape · worker LLM · media render · news store · publish
 ```
 
-Four hard constraints hold across every runtime:
+Three hard constraints hold across both runtimes:
 
 1. `gtm_core` has **zero** runtime/Agent-SDK imports — runtimes import it, never the reverse. This is
-   contract-tested; it's what keeps a skill portable across all four surfaces.
+   contract-tested; it's what keeps a skill portable across both surfaces.
 2. Capability-tier enforcement lives at the **runtime boundary**, never inside a skill.
-3. `workspace_id` is on **every** entity in the multi-tenant data model.
-4. The publish path is identical everywhere: content is *proposed*; a human approves the exact bytes;
+3. The publish path is identical everywhere: content is *proposed*; a human approves the exact bytes;
    the code calls out. No runtime holds publishing as a capability it can exercise on its own.
 
-The four runtime directories — [`plugin/`](../plugin), [`agent/`](../agent),
-[`mcp_server/`](../mcp_server), [`backend/`](../backend) — are all in this repo and all wrap the same
-engine.
+The runtime directories — [`plugin/`](../plugin), [`agent/`](../agent), [`cockpit/`](../cockpit) — wrap the same engine.
 
 ---
 
@@ -245,65 +242,7 @@ Under `content/<active>/`, append-only:
 
 ---
 
-## 11. Multi-tenancy & the data spine
-
-For the network-facing Backend runtime, tenant isolation is enforced in **three independent layers**
-— defense in depth, so no single bug crosses a tenant boundary:
-
-```
-   User → Workspace → Profile → { Session · Ledgers · Content }
-              (workspace_id is on every row from day one)
-```
-
-1. **Auth** — a bearer token (JWT HS256) resolves `workspace_id`; no request crosses workspaces. See
-   [`backend/deps.py`](../backend/deps.py).
-2. **Database** — every query runs inside a `workspace_scope()` transaction that sets a
-   `SET LOCAL app.current_workspace_id`, and Postgres **row-level security** policies enforce the same
-   scope at the DB layer. The two reinforcements are independent: the runtime connects as a
-   non-owner role with `FORCE ROW LEVEL SECURITY` on every tenant table, so RLS is not bypassed by an
-   owner/superuser, and the runtime pool asserts it is not a superuser at boot. See
-   [`backend/database.py`](../backend/database.py).
-3. **Filesystem** — a backend run's content and profile roots are pinned to a per-workspace path and
-   propagated into the SDK subprocess env, so skills are scoped too (no shared-env race across
-   concurrent runs). Each tree is populated only by that workspace's own onboarding.
-
----
-
-## 12. The network-facing runtimes
-
-### Backend API ([`backend/`](../backend))
-
-A FastAPI service that wraps the same pipeline, over HTTPS reached through an inbound tunnel (the only
-inbound path — no host ports are opened). It is the first network-addressable trust surface, and it
-relaxes **none** of the invariants above:
-
-- **`permission_mode="default"` + `can_use_tool`, never `bypassPermissions`** ([§R8](RULES.md)). The
-  backend session store imports `build_agent_options` from [`agent/session.py`](../agent/session.py)
-  — the permission posture is identical to the self-hosted agent.
-- **Gate 2 unchanged.** A gate endpoint resolves the `asyncio.Event` that pauses the background run;
-  the publish code calls out only after the authenticated user approves the exact pending bytes.
-  Destination pinned server-side; `autopublish: false` everywhere ([§R7](RULES.md)).
-- **Egress is a small, pinned, enforced set.** The agent's own I/O still flows only through MCP
-  tools, but the FastAPI layer itself makes two deliberate outbound calls, both to
-  operator-config-pinned (never tenant- or model-supplied) destinations: an external identity
-  provider's JWKS key fetch and the FCM v1 push path. No destination is derivable from tenant
-  input, and a static-analysis rule scans `backend/**` with an explicit allowlist for those two
-  files, so any *new* backend egress trips CI.
-- **Entitlement is granted by an upstream billing service, not decided here.** A service-authenticated
-  route (a service secret, never a user token) syncs a spend cap in; the backend only *stores and
-  enforces* it, and reports usage back. A user token reaching that route would be a self-upgrade, so
-  it is gated by a distinct service-auth dependency.
-
-### MCP Server ([`mcp_server/`](../mcp_server))
-
-Exposes a curated subset of engine skills as MCP tools for third-party agents. API-key auth per
-caller, validated every call; Core tools free, higher tiers metered per call against the caller's
-workspace cap. Stateless — an API key resolves to a workspace; nothing is stored locally. The launch
-surface is deliberately narrow and holds **no publish tools**.
-
----
-
-## 13. Security model
+## 11. Security model
 
 The controls above are not incidental — they are the design. In one place:
 
@@ -318,7 +257,7 @@ The controls above are not incidental — they are the design. In one place:
 - **Cost cap before every paid call** ([§R2](RULES.md)).
 - **Least-privilege tool surface** ([§R8](RULES.md)) — `can_use_tool`, never `bypassPermissions`, on
   every runtime that runs the agent.
-- **Tenant isolation by construction** (§7, §11) — the path-resolution spine binds every read and
+- **Tenant isolation by construction** (§7) — the path-resolution spine binds every read and
   write to the active tenant.
 
 The runtime security/tenant contract that holds for every profile and every run is
@@ -326,7 +265,7 @@ The runtime security/tenant contract that holds for every profile and every run 
 
 ---
 
-## 14. Testing
+## 12. Testing
 
 Correctness is enforced by artifacts, not convention:
 
@@ -353,7 +292,7 @@ uv run pytest -q
 
 ---
 
-## 15. Repo layout
+## 13. Repo layout
 
 See the [README](../README.md#repo-layout) for the directory map. The load-bearing distinction: the
 [`plugin/`](../plugin) skill suite is CI-gated to hold **zero** company facts,

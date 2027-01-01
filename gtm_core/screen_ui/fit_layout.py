@@ -60,16 +60,16 @@ from ..captions import fit as _caption_fit
 from ..design_tokens import stroke_px
 
 try:
-    from ..video_lint import SAFE_AREAS
+    from ..video_lint.model import SAFE_AREAS
 except ImportError:
-    from . import SAFE_AREAS
+    from .safe_areas import SAFE_AREAS
 from .scenes import phone_marks as marks
 from .scenes.hero_reveal import _SCALE_RANGE as _HERO_SCALE_RANGE
 from .scenes.hero_reveal import _Action as _HeroAction
 from .scenes.hero_reveal import _canvas_rgb
 from .scenes.hero_reveal import _load_actions as _hero_load_actions
 from .scenes.phone_actions import Action as _WalkAction
-from .scenes.phone_actions import fit_screen, parse_actions
+from .scenes.phone_actions import ScreenFit, fit_screen, parse_actions
 from .scenes.phone_chassis import (
     _CENTER_Y_FRAC_RANGE,
     _PHONE_H_FRAC_RANGE,
@@ -176,7 +176,7 @@ def _content_bbox(src: Image.Image, bg: tuple[int, int, int]) -> tuple[int, int,
     diff = ImageChops.difference(src, canvas)
     r, g, b = diff.split()
     combined = ImageChops.lighter(ImageChops.lighter(r, g), b)
-    mask = combined.point(lambda p: 255 if p > _CONTENT_TOLERANCE else 0)
+    mask = combined.point([255 if p > _CONTENT_TOLERANCE else 0 for p in range(256)])
     return mask.getbbox() or (0, 0, src.width, src.height)
 
 
@@ -250,7 +250,7 @@ class _FitOnlyScreen:
     CLI never received (it exposes only one ``--image``) would be both wasted work and, for
     indices beyond 0, impossible."""
 
-    def __init__(self, fit: object) -> None:
+    def __init__(self, fit: ScreenFit) -> None:
         self.fit = fit
 
 
@@ -391,21 +391,25 @@ def report(
             duration_s = max(ends)
 
     content_box_src: list[float] | None = None
+    measure: Callable[[float], tuple[Box, float]]
     if for_scene == "hero-reveal":
         box_src, src_size, current_layout = _hero_box_src(image, doc_actions, duration_s)
         content_box_src = [round(v, 1) for v in box_src]
         cx0 = current_layout.center_x_frac if current_layout else 0.5
         cy0 = current_layout.center_y_frac if current_layout else 0.5
         scale0 = current_layout.scale if current_layout else 1.0
-        current_box = _hero_box_frame(box_src, src_size, (w, h), scale=scale0, cx_frac=cx0, cy_frac=cy0)  # fmt: skip
+        current_box = _hero_box_frame(box_src, src_size, (area.width, area.height), scale=scale0, cx_frac=cx0, cy_frac=cy0)  # fmt: skip
 
-        def measure(scale: float) -> tuple[Box, float]:
-            base = _hero_box_frame(box_src, src_size, (w, h), scale=scale, cx_frac=0.5, cy_frac=0.5)
+        def measure_hero(scale: float) -> tuple[Box, float]:
+            base = _hero_box_frame(
+                box_src, src_size, (area.width, area.height), scale=scale, cx_frac=0.5, cy_frac=0.5
+            )
             cy = _centred_cy_frac(base, frame_h=h, free_top=free_top, free_bottom=free_bottom)
             return _hero_box_frame(
-                box_src, src_size, (w, h), scale=scale, cx_frac=0.5, cy_frac=cy
+                box_src, src_size, (area.width, area.height), scale=scale, cx_frac=0.5, cy_frac=cy
             ), cy
 
+        measure = measure_hero
         lo, hi = _HERO_SCALE_RANGE
         solved = _solve(measure, lo=lo, hi=hi, exclusive_lo=True, w=w, margin=margin_px, free_top=free_top, free_bottom=free_bottom)  # fmt: skip
     else:
@@ -413,17 +417,18 @@ def report(
         raw_layout = doc_actions.get("layout") if isinstance(doc_actions, dict) else None
         current_layout = _parse_phone_layout(raw_layout)
         current_box = _phone_box_frame(
-            img.size, doc_actions, duration_s, (w, h),
+            img.size, doc_actions, duration_s, (area.width, area.height),
             phone_h_frac=current_layout.phone_h_frac, center_y_frac=current_layout.center_y_frac,
         )  # fmt: skip
 
-        def measure(phone_h_frac: float) -> tuple[Box, float]:
-            base = _phone_box_frame(img.size, None, duration_s, (w, h), phone_h_frac=phone_h_frac, center_y_frac=0.5)  # fmt: skip
+        def measure_phone(phone_h_frac: float) -> tuple[Box, float]:
+            base = _phone_box_frame(img.size, None, duration_s, (area.width, area.height), phone_h_frac=phone_h_frac, center_y_frac=0.5)  # fmt: skip
             cy = _centred_cy_frac(base, frame_h=h, free_top=free_top, free_bottom=free_bottom)
             cy = max(_CENTER_Y_FRAC_RANGE[0], min(_CENTER_Y_FRAC_RANGE[1], cy))
-            box = _phone_box_frame(img.size, doc_actions, duration_s, (w, h), phone_h_frac=phone_h_frac, center_y_frac=cy)  # fmt: skip
+            box = _phone_box_frame(img.size, doc_actions, duration_s, (area.width, area.height), phone_h_frac=phone_h_frac, center_y_frac=cy)  # fmt: skip
             return box, cy
 
+        measure = measure_phone
         lo, hi = _PHONE_H_FRAC_RANGE
         solved = _solve(measure, lo=lo, hi=hi, exclusive_lo=False, w=w, margin=margin_px, free_top=free_top, free_bottom=free_bottom)  # fmt: skip
 

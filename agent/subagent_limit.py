@@ -118,18 +118,43 @@ def make_subagent_hook(
     instead. A sink that raises never turns a denial into an allow.
     """
 
+    def _emit_deny(tool_name: str, code: str) -> None:
+        if on_deny is None:
+            return
+        try:
+            on_deny(tool_name, {"limit": counter.limit}, code)
+        except Exception as exc:  # noqa: BLE001 — observability must not change the decision
+            from gtm_core.observability import audit_write_failed
+
+            audit_write_failed(exc, f"subagent_limit._emit_deny({code})")
+
     async def _hook(input_data: Any, tool_use_id: str | None, context: Any) -> dict:
         data = input_data if isinstance(input_data, dict) else {}
         name = data.get("tool_name")
         if name not in SUBAGENT_TOOLS:
             return {}
+        parent_id = (
+            getattr(context, "parent_tool_use_id", None)
+            or (context.get("parent_tool_use_id") if isinstance(context, dict) else None)
+            or data.get("parent_tool_use_id")
+            or data.get("agent_id")
+            or data.get("agent_type")
+        )
+        if parent_id:
+            _emit_deny(str(name), "nested_subagent")
+            return {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": (
+                        "Nested helper launches are not permitted; complete this sub-task "
+                        "directly and return to the parent."
+                    ),
+                }
+            }
         if counter.admit(tool_use_id):
             return {}
-        if on_deny is not None:
-            try:
-                on_deny(str(name), {"limit": counter.limit}, "subagent_cap")
-            except Exception:  # noqa: BLE001 — observability must not change the decision
-                logger.debug("subagent_cap sink failed", exc_info=True)
+        _emit_deny(str(name), "subagent_cap")
         return {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",

@@ -19,7 +19,6 @@ Both degrade, never crash: a missing file is an empty state; a corrupt or wrong-
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
@@ -31,7 +30,18 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from gtm_core.minischema import validate
+# The shared JSON helpers and the pending store's notices live in agent.cockpit_io so that
+# agent.cockpit_pending (re-exported at the bottom) never imports this module at top; every name
+# stays importable from here.
+from agent.cockpit_io import (  # noqa: F401
+    _STR_MAP,
+    NOTICE_CORRUPT_PENDING,
+    NOTICE_FOREIGN_PENDING,
+    _atomic_write,
+    _now,
+    _read,
+    _utc,
+)
 from gtm_core.paths import _safe_segment
 
 logger = logging.getLogger("agent.cockpit_state")
@@ -39,12 +49,6 @@ logger = logging.getLogger("agent.cockpit_state")
 # --------------------------------------------------------------------------- #
 # Operator-facing strings (contract: asserted verbatim in tests/unit/test_cockpit_state.py)
 # --------------------------------------------------------------------------- #
-NOTICE_CORRUPT_PENDING = (
-    "I couldn't read my saved approvals — anything waiting may need to be re-run; check the plan"
-)
-NOTICE_FOREIGN_PENDING = (
-    "I ignored a saved approval that did not belong to the profile it was stored under"
-)
 NOTICE_FAILED_RESUME = "I started a fresh conversation — I couldn't restore the old one"
 NOTICE_EXPIRED_SESSION = (
     "fresh conversation — the old one was idle for more than 7 days or reached 500 turns"
@@ -56,7 +60,6 @@ _HANDLED_KEEP = 200
 
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
 
-_STR_MAP = {"type": "object", "additionalProperties": {"type": "string"}}
 STATE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "required": ["version"],
@@ -88,47 +91,11 @@ STATE_SCHEMA: dict[str, Any] = {
 }
 
 
-def _utc(dt: datetime) -> str:
-    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def _parse(ts: str) -> datetime | None:
     try:
         return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
     except (TypeError, ValueError):
         return None
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _atomic_write(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
-    tmp.replace(path)
-
-
-def _read(path: Path, schema: dict) -> tuple[dict | None, str]:
-    """Return ``(data, status)``; status is ``ok`` | ``missing`` | ``corrupt``. Never raises."""
-    try:
-        raw = path.read_bytes()
-    except FileNotFoundError:
-        return None, "missing"
-    except OSError:
-        logger.warning("cockpit state unreadable: %s", path.name)
-        return None, "corrupt"
-    try:
-        data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        logger.warning("cockpit state is not valid JSON/UTF-8: %s", path.name)
-        return None, "corrupt"
-    errors = validate(data, schema)
-    if errors:
-        logger.warning("cockpit state failed its schema (%s): %s", path.name, errors[0])
-        return None, "corrupt"
-    return data, "ok"
 
 
 # --------------------------------------------------------------------------- #

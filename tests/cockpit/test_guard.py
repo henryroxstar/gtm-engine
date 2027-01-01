@@ -16,12 +16,12 @@ import pytest
 
 pytest.importorskip("telegram")
 
+from telegram import Update  # noqa: E402
 from telegram.ext import ApplicationHandlerStop  # noqa: E402
 
 from agent.cockpit_state import CockpitSettings, CockpitState, PendingStore  # noqa: E402
 from cockpit import copy, epoch  # noqa: E402
 from cockpit.guard import UpdateGuard, digest_keyboard  # noqa: E402
-from telegram import Update  # noqa: E402
 
 NOW = datetime(2026, 10, 19, 12, 0, tzinfo=UTC)
 CHAT = 42

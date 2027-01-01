@@ -41,10 +41,10 @@ def _render(draft):
 # files one level below where resolve_knowledge_file() reads a product override, so they were
 # written and never read. The pin's JOB is unchanged — it still catches the slug normaliser moving
 # anybody's files — only the layout it pins was corrected.
+# A1-R4 (F1): the two override copies are written only when their body differs from the company
+# file, and with one product they never do, so a single product renders only its PRODUCT.md.
 EXPECTED_PRODUCT_KEYS = {
     "products/acme-deploy/PRODUCT.md",
-    "products/acme-deploy/icp-personas.md",
-    "products/acme-deploy/market-scan-config.md",
 }
 
 

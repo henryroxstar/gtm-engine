@@ -48,6 +48,11 @@ INBOUND_READ_TOOLS: tuple[str, ...] = ("get_inbox_threads", "get_thread")
 # "manual" has no adapter: the operator triages replies by hand (no automated read).
 INBOUND_SOURCE_SERVERS: dict[str, str | None] = {
     "saleshandy": "saleshandy",
+    # The other sequencers are read through the one shared server; which vendor it speaks to is fixed by the
+    # profile's `email_tool` (see agent/sequencer_cfg.py), so `inbound_source` derives from it.
+    "instantly": "sequencer",
+    "smartlead": "sequencer",
+    "lemlist": "sequencer",
     "gmail": "gmail",  # adapter not built yet — same contract when added.
     "manual": None,
 }

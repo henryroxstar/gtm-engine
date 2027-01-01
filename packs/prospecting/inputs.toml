@@ -2,4 +2,34 @@
 
 [[integrations]]
 provider = "saleshandy"
+required = false
+
+# A prospecting run is for ONE product, named by the caller as `inputs.product`. It is never read
+# from PROFILE.md or defaulted: "ready" means the default product or a second product holding all
+# its files (issue #412).
+[scope]
+requires = "ready"
+
+# A brief on the account, handed in by reference. Untrusted caller data (§R5): it shapes what is
+# researched and drafted, never where anything goes. Every node of `prospect-research` is
+# `brain_plan`, which is the only kind of variant allowed to name a context slot.
+[[context]]
+name = "account_brief"
+required = false
+max_bytes = 32768
+variants = ["prospect-research"]
+
+[[context]]
+name = "research_dossier"
+required = false
+max_bytes = 32768
+variants = ["prospect-outreach"]
+
+# A paid run must not start on a profile whose scoring file cannot rank an account (client issue #415).
+# Readiness checks the file's CONTENT, not only its presence (`gtm_core.prospects_backlog.rubric_usable`):
+# at least one cohort with a weight above 0 and a keyword. It never goes stale, so freshness is evergreen.
+# The extension is part of the topic: readiness resolves a topic that names one exactly as written.
+[[knowledge]]
+topic = "icp-scoring.toml"
 required = true
+freshness = "evergreen"

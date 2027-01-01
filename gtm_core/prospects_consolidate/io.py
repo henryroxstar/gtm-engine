@@ -7,6 +7,7 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ..append_only import append
 from ..merge_hygiene import (
     clean_company,
     clean_first_name,
@@ -112,19 +113,18 @@ def _append_blocked_log(
     if not blocked:
         return
     path = _pool_dir(profile, content_root) / ".blocked-log.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).isoformat()
-    with path.open("a", encoding="utf-8") as f:
-        for r in blocked:
-            f.write(
-                json.dumps(
-                    {
-                        "logged_at": stamp,
-                        "email": r["email"],
-                        "company": r["company"],
-                        "src": r["src"],
-                        "reason": reason_of(r),
-                    }
-                )
-                + "\n"
-            )
+    payload = "".join(
+        json.dumps(
+            {
+                "logged_at": stamp,
+                "email": r["email"],
+                "company": r["company"],
+                "src": r["src"],
+                "reason": reason_of(r),
+            }
+        )
+        + "\n"
+        for r in blocked
+    )
+    append(path, payload, torn="terminate", fsync=False)

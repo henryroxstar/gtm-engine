@@ -34,7 +34,9 @@ def test_eight_schemas_present():
     # + run-artifact (file deliverable listing item) + shots (long-form shot list, Phase E)
     # + email-eval-label (golden-set operator labels)
     # + creator-brief (the nine pre-spend video decisions, 2026-09-06). Bump when adding one.
-    assert len(ALL_SCHEMAS) == 19, [p.name for p in ALL_SCHEMAS]
+    is_public = not (REPO / "scripts/oss-export.sh").exists()
+    expected = 15 if is_public else 19
+    assert len(ALL_SCHEMAS) == expected, [p.name for p in ALL_SCHEMAS]
 
 
 @pytest.mark.parametrize("path", ALL_SCHEMAS, ids=lambda p: p.name)
@@ -105,7 +107,7 @@ def test_content_item_valid_then_invalid():
     assert validate(ok, s) == []
     bad = dict(ok, platform="myspace")  # not in enum
     assert validate(bad, s)
-    bad2 = dict(ok)
+    bad2: dict[str, object] = dict(ok)
     bad2["extra"] = 1  # additionalProperties: false
     assert any("additional property" in e for e in validate(bad2, s))
 

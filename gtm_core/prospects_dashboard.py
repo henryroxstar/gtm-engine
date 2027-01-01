@@ -312,9 +312,9 @@ def build_status(
     disagreements = sum(
         1
         for r in master
-        if (r.get("verdict") or "").strip()
-        and (r.get("judge_verdict") or "").strip()
-        and r.get("verdict").strip().lower() != r.get("judge_verdict").strip().lower()
+        if (v := (r.get("verdict") or "").strip())
+        and (jv := (r.get("judge_verdict") or "").strip())
+        and v.lower() != jv.lower()
     )
 
     # NOTE (PH1, 2026-09-24): a full unlaned `audit_rows` used to run here on every

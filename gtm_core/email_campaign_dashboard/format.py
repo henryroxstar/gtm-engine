@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+from collections.abc import Sequence
 
 from ..prospect_status import LABELS
 from . import filters
@@ -213,7 +214,7 @@ def _stat(
     )
 
 
-def _agree(pairs: list[tuple[str, object]], what: str) -> tuple[object | None, str | None]:
+def _agree(pairs: Sequence[tuple[str, object]], what: str) -> tuple[object | None, str | None]:
     """One value if every campaign that declares it agrees; otherwise a refusal reason.
 
     ``pairs`` is ``[(slug, value)]`` over the in-scope campaigns **that declare the

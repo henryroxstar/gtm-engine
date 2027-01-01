@@ -1,0 +1,6 @@
+# Test copy of the seat names from a profile's knowledge/role-vocabulary.toml (`[[seat]] name`).
+[[seat]]
+name = "security"
+
+[[seat]]
+name = "product"

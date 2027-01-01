@@ -18,6 +18,28 @@ from ..palette import _hex_to_rgb, _load_palette, _resolve_area
 # waitlist name beneath it slides up one place to fill the freed slot.
 
 
+def _draw_waitlist_strip(
+    draw,
+    *,
+    y: int,
+    row_h: int,
+    strip_h: int,
+    slide_t: float,
+    panel_left: int,
+    panel_w: int,
+    name: str,
+    font,
+    dim_rgb,
+    good_rgb,
+) -> None:
+    strip_top = y + row_h
+    wl_y_bottom = strip_top + strip_h - round(strip_h * 0.30)
+    wl_y_top = strip_top + round(strip_h * 0.22)
+    wl_y = round(_lerp(wl_y_bottom, wl_y_top, slide_t))
+    wl_color = _lerp_color(dim_rgb, good_rgb, slide_t)
+    draw.text((panel_left + round(panel_w * 0.04), wl_y), name, font=font, fill=wl_color)
+
+
 def render_class_booking_frames(
     *,
     kit: dict,
@@ -156,16 +178,18 @@ def render_class_booking_frames(
             if is_target:
                 # Confined entirely to the dedicated strip below this row — never the row itself
                 # or the row that follows it, at any point in the animation.
-                strip_top = y + row_h
-                wl_y_bottom = strip_top + waitlist_strip_h - round(waitlist_strip_h * 0.30)
-                wl_y_top = strip_top + round(waitlist_strip_h * 0.22)
-                wl_y = round(_lerp(wl_y_bottom, wl_y_top, slide_t))
-                wl_color = _lerp_color(dim_rgb, good_rgb, slide_t)
-                draw.text(
-                    (panel_left + round(panel_w * 0.04), wl_y),
-                    waitlist_name,
+                _draw_waitlist_strip(
+                    draw,
+                    y=y,
+                    row_h=row_h,
+                    strip_h=waitlist_strip_h,
+                    slide_t=slide_t,
+                    panel_left=panel_left,
+                    panel_w=panel_w,
+                    name=waitlist_name,
                     font=waitlist_font,
-                    fill=wl_color,
+                    dim_rgb=dim_rgb,
+                    good_rgb=good_rgb,
                 )
 
         cursor_t = _ease_in_out(_window(t, CURSOR_START, CURSOR_END))

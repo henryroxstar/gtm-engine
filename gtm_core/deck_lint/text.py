@@ -106,10 +106,10 @@ def _has_diagram(slide: Slide) -> bool:
 # component-led slides this rule exists to police look empty. Count those strings too.
 _PROP_ARRAY = re.compile(
     r":(?:tests|layers|items|nodes|lines|cards|stats|rows|steps|pillars"
-    r"|checks|entities|gaps|blockers|columns|zones|anchors)=\"(\[.*?\])\"",
+    r"|checks|entities|gaps|blockers|columns|zones|anchors|tiles|messages)=(?:\"(\[.*?\])\"|'(\[.*?\])')",
     re.DOTALL | re.IGNORECASE,
 )
-_ARRAY_STRING = re.compile(r"'((?:[^'\\]|\\.)*)'|`([^`]*)`")
+_ARRAY_STRING = re.compile(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"|`([^`]*)`")
 
 # Audience-visible text also lives in *flat* props — `left-caption="…"`, `ships-items="…"`,
 # `in-sub="…"`, `heading="…"`. Counting only the array props would let a diagram component
@@ -164,14 +164,50 @@ def _flat_prop_text(body: str) -> list[str]:
 
 def _prop_text(body: str) -> str:
     parts: list[str] = _flat_prop_text(body)
-    for array in _PROP_ARRAY.findall(body):
-        for single, backtick in _ARRAY_STRING.findall(array):
-            value = single or backtick
+    for array_match in _PROP_ARRAY.findall(body):
+        array = array_match[0] or array_match[1] if isinstance(array_match, tuple) else array_match
+        for single, double, backtick in _ARRAY_STRING.findall(array):
+            value = (
+                (single or double or backtick)
+                .replace("\\n", " ")
+                .replace("\\'", "'")
+                .replace('\\"', '"')
+                .strip()
+            )
             # Skip the short machine-ish values (icon names, keys like 'WHO') — they are labels,
             # not prose. Anything with a space is content the audience reads.
             if " " in value:
-                parts.append(value.replace("\\'", "'"))
+                parts.append(value)
     return " ".join(parts)
+
+
+def _all_prop_tokens(body: str) -> list[str]:
+    """Extract all text tokens from Vue props, including flat props and object values."""
+    tokens: list[str] = []
+    for prop, value in _FLAT_PROP.findall(body):
+        if prop not in _NON_TEXT_PROPS:
+            tokens.append(value.strip())
+    for array_match in _PROP_ARRAY.findall(body):
+        array = array_match[0] or array_match[1] if isinstance(array_match, tuple) else array_match
+        for single, double, backtick in _ARRAY_STRING.findall(array):
+            val = (
+                (single or double or backtick)
+                .replace("\\n", " ")
+                .replace("\\'", "'")
+                .replace('\\"', '"')
+                .strip()
+            )
+            if val and len(val) >= 2:
+                tokens.append(val)
+    return tokens
+
+
+def _full_slide_text(slide: Slide) -> str:
+    """Return all slide text including body prose and all Vue component prop values."""
+    body = _STYLE_BLOCK.sub("", slide.body)
+    body_prose = _text_of(body)
+    props = " ".join(_all_prop_tokens(body))
+    return f"{body_prose} {props}".strip()
 
 
 def _slide_words(slide: Slide) -> int:

@@ -1,9 +1,8 @@
 ---
 name: content-studio
 description: >-
-  Draft platform-native social copy across LinkedIn, X, and Instagram matching company voice
-  and approved content plans. Trigger when the user says "write the post", "draft content for
-  [item]", "generate copy for the plan", or as the studio stage of the content pipeline.
+  Draft platform-native LinkedIn, X, and Instagram copy matching voice and approved plans. Not
+  for planning. Trigger when the user says "write the post", "draft content for [item]".
 metadata:
   version: "0.6.0"
   phase: "2"
@@ -27,24 +26,24 @@ render and no paid image/video generation. Visuals are an explicit, operator-gat
   `platform` (`linkedin` | `x` | `instagram`), `format`, and `locale`.
 - The item's `brief` object (angle, hook_direction, key_points, tone, avoid, audience) — your
   creative brief. The operator approved these steering fields at Gate 1. When `audience` is set,
-  aim the copy at that segment (segments live in `profiles/<active>/knowledge/icp-personas.md`).
+  aim the copy at that segment (segments live in `icp-personas.md` (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`)).
 - Its research pack `content/<active>/research/<item-id>.md` (facts, quotables, counterpoints, claims
   to avoid) — every claim in the asset must trace back to this.
 - `profiles/<active>/PROFILE.md` (`brand_name`, `social_handle`, `voice_style`, `content_pillars`,
   `language`, `target_markets`) and `profiles/<active>/knowledge/voice.md` for the voice. Never invent
   product facts.
-- `profiles/<active>/knowledge/hooks.toml` — **the hook bank, which owns the `hook_id` namespace.**
+- `hooks.toml` (`python -m gtm_core.resolve_knowledge hooks.toml --profile <active> [--product <slug>]`) — **the hook bank, which owns the `hook_id` namespace.**
   Not `hook-matrix.md`: that file holds **1:1 outreach openers** and in some tenants is an id-less
   persona × signal grid, so a feed `hook_id` does not resolve there. If the item has a `hook_id`,
   read its row and use the hook's `angle` and its **opening beat for this format** as extra steer
   (`text` is the canonical execution for a text/carousel beat) — do not copy either verbatim.
   ```bash
-  uv run python -m gtm_core.hooks list --profile <active>
+  uv run python -m gtm_core.hooks list --profile <active> [--product <slug>]
   ```
 - `profiles/<active>/knowledge/social-tuning.md` (via `resolve_knowledge`, optional) — the company's
   per-platform tuning. The `docs/*-optimization.md` playbooks below carry the generic method; the
   company-specific lead formats, posting clocks and "never" lists come from here.
-- `docs/direct-response-patterns.md` (when `item.goal == "conversion"`) — the 5 B2B Direct-Response
+- `docs/playbooks/direct-response-patterns.md` (when `item.goal == "conversion"`) — the 5 B2B Direct-Response
   Desire Frameworks and dual-action platform bridge rules. Read whenever drafting a conversion piece.
 
 ## Step 0.5 — Pre-generation quality gate
@@ -80,18 +79,18 @@ Follow the matching playbook in `docs/` and the item's `brief`. You may use the 
 it to the active company's voice and verify every claim against the research pack before linting.
 
 **Every hook** (carousel cover, text, thread `1/`, reel open, Facebook first line) follows
-`docs/hook-craft.md` — an archetype, self-contained (zero-context), grounded in a real fact from the
+`docs/playbooks/hook-craft.md` — an archetype, self-contained (zero-context), grounded in a real fact from the
 research pack. **Every post is engineered to be *felt*, not just useful:** compose it against
-`docs/virality-engineering.md` — stack at least 2 emotional triggers (target 3), earn the emotion the
+`docs/playbooks/virality-engineering.md` — stack at least 2 emotional triggers (target 3), earn the emotion the
 hook promised through the body, and close on an action; run the draft through that doc's scoring gate
 before you lint. **Direct-response conversion items (`goal: "conversion"`)** follow
-`docs/direct-response-patterns.md`: structure the body around one of the 5 B2B frameworks
+`docs/playbooks/direct-response-patterns.md`: structure the body around one of the 5 B2B frameworks
 (`dr-symptom-root-cause`, `dr-earned-authority`, `dr-gap-roadblock`, `dr-empirical-test`,
 `dr-industry-benchmark`), land the concrete mechanism, and close on the **Dual-Action Platform Bridge**
 (LinkedIn: comment + DM; X: reply + DM; IG: comment automation). Do not use generic "link in bio"
 or consumer hype syntax — obey `_ANTITHESIS_RES` (no "you're not X, you just Y") and avoid empty
-intensifiers. **X drafts additionally choose a post structure** from `docs/x-tweet-patterns.md`
-(see the `### X` section below). **All copy** obeys `docs/prose-craft.md` (no em dashes, no AI-tell
+intensifiers. **X drafts additionally choose a post structure** from `docs/playbooks/x-tweet-patterns.md`
+(see the `### X` section below). **All copy** obeys `docs/playbooks/prose-craft.md` (no em dashes, no AI-tell
 words); the Step 2 lint flags prose issues as advisory warnings to clear or justify.
 
 **Claim discipline — front-load this, don't fix it in review:**
@@ -106,7 +105,25 @@ words); the Step 2 lint flags prose issues as advisory warnings to clear or just
   must name what it does **not** cover and state it is not exhaustive. A one-sided compliance claim reads
   as cherry-picked and fails the felt/credibility test.
 
-### LinkedIn (`platform: linkedin`) — `docs/linkedin-optimization.md`
+**The opening visual and its Hook Contract (reel hook, carousel cover).** Decide what the first
+picture is before you write the line that sits on it, and pick one of two paths (see the Symbolic
+Object and Visual Interrupt paths in
+[`docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md`](../../../docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md)):
+- **Path A, Symbolic Object.** The thing in frame stands for the reader's problem or result: a red
+  pen for a contract, a laptop with a live dashboard. Use it for authority, product and
+  high-intent posts.
+- **Path B, Visual Interrupt.** An unexpected physical move or contrast stops the scroll, and the
+  on-image text and first line bridge straight into the lesson. Use it for cold reach and for dry
+  or technical topics with no natural prop.
+
+Whichever you pick, the **Hook Contract** applies: what the opening promises is binding, so the
+payoff (the last reel beat, or the card before the call to action) must show or say that exact
+thing. A hook that promises one setting and delivers four generic tips loses the saves. Check it
+before linting by reading the opening and the payoff side by side. For an Instagram caption, write
+the first visible line as a second hook, not a hashtag or a label, and keep it free of "not X, it's
+Y" phrasing.
+
+### LinkedIn (`platform: linkedin`) — `docs/playbooks/linkedin-optimization.md`
 - **Carousel** (`format: carousel`): hook cover (≤140 chars) + 8–12 slides, one idea per slide. Plus
   a caption (post body) and ≤2 hashtags. Worker `format`: `linkedin-carousel`.
 - **Infographic** (`format: infographic`): a structured visual brief for a data-dense single image —
@@ -117,15 +134,15 @@ words); the Step 2 lint flags prose issues as advisory warnings to clear or just
 - **Text post** (`format: text`): hook (≤140) + 1,300–2,500-char body, no URLs in body (put any link
   in the first comment), ≤2 hashtags. Worker `format`: `linkedin-post`.
 
-### X (`platform: x`) — `docs/x-optimization.md`
+### X (`platform: x`) — `docs/playbooks/x-optimization.md`
 - **Thread** (`format: thread`): 5–9 tweets. **Tweet `1/` must stand alone and carry no link** — it
   is the whole hook + promise (most readers see only it). Each later tweet is one idea; the final
   tweet recaps + CTA, with any link in a reply. Worker `format`: `x-thread`.
 - **Single** (`format: single`): one ≤280-char post, strong standalone POV. Worker `format`:
   `x-single`.
 
-**Pick a structure from the catalog, not from memory.** Read `docs/x-tweet-patterns.md` (a closed,
-de-branded vocabulary of X post shapes — distinct from `docs/hook-craft.md`, which governs only the
+**Pick a structure from the catalog, not from memory.** Read `docs/playbooks/x-tweet-patterns.md` (a closed,
+de-branded vocabulary of X post shapes — distinct from `docs/playbooks/hook-craft.md`, which governs only the
 opening line). List the candidates for this format with
 `uv run python -m gtm_core.tweet_patterns list --format <thread|single> --fit core` (add
 `--fit conditional` only if you also read that pattern's `guardrail` and can satisfy it). Propose
@@ -135,13 +152,13 @@ then present all 3 as an operator choice — the same discipline as hook-craft's
 silently pick one, and never reuse the same pattern back to back for one hook (check
 `content/<active>/history.jsonl`). Name the chosen `pattern_id` in your draft.
 
-### Instagram (`platform: instagram`) — `docs/instagram-optimization.md`
+### Instagram (`platform: instagram`) — `docs/playbooks/instagram-optimization.md`
 - **Reel** (`format: reel`): a 30–90s vertical script — `hook` (first 1–2s), a shotlist/beat list in
   `body`, and an SEO `caption`. Worker `format`: `instagram-reel`.
 - **Carousel** (`format: carousel`): 7–10 slides + an SEO `caption`. Worker `format`:
   `instagram-carousel`.
 
-### Facebook (`platform: facebook`) — `docs/facebook-optimization.md`
+### Facebook (`platform: facebook`) — `docs/playbooks/facebook-optimization.md`
 - **Text** (`format: text`): a short, share-driven `body` (Facebook favours short); the first line is
   the ≤477-char hook; **no link in the body** — put it in the first comment; 0–2 hashtags. Close on a
   prompt that earns a comment or share. Secondary surface — draft it when a plan item targets it.
@@ -154,7 +171,7 @@ item is `en-IN` or `zh-CN`):
 
 - Produce a **genuine localized variant** — language, idiom, examples, and regional framing for that
   market (the playbooks' regional sections: LinkedIn §2/§9 two-clock APAC/US, X §10, Instagram §9),
-  using `profiles/<active>/PROFILE.md` `target_markets` and `profiles/<active>/knowledge/icp-personas.md`
+  using `profiles/<active>/PROFILE.md` `target_markets` and `icp-personas.md` (resolved above)
   (APAC / US / Greater China segments). **A translation-only copy is not acceptable** — re-frame for
   the audience.
 - Save the localized asset alongside the primary, with a locale suffix:
@@ -204,7 +221,7 @@ the **exact keys** below — the linter dispatches on `platform` and reads these
 
 > **Metadata.** Include the source item's `hook_id` as a top-level key in the asset JSON when it is
 > set; the linter ignores unknown metadata keys, and the outcomes loop uses it for attribution. For
-> an X asset, also include the chosen `pattern_id` (from `docs/x-tweet-patterns.md`) the same way —
+> an X asset, also include the chosen `pattern_id` (from `docs/playbooks/x-tweet-patterns.md`) the same way —
 > `content-outcomes-sync` reads it to tag the outcome row `pattern:<id>` for attribution.
 
 > **X must use `tweets` (an array), never `body`.** If you put the thread in `body`, the linter
@@ -214,8 +231,8 @@ Run the content linter as a CLI gate (exit 0 = pass, exit 1 = errors). Lint **ev
 including localized variants:
 
 ```bash
-BANS=$(python -m gtm_core.resolve_knowledge voice-bans.txt --profile <active>)
-uv run python3 tests/linter/content_linter.py content/<active>/assets/<item-id>.asset.json --ban-file "$BANS"
+uv run python -m gtm_core.resolve_knowledge voice-bans.txt --profile <active>
+uv run python -m gtm_core.content_lint content/<active>/assets/<item-id>.asset.json --ban-file <the path the first command printed>
 ```
 
 If it exits non-zero, FIX the asset (shorten the hook, move URLs to a comment/reply, trim hashtags,
@@ -365,8 +382,9 @@ Set the item `status` to `published` in the plan JSON. Then report month-to-date
 
 ## Guardrails
 
-- **Product-accuracy discipline** — tag any capability claim in an asset SHIPPED/CONDITIONAL/ROADMAP (never a conditional/roadmap capability as live) and verify cited external facts before they ship: `docs/product-accuracy.md`.
-- **Every asset passes `tests/linter/content_linter.py` before review — no exceptions.**
+- **Final Plain-English / Anti-AI-Tell Scrub:** Before running `gtm_core.content_lint`, perform a final editorial scrub against `docs/playbooks/prose-craft.md` and the active profile's `voice-bans.txt` — strip AI tells, empty superlatives, and generic filler while keeping all gate markers and step outputs intact.
+- **Product-accuracy discipline** — tag any capability claim in an asset SHIPPED/CONDITIONAL/ROADMAP (never a conditional/roadmap capability as live) and verify cited external facts before they ship: `docs/playbooks/product-accuracy.md`.
+- **Every asset passes `gtm_core.content_lint` before review — no exceptions.**
 - **Claim discipline:** every strong claim has its mechanism/number or is marked unverified; named
   people/quotes/stats are source-verified before lint; framework-alignment claims carry a "not
   exhaustive / here's what's not covered" line.

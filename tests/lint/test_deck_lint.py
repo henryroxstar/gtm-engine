@@ -814,3 +814,303 @@ def test_ambience_not_in_layouts():
     global_bottom = theme / "global-bottom.vue"
     assert global_bottom.exists(), f"expected {global_bottom} to exist"
     assert "CanvasAmbience" in global_bottom.read_text(encoding="utf-8")
+
+
+# ── D11 / D12 / D13 & Mode A (.pptx) linting ─────────────────────────────────────────
+
+
+def test_d11_flags_internal_paths_and_raw_config_keys():
+    """§R12 positive/negative control: internal paths and config keys fail D11; public sources pass."""
+    bad = deck(
+        slide(
+            "layout: default",
+            "<h2>Runtime Policy</h2>\n"
+            "<p>Config sets default_effect: deny in profiles/acme/products/gw/PRODUCT.md:117.</p>\n"
+            "<FlowSequence />",
+        )
+    )
+    found = rules_on(bad, 2, check_artifacts=True)
+    assert "D11 internal path leak" in found
+    assert "D11 internal config leak" in found
+
+    clean = deck(
+        slide(
+            "layout: default",
+            "<h2>Runtime Policy</h2>\n"
+            "<p>Evaluates attached OPA policies and reads the principal from your signed token.</p>\n"
+            "<FlowSequence />",
+        )
+    )
+    assert [r for r in rules_on(clean, 2, check_artifacts=True) if r.startswith("D11")] == []
+
+
+def test_d12_enforces_profile_claims_do_not_say_and_release_headers(tmp_path, monkeypatch):
+    """§R12 positive/negative control: claims.toml do_not_say and release badges fire D12."""
+    prof_dir = tmp_path / "profiles" / "acme" / "knowledge"
+    prof_dir.mkdir(parents=True)
+    (prof_dir / "claims.toml").write_text(
+        '[[claim]]\nid = "audit-log"\ngroup = "gw"\nstatus = "verified"\n'
+        'statement = "Emits structured audit events."\n'
+        'do_not_say = ["immutable cryptographic audit log", "OpenAPI 3.x"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GTM_PROFILES_ROOT", str(tmp_path / "profiles"))
+
+    bad = deck(
+        slide(
+            'layout: default\ntag: "PUBLIC BETA · GATEWAY"',
+            "<h2>Audit Stream</h2>\n"
+            "<p>Writes an immutable cryptographic audit log for OpenAPI 3.x tools.</p>\n"
+            "<FlowSequence />",
+        )
+    )
+    found = rules_on(bad, 2, profile="acme")
+    assert "D12 claims.toml do_not_say" in found
+    assert "D12 release label on core slide" in found
+
+    # Appendix slide is allowed to carry a release status pill without firing D12 release warning
+    appendix = deck(
+        slide(
+            'layout: end\ntag: "APPENDIX · PRODUCT OVERVIEW"',
+            "<h2>Product Overview</h2>\n"
+            "<p>Emits structured audit events for OpenAPI 3.0 tools. Status: Public Beta.</p>\n"
+            "<FlowSequence />",
+        )
+    )
+    assert [
+        r for r in rules_on(appendix, 2, profile="acme", allow_appendix=True) if r.startswith("D12")
+    ] == []
+
+
+def test_d13_flags_unverified_links_and_accepts_profile_links(tmp_path, monkeypatch):
+    """§R12 positive/negative control: unknown domains warn D13; profile-known URLs pass."""
+    prof_dir = tmp_path / "profiles" / "acme" / "knowledge"
+    prof_dir.mkdir(parents=True)
+    (prof_dir / "company.md").write_text(
+        "Documentation lives at https://docs.acme.example.com/guide\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GTM_PROFILES_ROOT", str(tmp_path / "profiles"))
+
+    bad = deck(
+        slide(
+            "layout: default",
+            "<h2>Links</h2>\n<p>See https://docs.invented-domain.example.org/fake for details.</p>\n<FlowSequence />",
+        )
+    )
+    assert "D13 unverified link" in rules_on(bad, 2, profile="acme")
+
+    good = deck(
+        slide(
+            "layout: default",
+            "<h2>Links</h2>\n<p>See https://docs.acme.example.com/guide for details.</p>\n<FlowSequence />",
+        )
+    )
+    assert "D13 unverified link" not in rules_on(good, 2, profile="acme")
+
+
+def test_pptx_reader_and_geometry_lint(tmp_path):
+    """§R12 positive/negative control: .pptx lint catches seller markers in notes and title-card collisions."""
+    import importlib.util
+    from pathlib import Path
+
+    from pptx import Presentation
+    from pptx.util import Inches, Pt
+
+    script_path = (
+        Path(__file__).resolve().parents[2]
+        / "plugin"
+        / "skills"
+        / "build-deck"
+        / "scripts"
+        / "render_deck_pptx.py"
+    )
+    spec = importlib.util.spec_from_file_location("render_deck_pptx", script_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    DeckCanvas = mod.DeckCanvas
+
+    # 1. Clean deck built via DeckCanvas (sanitizes notes + patches notesMasterIdLst + auto-fits titles)
+    clean_pptx = tmp_path / "clean.pptx"
+    prep_md = tmp_path / "prep.md"
+    canvas = DeckCanvas()
+    canvas.cover_slide(
+        "ACME BRIEF",
+        "Governed Runtime Architecture",
+        "Scoped technical walkthrough for Acme Platform Engineering",
+        "Initech · Runtime Gateway",
+        notes_text="SAY, don't print: Welcome the Acme architecture team and frame the runtime boundary.\n⛔ Never claim SOC 2.",
+    )
+    for i in range(2, 5):
+        s, top_y = canvas.content_slide(
+            f"CHAPTER {i}",
+            f"A Long Two-Line Architectural Headline for Slide {i} That Auto-Scales Cleanly",
+            "Acme Public Engineering Blog (2026)",
+            notes_text="SAY, don't print: Walk through the two architectural columns and pause on the question.",
+        )
+        canvas.card(
+            s,
+            0.6,
+            top_y,
+            5.8,
+            3.8,
+            "Solved Today Inside Your Stack",
+            ["Existing IAM and perimeter controls work inside one boundary."],
+        )
+        canvas.card(
+            s,
+            6.7,
+            top_y,
+            5.8,
+            3.8,
+            "The New Runtime Seam",
+            ["Tool calls cross boundaries where static tokens lose principal context."],
+        )
+        canvas.ask_box(s, f"How many workflows in chapter {i} cross an external boundary today?")
+    canvas.save(clean_pptx, prep_notes_path=prep_md, deck_title="Acme Deck")
+
+    assert prep_md.exists()
+    assert "⛔ Never claim SOC 2." in prep_md.read_text(encoding="utf-8")
+
+    slides, findings = dl.lint_pptx(clean_pptx, bank=["workflows cross external boundary today"])
+    assert len(slides) == 4
+    errors = [f for f in findings if f.severity == dl.ERROR]
+    assert errors == [], f"unexpected errors on clean .pptx: {errors}"
+
+    # 2. Dirty .pptx with colliding 32pt 2-line title + card at y=1.18" + seller marker in pptx notes
+    dirty_pptx = tmp_path / "dirty.pptx"
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    tb_title = s.shapes.add_textbox(Inches(0.6), Inches(0.55), Inches(12.1), Inches(0.9))
+    r_t = tb_title.text_frame.paragraphs[0].add_run()
+    r_t.text = "Cover"
+    r_t.font.size = Pt(32)
+    cover_notes = s.notes_slide.notes_text_frame
+    assert cover_notes is not None
+    cover_notes.text = "Clean cover note that is over forty characters long."
+
+    s2 = prs.slides.add_slide(prs.slide_layouts[6])
+    tb2 = s2.shapes.add_textbox(Inches(0.6), Inches(0.55), Inches(12.1), Inches(0.9))
+    r2 = tb2.text_frame.paragraphs[0].add_run()
+    r2.text = "An Extremely Long 32pt Headline That Wraps Onto Two Full Lines And Collides With The Card Below"
+    r2.font.size = Pt(32)
+    card2 = s2.shapes.add_textbox(Inches(0.6), Inches(1.18), Inches(5.5), Inches(3.5))
+    rc = card2.text_frame.paragraphs[0].add_run()
+    rc.text = "Card body referencing profiles/acme/PRODUCT.md:117"
+    rc.font.size = Pt(12)
+    dirty_notes = s2.notes_slide.notes_text_frame
+    assert dirty_notes is not None
+    dirty_notes.text = "SAY, don't print: ⛔ Internal seller coaching leaked into pptx notes."
+    prs.save(str(dirty_pptx))
+
+    _, dirty_findings = dl.lint_pptx(dirty_pptx)
+    dirty_rules = {f"{f.tier} {f.rule}" for f in dirty_findings}
+    assert "D1 title-card collision" in dirty_rules
+    assert "D5 notesMasterIdLst missing" in dirty_rules
+    assert "D11 internal path leak" in dirty_rules
+    assert "D11 seller marker in pptx notes" in dirty_rules
+
+
+def test_vue_props_and_component_lint(tmp_path, monkeypatch):
+    """§R12 control: D12 and D3 inspect text inside Vue component props (AskBox, SurfaceGrid)."""
+    prof_dir = tmp_path / "profiles" / "acme" / "knowledge"
+    prof_dir.mkdir(parents=True)
+    (prof_dir / "claims.toml").write_text(
+        '[[claim]]\nid = "audit"\nstatement = "Verified audit logs."\ndo_not_say = ["immutable", "sub-millisecond"]\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GTM_PROFILES_ROOT", str(tmp_path / "profiles"))
+
+    # 1. Banned term inside AskBox question prop
+    bad_ask = deck(
+        slide(
+            "layout: default",
+            '<h2>Audit</h2>\n<AskBox question="Would an immutable audit log help compliance?" />\n<FlowSequence />',
+        )
+    )
+    rules = rules_on(bad_ask, 2, profile="acme")
+    assert "D12 claims.toml do_not_say" in rules
+
+    # 2. Banned term inside speaker notes
+    bad_notes = deck(
+        slide(
+            "layout: default",
+            "<h2>Performance</h2>\n<p>Fast policy evaluation.</p>\n<FlowSequence />",
+            notes="Speaker note claiming sub-millisecond evaluation latency overhead.",
+        )
+    )
+    rules_n = rules_on(bad_notes, 2, profile="acme")
+    assert "D12 claims.toml do_not_say in notes" in rules_n
+
+    # 3. Dangling comment terminator in slide body
+    bad_dangling = deck(
+        slide(
+            "layout: default",
+            "<h2>Heading</h2>\n-->\n<p>Body text here.</p>\n<FlowSequence />",
+        )
+    )
+    assert "D11 dangling comment terminator in slide body" in rules_on(
+        bad_dangling, 2, profile="acme"
+    )
+
+    # 4. Elided URL fragment on slide
+    bad_elided = deck(
+        slide(
+            "layout: default",
+            "<h2>Links</h2>\n<p>Docs at .../concepts/opa-policies</p>\n<FlowSequence />",
+        )
+    )
+    assert "D13 elided URL fragment" in rules_on(bad_elided, 2, profile="acme")
+
+
+@pytest.mark.private_tree
+def test_docker_make_pptx_notes_extraction(tmp_path):
+    """Test docker/deck-renderer/make_pptx.py attaches clean notes and writes prep notes."""
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    from PIL import Image
+    from pptx import Presentation
+
+    make_pptx_path = (
+        Path(__file__).resolve().parents[2] / "docker" / "deck-renderer" / "make_pptx.py"
+    )
+    spec = importlib.util.spec_from_file_location("make_pptx", make_pptx_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    jpg_dir = tmp_path / "jpgs"
+    jpg_dir.mkdir()
+    for i in range(2):
+        im = Image.new("RGB", (1920, 1080), color=(73, 109, 137))
+        im.save(jpg_dir / f"slide-{i + 1:02d}.jpg")
+
+    md = tmp_path / "slides.md"
+    md.write_text(
+        "---\nlayout: cover\n---\n# Title\n<!--\nSPEAKER NOTES:\nSAY, don't print: Welcome to the deck.\n⛔ Never promise pilot names.\n-->\n---\nlayout: default\n---\n# Content\n<!--\nRegular talk track.\n-->\n",
+        encoding="utf-8",
+    )
+    out_pptx = tmp_path / "rendered.pptx"
+
+    old_argv = sys.argv
+    try:
+        sys.argv = ["make_pptx.py", str(jpg_dir), str(out_pptx), str(md)]
+        mod.main()
+    finally:
+        sys.argv = old_argv
+
+    prs = Presentation(str(out_pptx))
+    assert len(prs.slides) == 2
+    notes0 = prs.slides[0].notes_slide.notes_text_frame
+    notes1 = prs.slides[1].notes_slide.notes_text_frame
+    assert notes0 is not None and notes1 is not None
+    assert notes0.text == "Welcome to the deck."
+    assert notes1.text == "Regular talk track."
+    prep = tmp_path / "deck-prep-notes-rendered.md"
+    assert prep.is_file()
+    assert "⛔ Never promise pilot names." in prep.read_text(encoding="utf-8")

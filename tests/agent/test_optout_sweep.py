@@ -348,7 +348,7 @@ def test_main_requires_profile_flag():
 # Fixtures are fictional per docs/RULES.md §R9.
 
 
-def _run_sweep(tmp_path, monkeypatch, records, threads, bodies):
+def _run_sweep(tmp_path, monkeypatch, records, threads, bodies, **run_kw):
     async def fake_get_inbox_threads(**kw):
         return _threads_payload(*threads)
 
@@ -369,7 +369,7 @@ def _run_sweep(tmp_path, monkeypatch, records, threads, bodies):
     monkeypatch.setattr("agent.mcp.saleshandy.server.get_inbox_threads", fake_get_inbox_threads)
     monkeypatch.setattr("agent.mcp.saleshandy.server.get_thread", fake_get_thread)
     monkeypatch.setattr("agent.gate_notify.push_optout_alert", fake_push)
-    return asyncio.run(optout_sweep.run("example", cfg=_Cfg(content_root=tmp_path)))
+    return asyncio.run(optout_sweep.run("example", cfg=_Cfg(content_root=tmp_path), **run_kw))
 
 
 def test_a_non_optout_reply_is_recorded_as_a_reply_received_signal(tmp_path, monkeypatch):
@@ -1263,7 +1263,7 @@ def test_only_a_not_now_signal_carries_a_reshow_date(tmp_path, monkeypatch):
 # --- 2026-09-24: a clear opt-out is added by the sweep itself, no gate ---------------------
 
 
-def _auto_add_run(tmp_path, monkeypatch, body, *, outcome_status):
+def _auto_add_run(tmp_path, monkeypatch, body, *, outcome_status, company_live=True, seen=None):
     """One opt-out thread through `run` with the DNC switch ON and the dispatcher faked."""
     from agent import dnc_dispatch
 
@@ -1280,8 +1280,12 @@ def _auto_add_run(tmp_path, monkeypatch, body, *, outcome_status):
 
     added: list = []
 
-    async def fake_dispatch(cfg, ledgers, *, draft, dry_run=False, approved_by="operator"):
+    async def fake_dispatch(
+        cfg, ledgers, *, draft, dry_run=False, approved_by="operator", company_live=True
+    ):
         added.append((draft["addresses"], approved_by))
+        if seen is not None:
+            seen.append(company_live)
         ok = outcome_status == "added"
         return dnc_dispatch.DncDispatchOutcome(ok=ok, status=outcome_status, detail="x")
 
@@ -1296,11 +1300,16 @@ def _auto_add_run(tmp_path, monkeypatch, body, *, outcome_status):
     monkeypatch.setattr(dnc_dispatch, "enabled", lambda: True)
     monkeypatch.setattr(dnc_dispatch, "dispatch_approved_dnc_add", fake_dispatch)
     monkeypatch.setattr(optout_sweep, "_dispatch_signals", _no_dispatch)
-    assert asyncio.run(optout_sweep.run("example", cfg=_Cfg(content_root=tmp_path))) == 0
+    assert (
+        asyncio.run(
+            optout_sweep.run("example", cfg=_Cfg(content_root=tmp_path), company_live=company_live)
+        )
+        == 0
+    )
     return records, added, alerts
 
 
-async def _no_dispatch(cfg, profile):
+async def _no_dispatch(cfg, profile, *, only=None, may_start=None, run_pack=None):
     return None
 
 
@@ -1316,6 +1325,16 @@ def test_a_clear_optout_is_added_without_a_gate(tmp_path, monkeypatch):
     assert events.index("optout_detected") < events.index("optout_auto_add")
     assert alerts == ["added"]
     assert _signals(records) == [], "handled — no approval gate may open for it"
+
+
+def test_the_sweep_passes_company_live_to_the_dispatcher(tmp_path, monkeypatch):
+    """F3 (D29): a company that is not live still has its clear opt-out added, and the dispatcher is told so."""
+    seen: list = []
+    records, added, _alerts = _auto_add_run(
+        tmp_path, monkeypatch, "Stop", outcome_status="added", company_live=False, seen=seen
+    )
+    assert added == [(["sam@lee.example"], "auto:clear-optout")], "intake is never refused"
+    assert seen == [False]
 
 
 def test_a_failed_automatic_add_falls_back_to_the_gate(tmp_path, monkeypatch):
@@ -1335,3 +1354,67 @@ def test_an_unclear_optout_never_reaches_the_dispatcher(tmp_path, monkeypatch):
     )
     assert added == [] and alerts == [None]
     assert len(_signals(records)) == 1
+
+
+def test_dispatch_only_passes_through_and_detection_is_unchanged(tmp_path, monkeypatch):
+    """PRD-084 WS-R20/WS-R12 (T22b): ``run(..., dispatch_only=X)`` hands ``only=X`` to the dispatch
+    tail, and nothing before the tail changes: the same inbox records the same signals and the same
+    opt-out rows whether the workspace is held (``X = PROTECTIVE_ACTIONS``) or not (``X = None``)."""
+    from agent.signal_dispatch import PROTECTIVE_ACTIONS
+
+    threads = [
+        {"id": "t1", "lastMessageAt": "2026-08-11T14:00:00Z"},
+        {"id": "t2", "lastMessageAt": "2026-08-11T15:00:00Z"},
+    ]
+    bodies = {
+        "t1": ("dana@acme.example", "sure, send over pricing"),
+        "t2": ("lee@acme.example", "please remove me from your list"),
+    }
+    recorded: dict[str, list[str]] = {}
+    for label, only in (("held", PROTECTIVE_ACTIONS), ("clear", None)):
+        records: list = []
+        _fake_ledgers_module(monkeypatch, records)
+        seen: list = []
+
+        async def fake_dispatch(profile, *, cfg=None, only=None, _seen=seen, **kw):
+            _seen.append(only)
+            return 0
+
+        monkeypatch.setattr("agent.signal_dispatch.dispatch", fake_dispatch)
+        root = tmp_path / label
+        root.mkdir()
+        assert _run_sweep(root, monkeypatch, records, threads, bodies, dispatch_only=only) == 0
+        assert seen == [only], label
+        recorded[label] = [json.dumps(r, sort_keys=True, default=str) for r in records]
+    assert recorded["held"] == recorded["clear"]
+    assert any("optout_detected" in r for r in recorded["held"])  # an opt-out was detected
+    assert len(recorded["held"]) >= 2  # and the other reply was recorded as a signal too
+
+
+def test_dispatch_may_start_passes_through_to_the_dispatch_tail(tmp_path, monkeypatch):
+    """T22b (RT-2): ``run(..., dispatch_may_start=check)`` hands ``may_start=check`` to the dispatch
+    tail unchanged, so the backend's per-start hold re-read reaches every start. Positive control:
+    without it the tail gets ``None``."""
+    threads = [{"id": "t1", "lastMessageAt": "2026-08-11T14:00:00Z"}]
+    bodies = {"t1": ("dana@acme.example", "sure, send over pricing")}
+
+    async def check():
+        return True
+
+    for label, given in (("with", check), ("without", None)):
+        records: list = []
+        _fake_ledgers_module(monkeypatch, records)
+        seen: list = []
+
+        async def fake_dispatch(
+            profile, *, cfg=None, only=None, may_start=None, run_pack=None, _seen=seen
+        ):
+            _seen.append(may_start)
+            return 0
+
+        monkeypatch.setattr("agent.signal_dispatch.dispatch", fake_dispatch)
+        root = tmp_path / label
+        root.mkdir()
+        kw = {} if given is None else {"dispatch_may_start": given}
+        assert _run_sweep(root, monkeypatch, records, threads, bodies, **kw) == 0
+        assert seen == [given], label

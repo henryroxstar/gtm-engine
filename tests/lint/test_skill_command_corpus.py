@@ -25,7 +25,12 @@ from pathlib import Path
 from agent.permissions import classify_tool
 
 REPO = Path(__file__).resolve().parents[2]
-SKILL_FILES = sorted((REPO / "plugin" / "skills").glob("*/SKILL.md"))
+SKILL_FILES = sorted(
+    [
+        *(REPO / "plugin" / "skills").glob("*/SKILL.md"),
+        *(REPO / "plugin" / "skills").glob("*/references/**/*.md"),
+    ]
+)
 
 #: Fence languages treated as runnable shell. Untagged fences are ignored — they are
 #: output samples, sentinels, or prose, not commands the brain is told to run.
@@ -34,6 +39,123 @@ SHELL_LANGS = {"bash", "sh", "shell", "zsh", "console"}
 _FENCE_RE = re.compile(r"^(?P<quote>(?:>\s?)*)```(?P<info>.*)$")
 _QUOTE_RE = re.compile(r"^(?:>\s?)+")
 _HEREDOC_RE = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?")
+_INLINE_SPAN_RE = re.compile(r"(?<!`)`([^`\n]+)`(?!`)")
+
+#: Known shell program names whose inline backtick spans in skills are extracted alongside fenced
+#: shell blocks (PRD-112 T-A1a).
+INLINE_KNOWN_PROGRAMS: frozenset[str] = frozenset(
+    {
+        "python",
+        "python3",
+        "uv",
+        "git",
+        "gh",
+        "grep",
+        "rg",
+        "ag",
+        "cat",
+        "head",
+        "tail",
+        "ls",
+        "find",
+        "sed",
+        "awk",
+        "jq",
+        "sort",
+        "diff",
+        "cp",
+        "mv",
+        "tar",
+        "zip",
+        "unzip",
+        "rsync",
+        "curl",
+        "wget",
+        "pip",
+        "pip3",
+        "pytest",
+        "ruff",
+        "bash",
+        "sh",
+        "env",
+        "export",
+        "set",
+        "declare",
+        "ps",
+        "echo",
+        "mkdir",
+        "rm",
+        "chmod",
+        "ln",
+        "xargs",
+        "timeout",
+        "nohup",
+        "doppler",
+        "pre-commit",
+        "make",
+        "ssh",
+        "scp",
+        "openssl",
+        "dig",
+        "nslookup",
+    }
+)
+
+#: Pre-existing inline non-allow spans on the PRD-112 base commit (anti-examples explaining what
+#: NOT to run, human-only bootstrap/install notes, or angle-bracket doc placeholders). Frozen so
+#: any *new* inline denial fails CI (PRD-112 T-A1a).
+_INLINE_NON_ALLOW_BASELINE: frozenset[tuple[str, str]] = frozenset(
+    {
+        (
+            "plugin/skills/account-dossier/SKILL.md",
+            "python <docx-skill>/scripts/office/validate.py <doc>.docx",
+        ),
+        ("plugin/skills/account-dossier/SKILL.md", 'python -c "import …"'),
+        ("plugin/skills/account-dossier/SKILL.md", "python3 - <<'PY'"),
+        ("plugin/skills/account-dossier/SKILL.md", "python3 -c"),
+        ("plugin/skills/build-deck/SKILL.md", "python3 - <<'PY'"),
+        ("plugin/skills/build-deck/SKILL.md", "python -c"),
+        ("plugin/skills/builder-studio/SKILL.md", "python -c"),
+        (
+            "plugin/skills/commercial-proposal/SKILL.md",
+            "python <docx-skill>/scripts/office/validate.py <doc>.docx",
+        ),
+        ("plugin/skills/content-plan/SKILL.md", "python -c …"),
+        ("plugin/skills/content-plan/SKILL.md", "python - <<…"),
+        (
+            "plugin/skills/diagram-design/references/doctor.md",
+            "pip install playwright && playwright install chromium",
+        ),
+        ("plugin/skills/email-quality/SKILL.md", "bash scripts/bootstrap.sh"),
+        ("plugin/skills/email-sequence/SKILL.md", "bash scripts/bootstrap.sh"),
+        ("plugin/skills/prospect/SKILL.md", "bash scripts/bootstrap.sh"),
+        ("plugin/skills/setup/SKILL.md", "bash scripts/bootstrap.sh"),
+        (
+            "plugin/skills/solution-scope-check/references/scope-check-template.md",
+            "uv run python <script>.py",
+        ),
+    }
+)
+
+
+def _inline_commands(text: str):
+    """Yield ``(line_no, command)`` for inline code spans outside fenced blocks starting with a
+    known shell program (PRD-112 T-A1a)."""
+    in_fence = False
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        if _FENCE_RE.match(line):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        for match in _INLINE_SPAN_RE.finditer(line):
+            span = re.sub(r"^\$\s+", "", match.group(1).strip())
+            parts = span.split()
+            if len(parts) < 2:
+                continue
+            first = parts[0].rsplit("/", 1)[-1]
+            if first in INLINE_KNOWN_PROGRAMS:
+                yield line_no, span
 
 
 def _shell_blocks(text: str):
@@ -150,4 +272,21 @@ def test_every_documented_skill_command_passes_the_classifier():
         "`python -m gtm_core.skills.codegen generate-all` — or, ONLY for a genuinely\n"
         "human-run fence, tag it ```bash interactive-only. Violations:\n  "
         + "\n  ".join(violations)
+    )
+
+
+def test_inline_skill_commands_add_zero_new_denials():
+    """PRD-112 T-A1a: inline backtick commands in committed skills add 0 new denials."""
+    assert SKILL_FILES, "no shipped skills found under plugin/skills/ — wrong layout?"
+    new_violations: list[str] = []
+    for path in SKILL_FILES:
+        rel = str(path.relative_to(REPO))
+        text = path.read_text(encoding="utf-8")
+        for line_no, cmd in _inline_commands(text):
+            decision = classify_tool("Bash", {"command": cmd})
+            if decision != "allow" and (rel, cmd) not in _INLINE_NON_ALLOW_BASELINE:
+                new_violations.append(f"{rel}:{line_no}: [{decision}] {cmd}")
+    assert not new_violations, (
+        "New inline skill command denials introduced (PRD-112 T-A1a gate requires 0):\n  "
+        + "\n  ".join(new_violations)
     )

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import MutableMapping
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from telegram import Update
     from telegram.ext import Application
 
     from agent.config import Config
@@ -12,7 +14,6 @@ if TYPE_CHECKING:
     from agent.reply import ReplySender
     from agent.session import SessionStore
     from cockpit.bot import Cockpit
-    from telegram import Update
 
 
 class CockpitComponent:
@@ -45,11 +46,11 @@ class CockpitComponent:
         return self._root._publisher
 
     @property
-    def _awaiting_edit(self) -> dict[int, bool]:
+    def _awaiting_edit(self) -> MutableMapping[int, bool]:
         return self._root._awaiting_edit
 
     @property
-    def _pending_publish(self) -> dict[str, dict]:
+    def _pending_publish(self) -> MutableMapping[str, dict]:
         return self._root._pending_publish
 
     @property
@@ -57,15 +58,15 @@ class CockpitComponent:
         return self._root._reply_sender
 
     @property
-    def _pending_reply(self) -> dict[str, dict]:
+    def _pending_reply(self) -> MutableMapping[str, dict]:
         return self._root._pending_reply
 
     @property
-    def _pending_gate_run_id(self) -> dict[int, str]:
+    def _pending_gate_run_id(self) -> MutableMapping[int, str]:
         return self._root._pending_gate_run_id
 
     @property
-    def _wizard_state(self) -> dict[tuple[int, str], object]:
+    def _wizard_state(self) -> MutableMapping[tuple[int, str], object]:
         return self._root._wizard_state
 
     def _is_allowed(self, update: Update) -> bool:

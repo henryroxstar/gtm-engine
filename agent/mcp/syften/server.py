@@ -36,6 +36,7 @@ from pathlib import Path
 import httpx
 from mcp.server.fastmcp import FastMCP
 
+from agent.mcp.syften.tenancy import active_profile, safe_profile, scope
 from gtm_core.paths import resolve_content_root
 
 # --- Syften wiring ------------------------------------------------------------ #
@@ -217,7 +218,8 @@ def _verdict(match: dict) -> str:
     only the (near-always-absent) top-level ``analysis`` field and so returned ``unscored``
     for effectively every real match — the per_filter accepted/rejected tallies and the
     ``community_signal.score`` metrics built from them were silently all-zero."""
-    item = match.get("item") if isinstance(match.get("item"), dict) else {}
+    raw_item = match.get("item")
+    item = raw_item if isinstance(raw_item, dict) else {}
     analysis = _parse_analysis(item.get("analysis"))
     if analysis is None:
         analysis = _parse_analysis(match.get("analysis"))
@@ -242,7 +244,8 @@ def _summarize(matches: list[dict]) -> dict:
         )
         bucket[_verdict(m)] += 1
         bucket["total"] += 1
-        item = m.get("item") if isinstance(m.get("item"), dict) else {}
+        raw_item = m.get("item")
+        item = raw_item if isinstance(raw_item, dict) else {}
         backend = str(item.get("backend", "") or "unknown")
         backends[backend] = backends.get(backend, 0) + 1
         itype = str(item.get("type", "") or "unknown")
@@ -250,21 +253,18 @@ def _summarize(matches: list[dict]) -> dict:
     return {"per_filter": per_filter, "backends": backends, "types": types}
 
 
-def _raw_dir() -> Path | None:
-    """The profile's raw-pull directory under the resolved content tree, or None if
-    ``GTM_PROFILE`` is unset or unsafe (degraded: the caller returns an inline sample)."""
-    profile = os.environ.get("GTM_PROFILE")
-    if not profile:
-        return None
-    # profile is a server-issued/config value, not free-form input, but guard it anyway.
-    if "/" in profile or "\\" in profile or profile in (".", ".."):
+def _raw_dir(profile: str | None = None) -> Path | None:
+    """The profile's raw-pull directory under the resolved content tree, or None if no safe
+    profile is resolvable (degraded: the caller returns an inline sample)."""
+    profile = safe_profile(profile) if profile is not None else active_profile()
+    if profile is None:
         return None
     return resolve_content_root() / profile / "community-signals" / "raw"
 
 
-def _write_raw(matches: list[dict], window_label: str) -> str | None:
+def _write_raw(matches: list[dict], window_label: str, profile: str | None = None) -> str | None:
     """Persist the raw pull; return the path string, or None if it couldn't be written."""
-    directory = _raw_dir()
+    directory = _raw_dir(profile)
     if directory is None:
         return None
     try:
@@ -280,7 +280,8 @@ def _sample(matches: list[dict], n: int = 3) -> list[dict]:
     """A tiny, field-limited preview used only when the raw pull can't be persisted."""
     out = []
     for m in matches[:n]:
-        item = m.get("item") if isinstance(m.get("item"), dict) else {}
+        raw_item = m.get("item")
+        item = raw_item if isinstance(raw_item, dict) else {}
         analysis = _parse_analysis(item.get("analysis")) or _parse_analysis(m.get("analysis")) or {}
         out.append(
             {
@@ -392,14 +393,20 @@ async def syften_get_matches(
 
     collected = collected[:hard_limit]
     truncated = len(collected) >= hard_limit and not reached_cutoff
-    summary = _summarize(collected)
-    raw_path = _write_raw(collected, window_label)
+    fetched = len(collected)
+    scoped = scope(collected)
+    kept = scoped.kept
+    # Tallies and the raw file cover ONLY this tenant's rows: another tenant's filter strings
+    # never reach this tenant's tree or this tenant's context.
+    summary = _summarize(kept)
+    raw_path = _write_raw(kept, window_label, scoped.write_to) if scoped.write_to else None
 
     result: dict = {
         "ok": partial_error is None,
         "window": since or timeframe,
         "since": cutoff.isoformat().replace("+00:00", "Z"),
-        "fetched": len(collected),
+        "fetched": fetched,
+        **scoped.fields(),
         "pages": pages,
         "truncated": truncated,
         "raw_path": raw_path,
@@ -430,7 +437,7 @@ async def syften_get_matches(
     else:
         # Degraded: no content tree to persist to — return a tiny sample so the pull isn't lost.
         result["raw_persisted"] = False
-        result["sample"] = _sample(collected)
+        result["sample"] = _sample(kept)
         result["note"] = (
             "Could not persist the raw pull (GTM_CONTENT_ROOT/GTM_PROFILE unset). A small sample "
             "is included; full bodies were not returned to keep untrusted content out of context."

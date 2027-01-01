@@ -20,4 +20,5 @@ SKILL = GTMSkill(
     description=(
         'Clip stage of the repurpose-clips and live-action video lanes (routed via video-router): extracts short-form highlight clips from long-form or camera footage with captions and reframing via Reap. Trigger when the user says "run Reap clipper", "extract highlight clips", or as the clip stage of the video pack.'
     ),
+    local_visibility="pack_stage",
 )

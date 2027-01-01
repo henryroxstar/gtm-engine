@@ -17,6 +17,6 @@ SKILL = GTMSkill(
     version="0.1.0",
     phase="5",
     description=(
-        'Answer a customer security questionnaire or vendor assessment from the profile\'s evidence pack, refusing any question no entry backs. Trigger when the user says "answer this security questionnaire", "security review for [company]", "fill out the vendor assessment", or "respond to their DDQ".'
+        'Answer customer security questionnaires from the profile evidence pack, refusing unsupported claims. Trigger when the user says "answer this security questionnaire", "security review for [company]".'
     ),
 )

@@ -36,9 +36,13 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 from agent.config import Config
+from agent.dnc_ledger_repair import repair_ledger_writes
 from agent.ledgers import Ledgers
 from agent.optout_auto_add import handle_optout, record_enrolled_alias
+from agent.optout_batch import close_batch, split_batch
 from agent.optout_categories import _categories_by_thread
+from agent.sequencer_tools import read_tools
+from gtm_core.keyed_hash import short_tag
 from gtm_core.optout_watch import (
     OptOutMatch,
     _snippet,
@@ -58,15 +62,14 @@ from gtm_core.reply_classify import (
     classify_reply,
     merge_route,
 )
+from gtm_core.sequencer_vocab import is_error
 from gtm_core.signals import build_signal, new_signals, record_signals
 
 logger = logging.getLogger("agent.optout_sweep")
 
-_ERROR_PREFIX = "[saleshandy-error]"
-
 
 def _parse_or_none(raw: str) -> dict | None:
-    if raw.startswith(_ERROR_PREFIX):
+    if is_error(raw):
         return None
     try:
         return json.loads(raw)
@@ -183,17 +186,37 @@ def _normalise_thread(detail_body: dict, item: dict, thread_id: str) -> dict:
     return {"threadId": thread_id, "subject": subject, "messages": messages}
 
 
-async def run(profile: str, *, cfg: Config | None = None) -> int:
-    """Sweep new inbox threads for opt-out replies. Returns a process exit code."""
-    from agent.mcp.saleshandy.server import (
-        NOT_CONFIGURED,
-        get_inbox_threads,
-        get_outcomes,
-        get_thread,
-        get_unibox_categories,
-    )
+async def run(
+    profile: str,
+    *,
+    cfg: Config | None = None,
+    max_threads: int | None = None,
+    stats: dict | None = None,
+    company_live: bool = True,
+    dispatch_only: frozenset[str] | None = None,
+    dispatch_may_start=None,
+    run_pack=None,
+) -> int:
+    """Sweep new inbox threads for opt-out replies. Returns a process exit code.
 
+    ``max_threads`` bounds the threads read this run (``None``: all); the rest are deferred, reported and
+    resumed by the next run (``agent.optout_batch``). ``stats``, if given, gets provider/checked/deferred.
+    ``company_live=False`` (D29: the backend poll passes ``is_live``) makes every add record to the workspace
+    ledger only; a sweep never refuses a company that is not live. ``dispatch_only`` narrows the dispatch
+    tail alone (PRD-084 WS-R20: a held workspace passes the protective actions); detection does not change.
+    ``dispatch_may_start`` is the tail's per-start check (``signal_dispatch.dispatch(may_start=...)``).
+    ``run_pack`` replaces the tail's in-process pack run (PRD-086 HS-R9: the backend admits it instead).
+    """
     cfg = cfg or Config.from_env()
+    # D-G: first repair any DNC add whose local ledger write failed. Local writes only, no provider call;
+    # on C2/C3 this is the only repair path (the boot reconcile is C1's).
+    await asyncio.to_thread(
+        repair_ledger_writes, cfg.content_root, profile, company_live=company_live
+    )
+    tools = read_tools(cfg, profile)
+    NOT_CONFIGURED = tools.not_configured
+    get_inbox_threads, get_thread = tools.get_inbox_threads, tools.get_thread
+    get_unibox_categories, get_outcomes = tools.get_unibox_categories, tools.get_outcomes
     ledgers = Ledgers(cfg, profile)
     watermark_path = (
         cfg.content_root / profile / "prospects" / "sequences" / ".watchstate" / "optout-watch.json"
@@ -216,7 +239,7 @@ async def run(profile: str, *, cfg: Config | None = None) -> int:
             {
                 "event": "optout_sweep_skipped",
                 "skill": "optout-watch",
-                "reason": "saleshandy_not_configured",
+                "reason": f"{tools.provider}_not_configured",
                 "action_required": "no inbound source is wired, so opt-out replies are "
                 "not being detected — set SALESHANDY_API_KEY and verify it is in the "
                 "gtm-agent env allowlist in docker-compose.yml",
@@ -227,10 +250,10 @@ async def run(profile: str, *, cfg: Config | None = None) -> int:
         return 1
 
     watermark = load_watermark(watermark_path)
-    candidates = new_threads(threads_payload, watermark)
+    candidates, deferred = split_batch(new_threads(threads_payload, watermark), max_threads)
     # One read per routing-relevant category, once per sweep — never per thread.
     category_by_thread = await _categories_by_thread(
-        get_unibox_categories, get_outcomes, get_inbox_threads
+        get_unibox_categories, get_outcomes, get_inbox_threads, tools.provider
     )
 
     found = 0
@@ -308,7 +331,7 @@ async def run(profile: str, *, cfg: Config | None = None) -> int:
                         build_signal(
                             who,
                             "optout_unreadable",
-                            f"saleshandy-inbox:{thread_id}",
+                            f"{tools.inbox_key_prefix}:{thread_id}",
                             ts=unreadable.message_ts or None,
                             meta={"thread_id": thread_id, "subject": unreadable.subject},
                         )
@@ -338,7 +361,7 @@ async def run(profile: str, *, cfg: Config | None = None) -> int:
                             # would dedup the SAME person's every future reply away
                             # permanently once one was recorded. Per-thread means a new
                             # conversation surfaces and a re-scan of the same one does not.
-                            f"saleshandy-inbox:{thread_id}",
+                            f"{tools.inbox_key_prefix}:{thread_id}",
                             ts=msg_ts or None,
                             meta=meta,
                         )
@@ -350,7 +373,9 @@ async def run(profile: str, *, cfg: Config | None = None) -> int:
         if alias_signal:
             signals.append(alias_signal)
         enrolled = alias_signal["who"] if alias_signal else None
-        if await handle_optout(cfg, profile, ledgers, match, _escalate, enrolled=enrolled):
+        if await handle_optout(
+            cfg, profile, ledgers, match, _escalate, enrolled=enrolled, company_live=company_live
+        ):
             continue
         # SC9. The per-opt-out Telegram alert STAYS — it is the same-day deadline and
         # is not aggregated away. This signal is the second half the alert never had: a
@@ -361,7 +386,7 @@ async def run(profile: str, *, cfg: Config | None = None) -> int:
                 build_signal(
                     match.email,
                     "optout_detected",
-                    f"saleshandy-inbox:{match.thread_id}",
+                    f"{tools.inbox_key_prefix}:{match.thread_id}",
                     ts=match.message_ts or None,
                     meta={"thread_id": match.thread_id, "subject": match.subject},
                 )
@@ -383,10 +408,13 @@ async def run(profile: str, *, cfg: Config | None = None) -> int:
     # run, whereas a failure that aborted the sweep would strand the watermark too.
     # `dispatch` drains the ledger rather than taking `fresh`, so a signal recorded by an
     # earlier run that never got dispatched is picked up here as well.
-    await _dispatch_signals(cfg, profile)
+    await _dispatch_signals(
+        cfg, profile, only=dispatch_only, may_start=dispatch_may_start, run_pack=run_pack
+    )
 
-    watermark = advance_watermark(watermark, threads_payload)
-    save_watermark(watermark_path, watermark)
+    # A bounded run advances only over the threads it read; an unbounded one over everything, as ever.
+    payload = close_batch(ledgers, stats, tools.provider, candidates, deferred, threads_payload)
+    save_watermark(watermark_path, advance_watermark(watermark, payload))
 
     logger.info("optout_sweep: profile=%s checked=%d found=%d", profile, len(candidates), found)
     return 0
@@ -446,12 +474,14 @@ def _mark_replies(cfg: Config, profile: str, fresh: list[dict]) -> None:
         logger.warning("optout_sweep: mark_replied failed for profile=%s", profile, exc_info=True)
 
 
-async def _dispatch_signals(cfg: Config, profile: str) -> None:
+async def _dispatch_signals(
+    cfg: Config, profile: str, *, only=None, may_start=None, run_pack=None
+) -> None:
     """Turn recorded signals into staged, gated drafts; never abort the sweep for it."""
     from agent.signal_dispatch import dispatch
 
     try:
-        await dispatch(profile, cfg=cfg)
+        await dispatch(profile, cfg=cfg, only=only, may_start=may_start, run_pack=run_pack)
     except Exception:
         logger.warning(
             "optout_sweep: signal dispatch failed for profile=%s", profile, exc_info=True
@@ -472,7 +502,9 @@ async def _escalate(cfg: Config, profile: str, match, *, auto_outcome=None, enro
         await push_optout_alert(cfg, cfg.profiles_root, profile, match, **extra)
         return True
     except Exception:
-        logger.warning("optout_sweep: push_optout_alert failed for %s", match.email, exc_info=True)
+        logger.warning(
+            "optout_sweep: push_optout_alert failed for %s", short_tag(match.email), exc_info=True
+        )
         return False
 
 

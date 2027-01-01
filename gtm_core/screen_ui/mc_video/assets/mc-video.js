@@ -478,7 +478,17 @@
     rrect(gx - 8, y - 150, 16, 300, 8); c.fillStyle = rgba(gcol, A); c.fill()
     if (gl > 0) glow(gx, y, 180, gcol, 0.4 * A * gl)
     if (state && lt >= state.tg && lt < state.te) { const sy = y - 150 + 300 * ((lt * 2.2) % 1); c.fillStyle = rgba(TOK.cyan, 0.7 * A); c.fillRect(gx - 60, sy - 1, 120, 2) }
-    mono(cfg.gateLabel ?? 'Your rules', gx, y - 182, 15, TOK.t2, A, 'center')
+    if (cfg.registry) { // optional: a shared registry above the gate, asked on every check
+      const ry = y - 262, checking = state && lt >= state.tg && lt < state.te
+      line(gx, ry + 34, gx, y - 158, TOK.hair2, A, 1.2, [5, 5])
+      rrect(gx - 170, ry - 34, 340, 68, 4); c.fillStyle = rgba(TOK.canvas, A); c.fill()
+      c.strokeStyle = rgba(checking ? TOK.cyan : TOK.hair2, A); c.lineWidth = 1.5; c.stroke()
+      if (checking) {
+        const k = prog(lt, state.tg, state.te), py2 = lerp(y - 158, ry + 34, k < 0.5 ? eio(k * 2) : eio(2 - k * 2))
+        dot(gx, py2, 5, TOK.cyan, A); glow(gx, py2, 18, TOK.cyan, 0.6 * A); glow(gx, ry, 120, TOK.cyan, 0.18 * A)
+      }
+      mono(cfg.registry, gx, ry + 6, 16, checking ? TOK.ink : TOK.t2, A, 'center')
+    } else mono(cfg.gateLabel ?? 'Your rules', gx, y - 182, 15, TOK.t2, A, 'center')
     const px = gx - 230, py = y + 190
     rules.forEach((rl, i) => {
       const yy = py + i * 44

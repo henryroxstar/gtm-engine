@@ -294,7 +294,7 @@ def test_judge_calibrated_is_false_when_the_profile_has_no_sealed_holdout(tmp_pa
 def test_a_repaired_body_is_re_linted_before_it_can_be_enrolled():
     """Repair runs AFTER the copy gates, so a re-composed body can reintroduce a defect."""
     text = QUALITY_BODY.read_text(encoding="utf-8")
-    assert "outreach_linter.py render <spec> --csv <repaired.csv>" in text, (
+    assert "gtm_core.outreach_lint render <spec> --csv <repaired.csv>" in text, (
         "the repair loop no longer re-runs the deterministic gates on the repaired body; "
         "a re-composed email can now ship carrying a violation a rule already knows about"
     )
@@ -329,10 +329,10 @@ def test_a_regenerated_send_csv_still_excludes_an_eval_disqualified_row(tmp_path
     the test rebuilds a build output from scratch (simulating a pool rebuild, which drops
     every in-file annotation) and asserts the ledger still catches the row.
     """
-    from gtm_core.suppression import EVAL_DISQUALIFIED, Suppression, append, load, verify
+    from gtm_core.suppression import EVAL_DISQUALIFIED, Suppression, load, record, verify
 
     ledger = tmp_path / "suppression.csv"
-    append(
+    record(
         ledger,
         [Suppression(email="wrong@acme.example", reason=EVAL_DISQUALIFIED, date="2026-08-22")],
     )
@@ -563,7 +563,11 @@ def test_a_misaligned_batch_reply_scores_nobody_rather_than_the_wrong_body():
     # Positive control: a correctly-sized array parses and keeps its order.
     exact = '[{"verdict":"send","score":5},{"verdict":"drop","score":1}]'
     got = parse_verdict_array(exact, 2)
-    assert [g["verdict"] for g in got] == ["send", "drop"]
+    verdicts = []
+    for g in got:
+        assert g is not None
+        verdicts.append(g["verdict"])
+    assert verdicts == ["send", "drop"]
 
 
 def test_the_sdk_batch_stays_small_enough_to_limit_anchoring():
@@ -588,7 +592,7 @@ def test_the_batched_prompt_asks_for_independent_judgement_and_a_fixed_length():
 
 
 def _gate_command(text: str, verb: str) -> str:
-    """The first fenced shell block that actually RUNS ``outreach_linter.py <verb>``.
+    """The first fenced shell block that actually RUNS ``gtm_core.outreach_lint <verb>`` (until 2026-11-17 ``tests/linter/outreach_linter.py``).
 
     A bare ``flag in text`` read is what this helper exists to replace. Until 2026-09-24
     the check below asserted ``"--hook-matrix" in SEQUENCE_BODY`` — and kept passing after
@@ -598,7 +602,7 @@ def _gate_command(text: str, verb: str) -> str:
     off the command the skill tells the run to execute, never off the file.
     """
     for block in re.findall(r"```bash\n(.*?)```", text, re.S):
-        if f"outreach_linter.py {verb}" in block:
+        if f"gtm_core.outreach_lint {verb}" in block:
             return block
     return ""
 
@@ -612,7 +616,7 @@ def test_the_render_gate_step_passes_profile_so_the_derivation_rules_are_not_dea
     opt-in nobody opted into — repointed at the surface that now carries it."""
     text = SEQUENCE_BODY.read_text(encoding="utf-8")
     block = _gate_command(text, "render")
-    assert block, "the skill no longer shows a runnable `outreach_linter.py render` command"
+    assert block, "the skill no longer shows a runnable `gtm_core.outreach_lint render` command"
     assert "--profile" in block, (
         "the merge-render gate command no longer passes --profile — `claim-status`, "
         "`proof-status`, `slot-attribution` and `premise-unsupported` just went inert"
@@ -767,7 +771,9 @@ def test_filter_by_verdict_has_one_implementation():
         for p in base.rglob("*.py")
         if needle in p.read_text(encoding="utf-8")
     )
-    assert owners == ["gtm_core/account_integrity.py"], owners
+    # PI-R4.1 Batch 6.5: account_integrity.py became a package; filter_by_verdict lives in
+    # verdicts.py — still exactly one production module owns the comparison.
+    assert owners == ["gtm_core/account_integrity/verdicts.py"], owners
 
 
 # ── the outcomes loop has a denominator and the skill points at the real producers ─────
@@ -802,7 +808,8 @@ def test_email_quality_regenerate_cites_fresh_session_and_never_worker_draft():
     section = body.split("### Regenerating a spec from its defect report", 1)[1].split(
         "### The repair pass", 1
     )[0]
-    assert "python -m agent --profile" in section and "fresh one-shot session" in section
+    assert "python -m agent.spec_regen --profile" in section and "fresh one-shot session" in section
+    assert "python -m agent --profile" not in section
     assert (
         "never the DeepSeek worker" in section
         and "regen-count" in section
@@ -812,12 +819,13 @@ def test_email_quality_regenerate_cites_fresh_session_and_never_worker_draft():
 
 
 def test_the_email_linters_are_measurable_by_the_repo_coverage_config():
-    """EC13. `tests/linter/` holds four PRODUCTION linters — the gates that decide whether
-    outbound copy ships — beside their own tests. A blanket `tests/*` omit kept them out of
-    every coverage run this repo takes, so "which lines of the email gate have never run"
-    was a question the repo could not answer about itself. Two defects sat behind that blind
-    spot until 2026-09-22: a refusal path in the enrollment gate that had never executed,
-    and a `_selftest()` nothing called.
+    """EC13. The PRODUCTION copy linters — the gates that decide whether outbound copy ships —
+    live in `gtm_core/linters/` (relocated from `tests/linter/` 2026-11-22, PI-R4.2), beside
+    their own tests which stayed under `tests/linter/`. A blanket `tests/*` omit kept them out
+    of every coverage run this repo takes when they lived there, so "which lines of the email
+    gate have never run" was a question the repo could not answer about itself. Two defects sat
+    behind that blind spot until 2026-09-22: a refusal path in the enrollment gate that had
+    never executed, and a `_selftest()` nothing called.
 
     This pins the config, not a coverage number. A threshold would rot; the property that
     matters is that the modules are measurable at all.
@@ -826,16 +834,15 @@ def test_the_email_linters_are_measurable_by_the_repo_coverage_config():
 
     cfg = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
     run = cfg["tool"]["coverage"]["run"]
-    assert "tests/linter" in run["source"], (
-        "tests/linter is not in coverage `source`, so the email gates are unmeasured: "
-        f"{run['source']}"
+    assert "gtm_core" in run["source"], (
+        f"gtm_core is not in coverage `source`, so the email gates are unmeasured: {run['source']}"
     )
-    # An omit pattern wins over `source`, so a blanket tests/ omit silently undoes the above.
+    # An omit pattern wins over `source`, so a blanket omit silently undoes the above.
     for pattern in run["omit"]:
-        assert not fnmatch("tests/linter/outreach/driver.py", pattern), (
+        assert not fnmatch("gtm_core/linters/outreach/driver.py", pattern), (
             f"coverage omit {pattern!r} hides the merge-render gate again"
         )
-        assert not fnmatch("tests/linter/outreach/rules_copy.py", pattern), (
+        assert not fnmatch("gtm_core/linters/outreach/rules_copy.py", pattern), (
             f"coverage omit {pattern!r} hides the outreach copy gate again"
         )
     # ...while the linters' own tests stay out of the measurement.
@@ -857,14 +864,13 @@ def test_the_rule_inventory_command_emits_the_whole_catalogue(tmp_path):
     import subprocess
     import sys
 
-    sys.path.insert(0, str(REPO / "tests" / "linter"))
-    from outreach import ALL_RULE_IDS
+    from gtm_core.linters.outreach import ALL_RULE_IDS
 
     out = tmp_path / "rules.txt"
     rc = subprocess.run(
         [
             sys.executable,
-            str(REPO / "tests" / "linter" / "outreach_linter.py"),
+            str(REPO / "gtm_core" / "linters" / "outreach_linter.py"),
             "--list-rules",
             str(out),
         ],
@@ -884,10 +890,8 @@ def test_the_qa_record_denominator_covers_the_sequence_wide_rules():
     from `RULE_CATALOGUE`. The 2026-09-22 thread rules are SPEC-scoped, which is exactly the
     shape that went uncatalogued for months (EC1): they emit against the sequence rather than
     a recipient, so no per-row artifact carries them and nothing else would notice."""
-    import sys
 
-    sys.path.insert(0, str(REPO / "tests" / "linter"))
-    from outreach import RULE_CATALOGUE
+    from gtm_core.linters.outreach import RULE_CATALOGUE
 
     # `signal-column-undeclared` was the third of these until 2026-09-24, when the signal-column
     # axis was abolished with the rest of the declaration rules (FR3). The property is unchanged:

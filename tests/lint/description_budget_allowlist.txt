@@ -1,0 +1,17 @@
+# Shrink-only description budget ratchet for grandfathered >300-char skills (PRD-093 GM-R2).
+# Format: <skill-name> <max-chars> <YYYY-MM-DD> <reason>
+# Any skill NOT listed here is capped at 200 chars (auto) or 300 chars (manual/pack_stage).
+# Entries may only shrink or be removed; growing a limit or adding a new entry fails CI.
+
+video-script 352 2026-11-19 grandfathered pre-PRD-093
+video-finish 346 2026-11-19 grandfathered pre-PRD-093
+creator-brief 338 2026-11-19 grandfathered pre-PRD-093
+deck-research 338 2026-11-19 grandfathered pre-PRD-093
+video-score 335 2026-11-19 grandfathered pre-PRD-093
+demo-capture 328 2026-11-19 grandfathered pre-PRD-093
+video-render 327 2026-11-19 grandfathered pre-PRD-093
+demo-narrative 325 2026-11-19 grandfathered pre-PRD-093
+video-avatar 315 2026-11-19 grandfathered pre-PRD-093
+video-clip 309 2026-11-19 grandfathered pre-PRD-093
+content-radar 305 2026-11-19 grandfathered pre-PRD-093
+video-restyle 302 2026-11-19 grandfathered pre-PRD-093

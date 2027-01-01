@@ -7,6 +7,5 @@
 
 # Security-sensitive surfaces — keep a tight reviewer set.
 /agent/         @henryroxstar
-/backend/       @henryroxstar
 /SECURITY.md    @henryroxstar
 /LICENSE        @henryroxstar

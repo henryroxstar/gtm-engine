@@ -73,6 +73,18 @@ def _merge_verdict(prior: dict, incoming: dict, merged: dict) -> None:
         merged["verdict_reason"] = ""  # the old reason explained the OLD verdict
 
 
+def _merge_score_derivation(prior: dict, incoming: dict, merged: dict) -> None:
+    """Keep ``score_derivation`` attached to the score and scale it derives."""
+    incoming_rubric = str(incoming.get("rubric_source") or "").strip()
+    prior_rubric = str(prior.get("rubric_source") or "").strip()
+    if (
+        incoming_rubric
+        and incoming_rubric != prior_rubric
+        and is_blank(incoming.get("score_derivation"))
+    ):
+        merged["score_derivation"] = [] if isinstance(prior.get("score_derivation"), list) else ""
+
+
 def merge_onto(
     prior: dict,
     incoming: dict,
@@ -96,6 +108,7 @@ def merge_onto(
             continue
         merged[field] = value
     _merge_verdict(prior, incoming, merged)
+    _merge_score_derivation(prior, incoming, merged)
     return merged
 
 
@@ -159,7 +172,12 @@ class AccountMatcher:
             self._names.setdefault(name, []).append(pos)
 
     def find(self, item: dict) -> tuple[int | None, tuple[str, ...]]:
-        """``(position, fields the account keeps)`` — ``(None, ())`` for a new account."""
+        """``(position, fields the account keeps)`` — ``(None, ())`` for a new account.
+
+        When a ``d:`` (domain) match disagrees with the prior row on :func:`legal_name_key`,
+        ``keep`` contains ``"name_disagreed"`` alongside ``"company"`` so the caller can
+        protect the prior entity's fit, market and identity fields while absorbing facts.
+        """
         domain = _domain(item)
         for key in self._keys_of(item):
             pos = self._index.get(key)
@@ -182,6 +200,17 @@ class AccountMatcher:
                 and _domain(self.rows[pos]) != domain
             ):
                 continue
+            # Symmetrically: a ``d:<domain>`` hit rests on a DOMAIN (a web presence, not
+            # a legal entity). Two legal entities can share one domain (a parent and its
+            # trustee/subsidiary, or division). When both sides carry a company name and
+            # their legal_name_keys disagree, flag the disagreement: the row keeps its
+            # prior company name and fit, avoiding an entity swap. Caller-assigned
+            # identifiers (``i:``/``a:``) do not flag disagreement, preserving deliberate renames.
+            if key.startswith("d:"):
+                item_co = str(item.get("company") or "").strip()
+                row_co = str(self.rows[pos].get("company") or "").strip()
+                if item_co and row_co and legal_name_key(item_co) != legal_name_key(row_co):
+                    return pos, ("company", "name_disagreed")
             return pos, ()
         hits = [
             p

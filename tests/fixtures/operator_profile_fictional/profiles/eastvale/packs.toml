@@ -1,0 +1,5 @@
+# a comment the move must keep
+active = ["content-os"]
+
+[overrides.content-os]
+note = "kept"

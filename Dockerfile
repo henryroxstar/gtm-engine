@@ -21,7 +21,9 @@
 # 3.13, not newer: CI, local dev and uv.lock are all 3.13, and the lock pins wheels (e.g.
 # onnxruntime 1.20.1) that ship no cp314 build. Dependabot moved this to 3.14 (#200) — keep it in
 # step with the CI python-version and .python-version, never ahead of them.
-FROM python:3.13-slim AS base
+# Pinned by digest (PRD-092 BD-R9): `.github/dependabot.yml`
+# (`/` docker ecosystem) bumps this independently from `/deploy`.
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS base
 
 # ----- Build-time knobs ------------------------------------------------------
 # Pin Node to the current LTS major. The Agent SDK shells out to the Claude Code
@@ -37,12 +39,16 @@ ARG NODE_MAJOR=20
 # run. That is exactly how `Skill` came to deny every skill invocation. Pinning makes the brain's
 # tool surface change only when a human bumps this line.
 #
+# NOTE (PRD-089 §1.4 item 13): `agent/` sessions invoke the CLI bundled inside the
+# `claude-agent-sdk` Python package (pinned in `uv.lock`), NOT this global Node
+# `CLAUDE_CODE_VERSION`. Interactive shells in the container use this binary, while
+# `sdk-live-proof.yml` (`OP-T1g`) tests `claude-agent-sdk` bumps in `uv.lock`.
+#
 # When bumping: re-check `_ALWAYS_ALLOW` in agent/permissions.py against the CLI's built-in tool
 # list, or the next new tool lands in the same blind spot.
-ARG CLAUDE_CODE_VERSION=2.1.76
+ARG CLAUDE_CODE_VERSION=2.1.331
 
 ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     UV_NO_SYNC=1 \
@@ -80,46 +86,63 @@ RUN set -eux; \
         gnupg \
         git \
         libreoffice-writer \
-        poppler-utils; \
+        poppler-utils \
+        zlib1g \
+        libzstd1; \
     # NodeSource setup for the chosen LTS major
     curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash -; \
     apt-get install -y --no-install-recommends nodejs; \
-    # The CLI the Agent SDK spawns + docx-js for the dossier renderer + the stdio MCP
-    # servers the brain spawns (news = read-only Postgres, firecrawl = web research).
-    # All global. The two MCP servers are BAKED (not fetched by `npx -y` at runtime):
-    # in an ephemeral `docker compose run --rm` pipeline container the npm cache is empty,
-    # so `npx -y` cold-downloads each server on every spawn; two starting at once blew past
-    # the SDK's MCP-init window and surfaced as "Stream closed", silently breaking the news
-    # radar (2026-06-27). Pre-installing the pinned versions makes the SDK spawn them from
-    # the installed bin instantly with no registry round-trip — and is strictly better
-    # supply-chain posture (no live fetch; OWASP ASI04 / NIST SR-3,SR-4). Versions pinned;
-    # bump deliberately. agent/mcp_config.py invokes the bins (mcp-server-postgres /
-    # firecrawl-mcp) directly, NOT via npx.
+    # The CLI the Agent SDK spawns + docx-js for the dossier renderer + the firecrawl stdio
+    # MCP server the brain spawns for web research (the news server is in-repo Python,
+    # agent/mcp/news, since 2026-11-25). All global. firecrawl-mcp is BAKED (not fetched by
+    # `npx -y` at runtime): in an ephemeral `docker compose run --rm` pipeline container the
+    # npm cache is empty, so `npx -y` cold-downloads on every spawn, which blew past the SDK's
+    # MCP-init window and surfaced as "Stream closed" (2026-06-27). Pre-installing the pinned
+    # version spawns it instantly with no registry round-trip — and is strictly better
+    # supply-chain posture (no live fetch; OWASP ASI04 / NIST SR-3,SR-4). Pinned; bump
+    # deliberately, and re-check `_FIRECRAWL_TOOLS` in agent/permissions/mcp.py against the
+    # new version's tools. agent/mcp_config.py invokes the bin directly, NOT via npx.
+    # Install global runtime Node CLIs/modules, then strip npm/npx/corepack in the same layer so
+    # build-time package managers and their bundled node-tar (CVE-2026-140234..140252) never ship
+    # in the runtime image.
     npm install -g \
         "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
         docx \
-        "@modelcontextprotocol/server-postgres@0.6.2" \
-        "firecrawl-mcp@3.21.0"; \
-    # Sanity-check the toolchain is actually present at build time (fail fast).
+        "firecrawl-mcp@3.41.0"; \
+    # axios override: firecrawl-mcp 3.41.0 pins axios 1.20.0 (CVE-2026-139876, fixed in 1.21.0). Not a
+    # firecrawl-mcp bump: 3.44.0, the first with a fixed axios, drops the scrape tool's `queryOptions`,
+    # which the events-tracker skill uses. Drop the override when that skill moves and the pin is bumped.
+    npm pkg set overrides.axios=1.22.0 --prefix /usr/lib/node_modules/firecrawl-mcp; \
+    npm install --prefix /usr/lib/node_modules/firecrawl-mcp --omit=dev --ignore-scripts --no-audit --no-fund; \
+    npm cache clean --force; \
+    rm -rf /usr/lib/node_modules/npm /usr/bin/npm /usr/bin/npx /usr/lib/node_modules/corepack /usr/bin/corepack; \
+    # Sanity-check the runtime toolchain after stripping npm (fail fast).
     node --version; \
-    npm --version; \
     claude --version || true; \
     soffice --version; \
     pdftoppm -v || true; \
     node -e "require('docx'); console.log('docx-js OK')"; \
-    command -v mcp-server-postgres; \
     command -v firecrawl-mcp; \
+    test "$(node -p "require('/usr/lib/node_modules/firecrawl-mcp/node_modules/axios/package.json').version")" = 1.22.0; \
     # Trim apt + npm caches to keep the image small (CPX31 is tight on disk).
-    npm cache clean --force; \
     apt-get purge -y --auto-remove gnupg; \
     rm -rf /var/lib/apt/lists/* /root/.npm
+
+# OpenSSL (Trivy CVE-2026-107494, fixed in 3.5.10-1~deb13u1) over the base image's;
+# glibc (CVE-2026-136270, fixed in 2.41-12+deb13u6): likewise for libc6 and libc-bin.
+# shadow (CVE-2026-150246, fixed in 1:4.17.5-0+deb13u1): likewise for passwd and login.defs.
+# --only-upgrade adds nothing. Drop this step once the python:3.13-slim digest ships all three fixes.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends --only-upgrade openssl libssl3t64 openssl-provider-legacy \
+        libc6 libc-bin passwd login.defs && \
+    rm -rf /var/lib/apt/lists/*
 
 WORKDIR ${APP_HOME}
 
 # Install uv for fast dependency management and hermetic skill execution. It must read
 # uv.lock's format (revision 3), which the old 0.5.x line cannot — keep this at the version
 # that writes the lock.
-RUN pip install --no-cache-dir uv==0.10.10
+RUN pip install --no-cache-dir uv==0.13.4
 
 # ----- Python project install ------------------------------------------------
 # Copy only what's needed to install the project, in cache-friendly order:
@@ -129,8 +152,9 @@ COPY uv.lock        ./
 # Pre-create the source/state mount points so the bind/volume mounts have a
 # target even before compose attaches them (and so a bare `docker run` doesn't
 # explode looking for these paths). They are OVERLAID by the compose mounts.
-# tests/linter is mounted read-only at runtime (the content linter the studio
-# skill gates every asset through).
+# tests/linter is mounted read-only at runtime for the tenant denylist
+# (safe_share_denylist.txt) the baked-in content linter reads; the linters
+# themselves ship inside gtm_core/ (PI-R4.2).
 RUN mkdir -p plugin profiles content tests/linter
 
 # Bring in the runtime packages, then install exactly what uv.lock pins and the project itself
@@ -141,22 +165,27 @@ RUN mkdir -p plugin profiles content tests/linter
 COPY agent/ ./agent/
 COPY cockpit/ ./cockpit/
 COPY gtm_core/ ./gtm_core/
-COPY backend/ ./backend/
-COPY mcp_server/ ./mcp_server/
-RUN uv export --frozen --no-emit-project --no-hashes -o /tmp/requirements.txt && \
-    uv pip install --system --no-cache -r /tmp/requirements.txt && \
+# Hash-checked install (PRD-092 BD-R9): `--no-config` prevents
+# uv from re-reading `[tool.uv]` overrides/constraints in pyproject.toml alongside `--require-hashes`.
+RUN uv export --frozen --no-emit-project -o /tmp/requirements.txt && \
+    uv pip install --system --no-cache --no-config --require-hashes -r /tmp/requirements.txt && \
     uv pip install --system --no-cache --no-deps . && \
-    rm /tmp/requirements.txt
+    python -m compileall -q /usr/local/lib/python3.13/site-packages /app/gtm_core /app/agent && \
+    rm /tmp/requirements.txt && \
+    pip uninstall -y setuptools wheel pip
 
 # ----- Non-root user ---------------------------------------------------------
 # Run as an unprivileged user. The content/ volume must be writable by this uid;
 # compose/host should chown the named volume to match (documented in the runbook).
 RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin gtm \
     && chown -R gtm:gtm ${APP_HOME} \
+    && install -d -o gtm -g gtm /home/gtm/.claude \
     && install -d -o gtm -g gtm /home/gtm/.claude/projects
 # ^ The cockpit mounts a named volume at exactly /home/gtm/.claude/projects (F1/F9). Docker seeds a
 #   new named volume's ownership from the image directory, so it must exist here owned by gtm —
 #   otherwise the volume is created root-owned and the CLI (uid 10001) cannot write transcripts.
+#   The parent gets its own line because `install -d` creates missing parents root-owned: the CLI
+#   then cannot create ~/.claude/session-env, and every Bash tool call in the container fails.
 USER gtm
 
 # Claude Code CLI keeps its config under $HOME; ensure it points at the gtm user.
@@ -173,4 +202,7 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
 # The cockpit (Telegram bot) is the long-running process. It owns the per-chat
 # session store and drives the Agent SDK. Cron/headless skill runs use the
 # `python -m agent …` CLI instead (invoked ad hoc / by timers, not by CMD).
+ARG GIT_SHA=""
+ENV SENTRY_RELEASE=${GIT_SHA}
+
 CMD ["python", "-m", "cockpit.bot"]

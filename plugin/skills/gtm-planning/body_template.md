@@ -1,147 +1,123 @@
 
-# GTM — Quarterly Planning
+# GTM Planning — Quarterly Execution & Annual Territory Capacity
 
 > Resolve the **active profile** (the agent provides it; everything loads from `profiles/<active>/`, never `plugin/`).
 > Read the company brand from `PROFILE.md` → `brand_name` and use it throughout — never hardcode a company name.
 
-Produce a clear, written quarterly GTM plan for the colleague's market — grounded in the active company's strategy, the colleague's PROFILE, and current pipeline and signals where available. Output is a markdown document saved to the working folder.
+Produce a clear, written GTM plan grounded in the active company's strategy, `PROFILE.md`, live funnel/outcome data, and deterministic capacity math. This skill supports **two horizons**:
 
-## Load context (in this order)
+- **Mode A — Quarterly Execution Plan** (`gtm-plan-Q[N]-[YYYY]-[market-slug].md`): rep/founder quarterly focus, 15-account tiering, proof stories, and weekly rhythm.
+- **Mode B — Annual Territory, Capacity & Quota Plan** (`gtm-plan-annual-[YYYY]-[slug].md`): CRO / founder annual ARR target, `TAM → Explicit-Fit SAM → Priority-Wedge Sub-SAM → Capacity-Capped SOM`, `12 - sales_cycle` build cutoffs, Month-6 Reality Check, pod bottlenecks, P&L payback, and 3×3 territory tiering, backed by `gtm_core.gtm_capacity`.
+
+## Choose Horizon First
+
+If the operator's prompt does not clearly name a horizon (quarter vs annual/territory/quota/capacity), ask one short question before gathering inputs:
+> "Do you want a **Quarterly Execution Plan** (1 quarter, top accounts & weekly cadence) or an **Annual Territory, Capacity & Quota Plan** (12-month ARR math, build cutoffs, pod capacity & territory tiering)?"
+
+## Load Context (in this order)
 
 > **Knowledge resolution (product-aware).** Wherever this skill loads a per-product knowledge file —
-> `icp-personas.md` or `market-scan-config.md` — resolve its path with
+> `product.md`, `icp-personas.md`, `case-studies.md`, or `market-scan-config.md` — resolve its path with
 > `python -m gtm_core.resolve_knowledge <file> --profile <active> [--product <slug>]` and read whatever
-> path it prints, instead of opening `knowledge/<file>` directly. The helper returns the product-level
-> file (`products/<slug>/<file>`) when present and falls back to the profile-level `knowledge/<file>`
-> otherwise. Pass `--product` when the run is bound to one product (the lead `default_product` from
-> PROFILE.md, or a product the operator named); omit it for profile-wide work — a profile that keeps one
-> shared knowledge pack always falls back to the profile level, so nothing changes for it.
+> path it prints, instead of opening `knowledge/<file>` directly.
 
-1. **PROFILE** — `profiles/<active>/PROFILE.md`. Pull: `name`, `title`, `brand_name`, `target_markets`, `icp_weighting`, `primary_persona`, `pipeline_stage`, `quarter_targets` (if set), `budget_monthly`, `cadence`.
-2. **`profiles/<active>/knowledge/product.md`** — current solution themes, product shapes, pricing tier status.
-3. **`profiles/<active>/knowledge/icp-personas.md`** — ICP segments, persona pain hierarchy, buying stages.
-4. **`profiles/<active>/knowledge/case-studies.md`** — available proof stories by shape and segment.
-5. **Prior quarterly plan** (if one exists in the working folder, named `gtm-plan-Q*` or `gtm-plan-*`) — read it and use it as a baseline for "what changed" framing.
-6. **Recent market signals** (if any `market-signals/` files exist) — scan the most recent for H-rated signals relevant to the colleague's target markets.
-7. **Pipeline snapshot** — if the colleague shares a prospect CSV, HubSpot export, or any pipeline notes, read them for current deal context.
+1. **PROFILE** — `profiles/<active>/PROFILE.md`. Pull: `name`, `title`, `brand_name`, `target_markets`, `icp_weighting`, `primary_persona`, `pipeline_stage`, `quarter_targets`, `budget_monthly`, `cadence`.
+2. **`product.md`** (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) — current solution themes, product shapes, pricing tier status.
+3. **`icp-personas.md`** (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`) — ICP segments, persona pain hierarchy, buying stages.
+4. **`case-studies.md`** (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`) — available proof stories by shape and segment.
+5. **Prior plans & market signals** — read prior `gtm-plan-*` files in `content/<active>/plans/` for "what changed" framing and scan recent `market-signals/` files for high-rated signals.
+6. **Live yields & commercial anchors (Mode B precedence):**
+   - **First:** read optional `funnel-yields.toml` (via `gtm_core.funnel`) and `content/<active>/outcomes.jsonl` (via `gtm_core.cells`) for observed stage yields; surface any `unmeasured` late-gate warnings explicitly.
+   - **Second:** read `profiles/<active>/knowledge/outbound-program-defaults.md`, optional `commercial/pricing.toml` (if present in the profile knowledge directory), and backlog counts in `content/<active>/prospects/.pool/` as fallback anchors.
+   - **Third:** tag any unmeasured benchmark assumption explicitly with `[A]`.
+7. **Pipeline snapshot & baseline audit** — if the operator shares a prospect CSV, CRM export, or pipeline notes, apply [`references/current-state-audit.md`](references/current-state-audit.md).
 
-## Gather inputs
+---
 
-Ask the colleague in one message:
+## Mode A — Quarterly Execution Plan
+
+### Gather Inputs (Mode A)
+
+Ask in one concise message:
 - **Quarter** — which quarter (e.g., Q3 2026) and start/end dates.
-- **Revenue or pipeline target** — the number they're working toward, if set.
-- **Market focus** — confirm from PROFILE or ask: which cities / countries to prioritise this quarter.
-- **Current pipeline state** — roughly how many accounts are active, at what stage? (Rough is fine — "~5 in discovery, 2 in POC" is enough.)
-- **Top bets** — 2–3 accounts or segments they're most bullish on. Can leave blank.
-- **Changes since last quarter** — any new product capability, new territory, or updated messaging they want to reflect?
-- **Constraints** — travel budget, headcount, any market-specific restrictions.
+- **Revenue or pipeline target** — the number they are working toward, if set.
+- **Market focus** — confirm from PROFILE or ask which cities/countries to prioritize this quarter.
+- **Current pipeline state** — roughly how many accounts are active and at what stage.
+- **Top bets, changes since last quarter & constraints** — travel budget, headcount, restrictions.
 
-If a prior plan exists and they say "just refresh it", pull changes from the above and update — don't rebuild from scratch.
+If a prior plan exists and they say "just refresh it", update only changed sections and prepend `## Updated [date]`.
 
-## Draft the plan
+### Draft the Plan (Mode A)
 
-Structure the plan as eight sections, following the section skeleton in
-[`references/gtm-plan-template.md`](references/gtm-plan-template.md) — the headings, the front-matter
-block, and the table columns come from there, so two quarters' plans are comparable side by side. The
-sections below say what goes *in* each one. Each section should be a prose paragraph or short labelled list — not a wall of bullets. Keep each section focused and actionable.
+Follow the 8-section skeleton in [`references/gtm-plan-template.md`](references/gtm-plan-template.md):
+1. **Quarter context** — dates, markets, pipeline target, and one-sentence strategic priority.
+2. **Market snapshot** — 2–3 paragraphs from recent market signals, competitive positioning, and risks.
+3. **ICP and target segments** — ranked segments consistent with `icp_weighting`, primary persona, and best-fit product shape.
+4. **Target accounts and pipeline plan** — Tier 1 (1–3 close), Tier 2 (3–5 advance), Tier 3 (5–10 build pipeline).
+5. **Proof stories to lead with** — 2–3 matching case studies from `case-studies.md` with reusable hooks.
+6. **Motion plan (weekly cadence)** — week-by-week table consistent with PROFILE `cadence` and monthly tool budget.
+7. **Risks and mitigations** — 3–5 named risks with likelihood/impact and concrete mitigation.
+8. **Open questions and decisions needed** — 3–5 decisions with owner and needed-by date.
 
----
-
-### Section 1 — Quarter context
-
-One paragraph: the quarter dates, the market(s) in scope, the pipeline target, and the one-sentence strategic priority for the quarter. Example framing: "Q3 2026 for [markets]: focus on closing 2 POC agreements in [segment] while building a 15-account discovery pipeline in [market 2]."
-
-### Section 2 — Market snapshot
-
-2–3 paragraphs: current state of the markets in scope. Pull from the most recent market-signals file if available, otherwise draw from `product.md` competitive positioning and any context the colleague provided. Cover:
-- What's moving in the market (regulatory, competitive, agentic AI adoption).
-- Where the active company has the strongest signal or proof in these markets.
-- Any risks or headwinds to flag.
-
-### Section 3 — ICP and target segments
-
-Which ICP segments and buyer personas to prioritise this quarter, in ranked order. Base the ranking on `icp_weighting` in PROFILE and the colleague's current pipeline context. For each segment (up to 3):
-- Segment name and size estimate (if known).
-- Primary buyer persona (from `icp-personas.md`).
-- Why this segment is prioritised this quarter (timing, signal strength, proof available).
-- Product shape most relevant to them (from `product.md` — pick the best fit).
-
-### Section 4 — Target accounts and pipeline plan
-
-Structure as three tiers:
-- **Tier 1 — Close this quarter** (1–3 accounts): POC-stage or advanced discovery; specific ask and timeline.
-- **Tier 2 — Advance this quarter** (3–5 accounts): Discovery stage; goal is POC agreement or clear next step.
-- **Tier 3 — Build pipeline** (5–10 accounts): Net-new targets to qualify; sourced from the prospecting motion.
-
-If the colleague provided account names, slot them into tiers. If not, describe the profile of accounts to target in each tier, drawing from PROFILE `icp_weighting` and `target_markets`.
-
-For each Tier 1 and Tier 2 account (or archetype if names unknown): note the relevant product shape, the primary buyer persona, the best-fit case study, and the single next action.
-
-### Section 5 — Proof stories to lead with
-
-Select 2–3 case studies from `profiles/<active>/knowledge/case-studies.md` that best match the target segments and markets this quarter. For each:
-- Case study name and shape.
-- Why it fits the target segments this quarter.
-- The reusable hook (from case-studies.md "Reusable messaging hooks").
-
-### Section 6 — Motion plan (weekly cadence)
-
-A week-by-week plan for the quarter. Present as a table or labelled list:
-
-| Week | Prospecting | Outreach | Market scan | Events | Deck / call prep |
-|---|---|---|---|---|---|
-
-Populate from the colleague's PROFILE `cadence` setting. If they've scheduled the Monday runs, note that. Highlight any event-heavy weeks or travel windows that would shift the rhythm.
-
-If a monthly budget is set in PROFILE, note the approximate allocation across Vibe Prospecting, Firecrawl, and Higgsfield for the quarter — and flag if targets imply more spend than the budget allows.
-
-### Section 7 — Risks and mitigations
-
-3–5 named risks relevant to this market and quarter. For each:
-- Risk name (one line).
-- Likelihood (H/M/L) and impact (H/M/L).
-- Mitigation action.
-
-Draw from market snapshot, competitive positioning, and pipeline tier gaps. Common risks to assess: thin Tier 1 pipeline, no local proof story, regulatory delay in a target market, single-threaded deals.
-
-### Section 8 — Open questions and decisions needed
-
-List 3–5 things the colleague or their team needs to decide or resolve for the plan to execute cleanly. Examples: pricing sign-off, new case study approval, travel budget confirmation, whether a specific account should go Tier 1.
-
-Label each with **owner** (colleague / regional lead / product / marketing) and **needed by** date.
+Save to `content/<active>/plans/gtm-plan-Q[N]-[YYYY]-[market-slug].md`.
 
 ---
 
-## Review and save
+## Mode B — Annual Territory, Capacity & Quota Plan
 
-Present the plan as a clean markdown document. Ask the colleague:
-- "Anything to adjust before I save?"
-- "Do you want me to pull this into a Word doc or deck format for sharing with your manager?"
+Follow the full executive rubric, schema walkthrough, and 3×3 territory tiering guide in [`references/annual-territory-capacity.md`](references/annual-territory-capacity.md).
 
-If they say yes to Word doc, invoke the `docx` skill.
+### Gather Inputs (Mode B — Progressive 4-Question Cap)
 
-Save the final plan as **`gtm-plan-Q[N]-[YYYY]-[market-slug].md`** in the working folder (e.g., `gtm-plan-Q3-2026-SG.md`). Only when running under the Telegram cockpit, append a `⟦FILE:…⟧` sentinel at the very end of your response so the cockpit delivers it automatically:
+Keep interactive intake to **at most 4 concise questions** (skip anything already known from `PROFILE.md`, `pricing.toml`, or `annual_planning_brief`):
+1. **Core 3 numbers (required):** Annual `target_arr`, average `acv`, and typical `sales_cycle_months` (by geo if they differ).
+2. **Selling pod (optional):** Number of active closers, deals/closer/year, whether a technical PoV lead is required (`pov_required`), and any weekly outbound touch cap.
+3. **Markets & addressable pool (optional):** Priority geographies/segments and any known TAM / Explicit-Fit SAM / Priority-Wedge Sub-SAM counts.
+4. **Pod P&L constraints (optional):** Fully-loaded payroll, tools, events, or net burn ceiling if they want CAC payback and burn multiple.
 
+Confirm any `[A]` benchmark defaults in one line before running the capacity engine.
+
+### Run Deterministic Capacity Engine (§R14)
+
+Never calculate capacity, build cutoffs, weekly activity math, payback, or burn multiple in prose. Write the validated spec JSON strictly under `content/<active>/plans/.work/` (keeping `content/<active>/plans/` artifacts clean) and run `gtm_core.gtm_capacity`:
+
+```bash
+uv run python -m gtm_core.gtm_capacity \
+  --spec content/<active>/plans/.work/<slug>-spec.json \
+  --out content/<active>/plans/.work/<slug>-capacity.json \
+  --markdown
 ```
-⟦FILE:/absolute/path/to/gtm-plan-Q[N]-[YYYY]-[market-slug].md⟧
-```
 
-Use the real resolved absolute path of the file you just saved.
+Every number in the final executive plan **must** come verbatim from `content/<active>/plans/.work/<slug>-capacity.json` (§R14). For `"what if..."` follow-up scenarios (e.g., hiring a second closer, raising ACV, shortening sales cycle), update `content/<active>/plans/.work/<slug>-spec.json` and re-run `gtm_core.gtm_capacity`.
 
-## Quarterly refresh (update an existing plan)
+### Draft & Save (Mode B)
 
-When the colleague says "refresh my plan" or "update the Q[N] plan":
-1. Read the existing plan file.
-2. Ask: "What's changed? New accounts, new signals, or has the target shifted?"
-3. Update only the changed sections. Add a `## Updated [date]` note at the top.
-4. Save with the same filename (overwrite).
+Structure the document using [`references/annual-territory-capacity.md`](references/annual-territory-capacity.md):
+- Executive summary & `binding_constraint` verdict
+- `TAM → Explicit-Fit SAM → Priority-Wedge Sub-SAM → Capacity-Capped SOM` cascade
+- `12 - sales_cycle` build-window cutoffs, backward weekly activity math (Touches / First Meetings / SQLs / Pipeline Added), and the Month-6 Reality Check curve
+- Pod bottleneck diagnosis (closing vs PoV vs pipeline generation) + P&L payback / burn multiple (when supplied)
+- 3×3 weighted macro + micro buyer-intent territory matrix, `Tier 1` per-closer cap, simultaneous 3-seat multi-threading, and weekly Friday 3-Number Check
 
-Do not rebuild from scratch — treat the prior plan as the working draft.
+Save to `content/<active>/plans/gtm-plan-annual-[YYYY]-[slug].md`.
+
+---
+
+## Unattended Rule
+
+When running headlessly (for example via `planning/annual-territory-plan` or without an interactive user):
+1. Do **not** ask clarifying questions.
+2. In Mode B, read `annual_planning_brief` (supplied in pack context) alongside `PROFILE.md`, `funnel-yields.toml`, `outcomes.jsonl`, `outbound-program-defaults.md`, and `commercial/pricing.toml`.
+3. If `target_arr` or `acv` cannot be grounded from `annual_planning_brief` or profile files, stop cleanly and emit a plain refusal grounded in `gtm_core.refusal_copy` naming the missing fields — never invent ARR targets or ACV anchors.
+4. For any missing optional CRO block (`cascade`, `pod`, `pnl`, `markets`), omit that block or label `[A]` defaults explicitly and run `gtm_core.gtm_capacity` deterministically.
+
+## Review and Save
+
+Present a concise executive summary first. On interactive surfaces, ask if anything should be adjusted or exported to Word/slides. Only when running under the Telegram cockpit, append a `⟦FILE:/absolute/path/to/plan.md⟧` sentinel at the very end.
 
 ## Guardrails
 
-- Never invent pipeline numbers, market data, or customer names not provided by the colleague or grounded in the knowledge pack.
-- Keep Section 3 ICP rankings consistent with PROFILE `icp_weighting` — don't silently deprioritise segments the colleague said were primary.
-- Section 6 cadence must be consistent with the colleague's actual scheduled tasks (from PROFILE cadence field). Don't plan a weekly cadence if they've said they only run monthly.
-- Free paths only — no metered tool calls during planning. Market scan and prospecting happen in their own skills.
-- Quarterly plan is an internal working document. Never suggest posting it publicly or sharing it outside the colleague's team without explicit instruction.
+- Never invent pipeline numbers, ARR targets, market data, or customer names not grounded in user inputs or the knowledge pack.
+- Quote every derived figure in Mode B directly from `gtm_core.gtm_capacity` output (§R14).
+- Free paths only — no metered external API calls during planning.
+- Plans are internal working documents; never publish or share externally without explicit approval.

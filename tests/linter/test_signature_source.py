@@ -8,7 +8,8 @@ Fictional data only (§R9).
 from __future__ import annotations
 
 import pytest
-from outreach import (
+
+from gtm_core.linters.outreach import (
     ALL_RULE_IDS,
     RULE_CATALOGUE,
     EmailBlock,
@@ -16,7 +17,6 @@ from outreach import (
     lint_merge_render,
     parse_spec,
 )
-
 from gtm_core.signature_source import read_signature_source
 
 SIGNOFF = "Dana"

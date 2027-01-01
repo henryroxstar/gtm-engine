@@ -21,7 +21,8 @@ the phrase's field implies, and the CLI prints it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 
 from .. import prospects_backlog as pb
 
@@ -46,7 +47,7 @@ class KeywordHits:
     field: str
     rubric_key: str
     count: int
-    matches: list[dict] = field(default_factory=list)
+    matches: list[dict] = dc_field(default_factory=list)
 
     def sample(self, n: int = DEFAULT_SAMPLE) -> list[dict]:
         return self.matches[:n]

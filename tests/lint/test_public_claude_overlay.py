@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from agent.permissions import _ENROLL_PREFIXES, _EXTERNAL_EFFECT_LEAVES, _SEND_STATE_PREFIXES
+from gtm_core.sequencer_vocab import DNC_REMOVE_PREFIXES, PASSTHROUGH_PREFIXES, REPLY_SEND_PREFIXES
 
 ROOT = Path(__file__).resolve().parents[2]
 IS_CARVE = not (ROOT / "oss").is_dir()
@@ -113,7 +114,12 @@ def test_send_prefixes_file_matches_code_prefixes():
         for line in SEND_PREFIXES.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    assert {p for d, p in pairs if d == "deny"} == set(_SEND_STATE_PREFIXES)
+    assert {p for d, p in pairs if d == "deny"} == (
+        set(_SEND_STATE_PREFIXES)
+        | set(DNC_REMOVE_PREFIXES)
+        | set(REPLY_SEND_PREFIXES)
+        | set(PASSTHROUGH_PREFIXES)
+    )
     assert {p for d, p in pairs if d == "ask"} == set(_ENROLL_PREFIXES)
     assert {p for d, p in pairs if d == "ask-exact"} == {"add_dnc_items"}
     assert {d for d, _ in pairs} == {"deny", "ask", "ask-exact"}

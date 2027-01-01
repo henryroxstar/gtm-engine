@@ -148,7 +148,7 @@ def question_bank(dossier: Path) -> list[str]:
         return out
     # Markdown: questions live as bullets, prose lines, or — in the approved-questions file
     # the skill writes — inside a table cell, which never ends the line.
-    out: list[str] = []
+    out = []
     for line in dossier.read_text(encoding="utf-8").split("\n"):
         for cell in line.split("|") if "|" in line else [line]:
             cell = cell.strip("-*# ").strip()

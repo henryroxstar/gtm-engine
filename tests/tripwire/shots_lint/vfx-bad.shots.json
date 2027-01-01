@@ -1,0 +1,60 @@
+{
+  "source_item": "item-vfx",
+  "total_duration_s": 16,
+  "capture_mode": "live_action",
+  "style_scaffold": {
+    "look": "bright office daylight, locked tripod",
+    "provider_model": "n/a",
+    "negative": "text artifacts, logos"
+  },
+  "shots": [
+    {
+      "n": 1,
+      "duration_s": 4,
+      "role": "broll",
+      "camera": "static, medium",
+      "visual": "the founder at the desk, then the same founder arguing from the right",
+      "motion_prompt": "the founder leans toward the lens and gestures with one hand",
+      "audio_bed": "room tone with a faint office hum",
+      "lockoff": false,
+      "coverage": {"takes": 2, "plate": false},
+      "production": {
+        "vfx": {"recipe": "split_mask_clone", "clone_plate_file": "takes/s01-right.mp4"}
+      }
+    },
+    {
+      "n": 2,
+      "duration_s": 4,
+      "role": "broll",
+      "camera": "static, close",
+      "visual": "the laptop screen glowing on the desk",
+      "motion_prompt": "the founder taps the trackpad and the cursor crosses the page",
+      "audio_bed": "room tone with a faint office hum",
+      "production": {"vfx": {"recipe": "fake_camera_zoom_110", "end_scale": 1.02}}
+    },
+    {
+      "n": 3,
+      "duration_s": 4,
+      "role": "broll",
+      "camera": "static, wide",
+      "visual": "the empty desk in morning light",
+      "motion_prompt": "a cloud passes and the light on the desk shifts",
+      "audio_bed": "room tone with a faint office hum",
+      "production": {"vfx": "fake_camera_zoom_110"}
+    },
+    {
+      "n": 4,
+      "duration_s": 4,
+      "role": "screen",
+      "camera": "locked-off wide",
+      "visual": "the founder walks past the camera toward the door",
+      "motion_prompt": "the founder crosses the frame from left to right",
+      "audio_bed": "room tone with a faint office hum",
+      "lockoff": true,
+      "coverage": {"takes": 2, "plate": true},
+      "production": {
+        "vfx": {"recipe": "clean_plate_appear", "clean_plate_file": "../escape.mp4", "trigger_at_s": 1.5}
+      }
+    }
+  ]
+}

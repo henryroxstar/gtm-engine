@@ -72,8 +72,8 @@ def _load_ir_from_file(path: Path) -> DiagramIR:
                     label=str(n.label or n.id),
                     x=float(n.x),
                     y=float(n.y),
-                    width=float(n.width),
-                    height=float(n.height),
+                    width=float(n.w),
+                    height=float(n.h),
                 )
             )
         for e in scene.edges:

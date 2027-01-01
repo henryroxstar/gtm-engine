@@ -1,21 +1,19 @@
 ---
 name: outcomes-sync
 description: >-
-  Sync campaign outreach results and publish engagement into outcome ledgers, distilling
-  learnings to promote into knowledge packs. Trigger when the user says "sync outcomes", "how
-  did the campaign do", "update learnings", "what's working", "close the loop", or "pull
-  campaign results".
+  Sync outreach results and publish metrics into outcome ledgers and knowledge learnings.
+  Trigger when the user says "sync outcomes", "how did the campaign do", "update learnings".
 metadata:
   version: "0.2.0"
   phase: "4"
   capability_tier: pipeline
+  recommended_effort: low
 ---
 This capability is part of the hosted GTM Engine and is not included in this copy.
 
 Tell the user in one plain sentence: "Video and visual rendering are part of the hosted
-product, so I can't do this step here. I can still write the script and the storyboard if
-that helps." Then stop. Do not improvise a replacement and do not fall back to another skill
-(an improvised substitute would spend budget on something the pack does not specify).
+product, so I can't do this step here." Then stop. Do not improvise a replacement and do not fall back to
+another skill (an improvised substitute would spend budget on something the pack does not specify).
 
 Its declared interface is above (`outcomes-sync`, tier `pipeline`).
 Pack graph node(s) that invoke it: `outcomes-loop/outcomes-loop`.

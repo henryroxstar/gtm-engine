@@ -52,6 +52,7 @@ class _Sections(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         text = self.get_starttag_text()
+        assert text is not None  # always set while handle_starttag runs
         for sid in self.active:
             self.out[sid].append(text)
         if tag in _VOID:
@@ -127,11 +128,13 @@ def _source_files(profile: str, root: Path, key: str) -> list[Path]:
     src = provenance.SOURCES[key]
     if key == "knowledge":
         base = page_inputs._profile_root(profile)
-        return [
-            base / page_inputs._profile_rel(g)
-            for g in src["globs"]
-            if (base / page_inputs._profile_rel(g)).is_file()
-        ]
+        out: list[Path] = []
+        for g in src["globs"]:
+            rel = page_inputs._profile_rel(g)
+            assert rel is not None
+            if (base / rel).is_file():
+                out.append(base / rel)
+        return out
     inv_root, _ = input_globs(profile, root)
     return [Path(p) for p in page_inputs._resolve(inv_root, list(src["globs"]))]
 

@@ -23,7 +23,7 @@ GTM_CORE = REPO / "gtm_core"
 #: draws; ``video_craft`` measures rendered frames offline to classify scene motion (PRD R4 / D6).
 #: A file inside a listed package belongs to that owner; a NEW top-level gtm_core
 #: module that imports PIL still fails.
-_ALLOWED_PIL_MODULES = frozenset({"captions.py", "cover_frame.py", "screen_ui", "video_craft"})
+_ALLOWED_PIL_MODULES = frozenset({"captions", "cover_frame.py", "screen_ui", "video_craft"})
 #: Owners the public cut withholds (gating.toml [carve].exclude_mechanics); absent there is not drift.
 _WITHHELD_FROM_PUBLIC_CUT = frozenset({"video_craft"})
 

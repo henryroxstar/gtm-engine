@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from gtm_core.knowledge_index import build_knowledge_index, find_in_index
-from gtm_core.packs.loader import PackNode, PackValidationError, load_pack_graph
+from gtm_core.packs.loader import PackGraph, PackNode, PackValidationError, load_pack_graph
 from gtm_core.packs.reachability import active_skills_for_profile
 from gtm_core.packs.tenant import (
     PackOverride,
@@ -21,6 +21,7 @@ from gtm_core.packs.tenant import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
+WS_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"  # fictional; these tests are not about the workspace
 LINKEDIN_POST = REPO / "packs" / "marketing" / "graphs" / "linkedin-post.toml"
 
 
@@ -161,6 +162,61 @@ def test_override_rejects_added_node_declaring_a_revision_back_edge(base_graph):
     assert exc.value.rule == "unsupported_revision"
 
 
+def test_strengthen_keeps_a_node_s_declared_outputs_and_may_add_more():
+    """Outputs are a contract (client issue #415): strengthening a node for any reason must not
+    drop the files it is required to write, and an override may only ADD to them."""
+    base = PackGraph(
+        pack="p",
+        variant="v",
+        nodes=(PackNode(id="a"), PackNode(id="b", outputs=("prospects/latest.json",))),
+    )
+    merged = merge_pack_override(
+        base,
+        PackOverride(
+            pack="p",
+            variant="v",
+            strengthen=(
+                StrengthenEntry(
+                    id="b", add_depends_on=("a",), add_outputs=("prospects/run_summary.json",)
+                ),
+            ),
+        ),
+    )
+    assert merged.node("b").outputs == ("prospects/latest.json", "prospects/run_summary.json")
+    assert merged.node("b").depends_on == ("a",)
+
+
+def test_override_cannot_add_an_output_outside_the_content_tree():
+    base = PackGraph(pack="p", variant="v", nodes=(PackNode(id="a"),))
+    override = PackOverride(
+        pack="p", variant="v", strengthen=(StrengthenEntry(id="a", add_outputs=("../x",)),)
+    )
+    with pytest.raises(PackValidationError) as exc:
+        merge_pack_override(base, override)
+    assert exc.value.rule == "invalid_outputs"
+
+
+def test_load_pack_activation_reads_add_outputs(tmp_path):
+    path = tmp_path / "packs.toml"
+    path.write_text(
+        'active = ["marketing"]\n\n[overrides.marketing]\nvariant = "linkedin-post"\n'
+        '[[overrides.marketing.strengthen]]\nid = "studio"\nadd_outputs = ["plans/x.json"]\n'
+    )
+    ov = load_pack_activation(path).overrides["marketing"]
+    assert ov.strengthen[0].add_outputs == ("plans/x.json",)
+
+
+def test_load_pack_activation_rejects_add_outputs_that_is_not_a_list(tmp_path):
+    path = tmp_path / "packs.toml"
+    path.write_text(
+        'active = ["marketing"]\n\n[overrides.marketing]\nvariant = "linkedin-post"\n'
+        '[[overrides.marketing.strengthen]]\nid = "studio"\nadd_outputs = "plans/x.json"\n'
+    )
+    with pytest.raises(PackValidationError) as exc:
+        load_pack_activation(path)
+    assert exc.value.rule == "invalid_outputs"
+
+
 def test_merge_preserves_api_annotations(base_graph):
     """title/description/min_entitlement survive the merge unchanged."""
     import dataclasses
@@ -279,6 +335,12 @@ def test_reachability_returns_active_packs_skills_only(tmp_path):
         "content-studio",
         "content-publish",
         "case-study",
+        "seo-audit",
+        "ai-search-visibility",
+        "web-copywriting",
+        "page-cro",
+        "comparison-pages",
+        "creator-partnerships",
     }
 
 
@@ -310,8 +372,10 @@ def test_index_includes_canonical_and_non_canonical_topics(tmp_path):
     assert topics == {"company", "hook-matrix"}
 
     company = find_in_index(index, "company")
+    assert company is not None
     assert company.canonical is True
     hook_matrix = find_in_index(index, "hook-matrix")
+    assert hook_matrix is not None
     assert hook_matrix.canonical is False  # non-canonical file still resolves
 
 
@@ -340,4 +404,104 @@ def test_index_computes_freshness_age(tmp_path):
 
     index = build_knowledge_index(kdir)
     entry = find_in_index(index, "company")
+    assert entry is not None
     assert 9.9 < entry.age_days < 10.1
+
+
+def test_strengthen_mcp_servers_narrowing():
+    base = PackGraph(
+        pack="prospect",
+        variant="default",
+        nodes=(PackNode(id="step1", mcp_servers=("rocketreach", "apollo", "firecrawl")),),
+    )
+    override = PackOverride(
+        pack="prospect",
+        variant="default",
+        strengthen=(StrengthenEntry(id="step1", mcp_servers=("rocketreach", "apollo")),),
+    )
+    merged = merge_pack_override(base, override)
+    assert merged.node("step1").mcp_servers == ("rocketreach", "apollo")
+
+
+def test_strengthen_mcp_servers_widening_rejected():
+    base = PackGraph(
+        pack="prospect",
+        variant="default",
+        nodes=(PackNode(id="step1", mcp_servers=("rocketreach", "apollo")),),
+    )
+    override = PackOverride(
+        pack="prospect",
+        variant="default",
+        strengthen=(
+            StrengthenEntry(id="step1", mcp_servers=("rocketreach", "apollo", "firecrawl")),
+        ),
+    )
+    with pytest.raises(PackValidationError) as exc:
+        merge_pack_override(base, override)
+    assert exc.value.rule == "mcp_servers_widened"
+
+
+def test_tenant_strengthen_validates_mcp_servers_against_closed_set():
+    base = PackGraph(
+        pack="prospect",
+        variant="default",
+        nodes=(PackNode(id="step1", mcp_servers=None),),
+    )
+    override = PackOverride(
+        pack="prospect",
+        variant="default",
+        strengthen=(StrengthenEntry(id="step1", mcp_servers=("nonexistent_server",)),),
+    )
+    with pytest.raises(PackValidationError) as exc:
+        merge_pack_override(base, override)
+    assert exc.value.rule == "unknown_mcp_server"
+
+
+def test_a_tenant_may_not_narrow_a_step_below_the_connectors_its_skill_needs(tmp_path):
+    """Preflight calls a capability the step does not load "later", not missing, so an override that drops the
+    contact providers from the prospect step would pass preflight and spend. The merge refuses it (#415)."""
+    from gtm_core.packs.loader import PackValidationError, load_pack_graph
+    from gtm_core.packs.tenant import PackOverride, StrengthenEntry, merge_pack_override
+
+    base = load_pack_graph(
+        Path(__file__).resolve().parents[2] / "packs/prospecting/graphs/prospect-outreach.toml"
+    )
+    override = PackOverride(
+        pack="prospecting",
+        variant="prospect-outreach",
+        strengthen=(StrengthenEntry(id="prospect", mcp_servers=("firecrawl",)),),
+    )
+    with pytest.raises(PackValidationError) as err:
+        merge_pack_override(base, override)
+    assert err.value.rule == "override_drops_required_connector"
+    assert "intent" in str(err.value)
+
+
+def test_a_tenant_may_narrow_a_step_while_keeping_a_provider_for_each_need():
+    from gtm_core.packs.loader import load_pack_graph
+    from gtm_core.packs.tenant import PackOverride, StrengthenEntry, merge_pack_override
+
+    base = load_pack_graph(
+        Path(__file__).resolve().parents[2] / "packs/prospecting/graphs/prospect-outreach.toml"
+    )
+    override = PackOverride(
+        pack="prospecting",
+        variant="prospect-outreach",
+        strengthen=(StrengthenEntry(id="prospect", mcp_servers=("rocketreach", "firecrawl")),),
+    )
+    merged = merge_pack_override(base, override)
+    assert merged.node("prospect").mcp_servers == ("rocketreach", "firecrawl")
+
+
+# ── a tenant merge cannot hand a declared context slot to a worker-model node ──────────────────
+
+
+def _tenant_with_extra_node(root: Path, model_role: str) -> None:
+    (root / "acme").mkdir()
+    (root / "acme" / "packs.toml").write_text(
+        'active = ["marketing"]\n\n[overrides.marketing]\nvariant = "case-study"\n\n'
+        "[[overrides.marketing.add_nodes]]\n"
+        'id = "extra_node"\nskill = "market-scan"\n'
+        f'model_role = "{model_role}"\ndepends_on = ["case-study"]\n',
+        encoding="utf-8",
+    )

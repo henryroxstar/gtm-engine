@@ -2,14 +2,14 @@
 
 The single source of truth is :data:`REGISTRY_FILENAME` (``tweet_patterns.toml``), in the same
 non-secret co-located-config shape :mod:`gtm_core.models` and :mod:`gtm_core.render_engines` use.
-``docs/x-tweet-patterns.md`` is *generated* from this file (:func:`render`/:func:`generate`), the
+``docs/playbooks/x-tweet-patterns.md`` is *generated* from this file (:func:`render`/:func:`generate`), the
 same two-surface shape :mod:`gtm_core.knowledge_usage` uses for ``docs/knowledge-usage.md``:
 a committed markdown artifact plus a ``check()`` drift gate.
 
 Why a registry instead of prose in a skill body
 ------------------------------------------------
 ``content-studio`` already drafts X threads/singles end to end, and the repo already names the
-*first line* of a post (``docs/hook-craft.md``, 10 archetypes). What was missing was a name for the
+*first line* of a post (``docs/playbooks/hook-craft.md``, 10 archetypes). What was missing was a name for the
 *shape* of the rest of the post — so a drafter reached for the same handful of structures every
 time, and there was no way to tell which structure a post used after the fact. ``pattern_id`` on a
 hook's opening beat (:mod:`gtm_core.hooks`) makes that choice a checkable, measurable property
@@ -19,9 +19,9 @@ persona coverage in outbound email.
 The taxonomy (pattern **names** only — every template, transposition rule, and example below is
 original) is triaged from two third-party ebooks: "101 Ways to Write a Tweet" and "Even More Ways
 to Write a Tweet" (The Art of Purpose, 2021), read in full 2026-08-23. No book text is reproduced.
-Only the ~50 patterns that survive this repo's brand-safety rule (``docs/hook-craft.md``: the enemy
+Only the ~50 patterns that survive this repo's brand-safety rule (``docs/playbooks/hook-craft.md``: the enemy
 is a belief or a default, never a named company; no outrage, no manufactured controversy) and claim
-discipline (``docs/prose-craft.md``: concrete-anchor rule, no bare absolutes) are cataloged.
+discipline (``docs/playbooks/prose-craft.md``: concrete-anchor rule, no bare absolutes) are cataloged.
 
 Note on the field name: ``hook_score.py``'s third scoring component is *also* called "pattern" (the
 deterministic lint-score) — a persisted, unrelated concept. This module's vocabulary is exposed as
@@ -58,10 +58,10 @@ ENV_OVERRIDE = "GTM_TWEET_PATTERNS_REGISTRY"
 #: see gtm_core.hooks.OpeningBeat.pattern_id.
 VALID_FORMATS: frozenset[str] = frozenset({"single", "thread"})
 
-#: docs/virality-engineering.md T1-T6. A pattern's `trigger` list is a subset; may be empty.
+#: docs/playbooks/virality-engineering.md T1-T6. A pattern's `trigger` list is a subset; may be empty.
 VALID_TRIGGERS: frozenset[str] = frozenset({"T1", "T2", "T3", "T4", "T5", "T6"})
 
-#: docs/hook-craft.md's 10 archetype slugs, plus five structural classes that have no hook-craft
+#: docs/playbooks/hook-craft.md's 10 archetype slugs, plus five structural classes that have no hook-craft
 #: analogue (a hook-craft archetype names an OPENING LINE; these name a post SHAPE that doesn't
 #: reduce to one).
 HOOK_CRAFT_ARCHETYPES: frozenset[str] = frozenset(
@@ -145,6 +145,47 @@ def _registry_path(registry_path: Path | None = None) -> Path:
 _CACHE: dict[str, dict[str, PatternSpec]] = {}
 
 
+def _validate_pattern_fields(
+    raw: dict, pattern_id: str, formats: tuple[str, ...]
+) -> tuple[str, str, str, str]:
+    archetype = str(raw["archetype"])
+    if archetype not in VALID_ARCHETYPES:
+        raise TweetPatternError(
+            f"pattern {pattern_id!r}: unknown archetype {archetype!r}; "
+            f"valid: {sorted(VALID_ARCHETYPES)}"
+        )
+
+    fit = str(raw["fit"])
+    if fit not in VALID_FITS:
+        raise TweetPatternError(f"pattern {pattern_id!r}: fit must be one of {sorted(VALID_FITS)}")
+
+    guardrail = str(raw.get("guardrail", ""))
+    if fit == "conditional" and not guardrail.strip():
+        raise TweetPatternError(
+            f"pattern {pattern_id!r}: fit=conditional requires a non-empty guardrail"
+        )
+    if fit == "core" and guardrail.strip():
+        raise TweetPatternError(
+            f"pattern {pattern_id!r}: fit=core must not declare a guardrail "
+            "(a core pattern is safe as written; a guardrail belongs on a conditional one)"
+        )
+
+    example = str(raw["example"])
+    if not example.strip():
+        raise TweetPatternError(f"pattern {pattern_id!r}: example must not be blank")
+    if "single" in formats and len(example) > MAX_SINGLE_EXAMPLE_CHARS:
+        raise TweetPatternError(
+            f"pattern {pattern_id!r}: example is {len(example)} chars, exceeds "
+            f"{MAX_SINGLE_EXAMPLE_CHARS} required for a format=single pattern"
+        )
+
+    for field in ("name", "source", "template", "transposition"):
+        if not str(raw[field]).strip():
+            raise TweetPatternError(f"pattern {pattern_id!r}: {field} must not be blank")
+
+    return archetype, fit, guardrail, example
+
+
 def _validate_row(index: int, raw: dict) -> PatternSpec:
     prefix = f"pattern[{index}]"
     if not isinstance(raw, dict):
@@ -185,40 +226,7 @@ def _validate_row(index: int, raw: dict) -> PatternSpec:
             f"valid: {sorted(VALID_TRIGGERS)}"
         )
 
-    archetype = str(raw["archetype"])
-    if archetype not in VALID_ARCHETYPES:
-        raise TweetPatternError(
-            f"pattern {pattern_id!r}: unknown archetype {archetype!r}; "
-            f"valid: {sorted(VALID_ARCHETYPES)}"
-        )
-
-    fit = str(raw["fit"])
-    if fit not in VALID_FITS:
-        raise TweetPatternError(f"pattern {pattern_id!r}: fit must be one of {sorted(VALID_FITS)}")
-
-    guardrail = str(raw.get("guardrail", ""))
-    if fit == "conditional" and not guardrail.strip():
-        raise TweetPatternError(
-            f"pattern {pattern_id!r}: fit=conditional requires a non-empty guardrail"
-        )
-    if fit == "core" and guardrail.strip():
-        raise TweetPatternError(
-            f"pattern {pattern_id!r}: fit=core must not declare a guardrail "
-            "(a core pattern is safe as written; a guardrail belongs on a conditional one)"
-        )
-
-    example = str(raw["example"])
-    if not example.strip():
-        raise TweetPatternError(f"pattern {pattern_id!r}: example must not be blank")
-    if "single" in formats and len(example) > MAX_SINGLE_EXAMPLE_CHARS:
-        raise TweetPatternError(
-            f"pattern {pattern_id!r}: example is {len(example)} chars, exceeds "
-            f"{MAX_SINGLE_EXAMPLE_CHARS} required for a format=single pattern"
-        )
-
-    for field in ("name", "source", "template", "transposition"):
-        if not str(raw[field]).strip():
-            raise TweetPatternError(f"pattern {pattern_id!r}: {field} must not be blank")
+    archetype, fit, guardrail, example = _validate_pattern_fields(raw, pattern_id, formats)
 
     return PatternSpec(
         id=pattern_id,
@@ -290,7 +298,7 @@ def _repo_root() -> Path:
 
 
 def catalog_doc_path(repo_root: Path | None = None) -> Path:
-    return (repo_root or _repo_root()) / "docs" / "x-tweet-patterns.md"
+    return (repo_root or _repo_root()) / "docs" / "playbooks" / "x-tweet-patterns.md"
 
 
 _NOT_IN_CATALOG = (
@@ -298,7 +306,7 @@ _NOT_IN_CATALOG = (
     "shame framed at a person or group), anything reaching for a named competitor as the enemy, "
     "personal-life posts (spouse, co-workers, family), and any pattern whose only mechanism is "
     "speaking in bare absolutes rather than a sourced specific. See "
-    "`docs/hook-craft.md`'s brand-safety section and each profile's `voice-bans.txt` for the "
+    "`docs/playbooks/hook-craft.md`'s brand-safety section and each profile's `voice-bans.txt` for the "
     "standing rule these patterns would otherwise need to repeat."
 )
 
@@ -328,7 +336,7 @@ def _pattern_block(spec: PatternSpec) -> list[str]:
 
 
 def render(registry_path: Path | None = None) -> str:
-    """Deterministic markdown for ``docs/x-tweet-patterns.md``."""
+    """Deterministic markdown for ``docs/playbooks/x-tweet-patterns.md``."""
     registry = load_registry(registry_path)
     ordered = sorted(registry.values(), key=lambda s: (0 if s.fit == "core" else 1, s.id))
     core = [s for s in ordered if s.fit == "core"]
@@ -345,9 +353,9 @@ def render(registry_path: Path | None = None) -> str:
         "**Owner of:** the closed vocabulary of X post STRUCTURES (`pattern_id` values) and their "
         "B2B transpositions.",
         "",
-        "**Not the owner of:** the opening line (`docs/hook-craft.md`), post-level emotional "
-        "engineering (`docs/virality-engineering.md`), sentence-level style "
-        "(`docs/prose-craft.md`), or platform mechanics (`docs/x-optimization.md`). This doc picks "
+        "**Not the owner of:** the opening line (`docs/playbooks/hook-craft.md`), post-level emotional "
+        "engineering (`docs/playbooks/virality-engineering.md`), sentence-level style "
+        "(`docs/playbooks/prose-craft.md`), or platform mechanics (`docs/playbooks/x-optimization.md`). This doc picks "
         "the *shape*; those govern everything inside it.",
         "",
         "Pattern **names** are taxonomy drawn from two third-party ebooks ("
@@ -357,7 +365,7 @@ def render(registry_path: Path | None = None) -> str:
         "",
         "## How to choose",
         "",
-        "Same discipline as `docs/hook-craft.md`'s Workflow: propose **3 candidates across "
+        "Same discipline as `docs/playbooks/hook-craft.md`'s Workflow: propose **3 candidates across "
         "distinct patterns**, self-check each against its guardrail (if `conditional`) and the "
         "concrete-anchor rule, then present all 3 as an operator choice. Never reach for a pattern "
         "silently, and never reuse the same one back to back for one hook. Check "
@@ -394,7 +402,7 @@ def generate(repo_root: Path | None = None, registry_path: Path | None = None) -
 
 
 def check(repo_root: Path | None = None, registry_path: Path | None = None) -> bool:
-    """True if the committed ``docs/x-tweet-patterns.md`` matches a fresh render."""
+    """True if the committed ``docs/playbooks/x-tweet-patterns.md`` matches a fresh render."""
     target = catalog_doc_path(repo_root)
     fresh = render(registry_path)
     return target.is_file() and target.read_text(encoding="utf-8") == fresh
@@ -406,7 +414,7 @@ def check(repo_root: Path | None = None, registry_path: Path | None = None) -> b
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m gtm_core.tweet_patterns")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("generate", help="regenerate docs/x-tweet-patterns.md")
+    sub.add_parser("generate", help="regenerate docs/playbooks/x-tweet-patterns.md")
     sub.add_parser("check", help="exit 1 if the committed catalog doc has drifted")
     list_p = sub.add_parser("list", help="list pattern ids, optionally filtered")
     list_p.add_argument("--fit", choices=sorted(VALID_FITS), default=None)
@@ -422,10 +430,10 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.cmd == "check":
             if check():
-                print("✓ catalog: docs/x-tweet-patterns.md in sync")
+                print("✓ catalog: docs/playbooks/x-tweet-patterns.md in sync")
                 return 0
             print(
-                "✗ catalog: docs/x-tweet-patterns.md is stale — run: "
+                "✗ catalog: docs/playbooks/x-tweet-patterns.md is stale — run: "
                 "uv run python -m gtm_core.tweet_patterns generate",
                 file=sys.stderr,
             )

@@ -264,13 +264,16 @@ def build(
     than fix one. The narration is muxed LAST, so a read that does not fit fails after the picture
     exists and can be looked at.
     """
-    from .video_finish import mux, still_to_segment, stitch
-    from .video_finish.narration import (
-        NarrationError,
-        build_narration_track,
-        lines_from_shotlist,
-    )
-    from .video_finish.shots import ShotSegment
+    try:
+        from .video_finish import mux, still_to_segment, stitch
+        from .video_finish.narration import (
+            NarrationError,
+            build_narration_track,
+            lines_from_shotlist,
+        )
+        from .video_finish.shots import ShotSegment
+    except ImportError as exc:
+        raise RuntimeError("gtm_core.video_finish is not installed in this build") from exc
 
     segments = plan(storyboard, shots)
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -42,9 +43,9 @@ def _forbid_network(monkeypatch):
     async def _boom(*_a, **_k):  # pragma: no cover - runs only if the property breaks
         raise AssertionError("a refused enrolment reached the Saleshandy HTTP layer")
 
-    monkeypatch.setattr(server, "_call", _boom)
+    monkeypatch.setattr(server.transport, "_call", _boom)
     for name in ("_add_leads_to_sequence_request", "_import_prospects_to_sequence_request"):
-        monkeypatch.setattr(server, name, _boom)
+        monkeypatch.setattr(server.staging, name, _boom)
 
 
 @pytest.mark.parametrize("name", ENROL_WRAPPERS)
@@ -78,14 +79,16 @@ def test_refusal_does_not_echo_the_key_or_the_people(name, monkeypatch):
 
 def _tool_functions():
     """Every `@mcp.tool()` function on the module, by name (the surface the agent sees)."""
-    tree = ast.parse(Path(server.__file__).read_text(encoding="utf-8"))
+    # PI-R4.1: server.py became a package — scan every submodule for registrations.
     names = []
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
-            for dec in node.decorator_list:
-                func = dec.func if isinstance(dec, ast.Call) else dec
-                if getattr(func, "attr", None) == "tool":
-                    names.append(node.name)
+    for path in sorted(Path(server.__file__).parent.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
+                for dec in node.decorator_list:
+                    func = dec.func if isinstance(dec, ast.Call) else dec
+                    if getattr(func, "attr", None) == "tool":
+                        names.append(node.name)
     return {n: getattr(server, n) for n in names}
 
 
@@ -122,7 +125,7 @@ def test_the_read_and_staging_tools_are_not_collateral_damage(monkeypatch):
         seen.append((method, path))
         return "[]"
 
-    monkeypatch.setattr(server, "_call", _fake_call)
+    monkeypatch.setattr(server.transport, "_call", _fake_call)
     asyncio.run(server.list_sequences())
     assert seen and seen[0][0] == "GET"
 
@@ -160,6 +163,11 @@ _ADD_DRAFT = {
     "step_id": "step-1",
     "steps": _COPY,
     "lead_ids": [11, 22],
+    # PRD-081 GE-R9(b): each lead id is checked against the suppression list through its row.
+    "leads": [
+        {"Lead ID": "11", "Email": "lead.eleven@example.test"},
+        {"Lead ID": "22", "Email": "lead.twentytwo@example.test"},
+    ],
 }
 
 
@@ -193,12 +201,99 @@ def test_the_approved_dispatch_still_reaches_the_endpoint_the_wrapper_refuses(
 
     async def _fake_call(m, p, *, json_body=None, api_key=None, **_k):
         calls.append((m, p, api_key))
-        return '{"ok": true}'
+        return '{"payload": []}' if p == "/dnc" else '{"ok": true}'
 
-    monkeypatch.setattr(server, "_call", _fake_call)
-    cfg = SimpleNamespace(saleshandy_api_key="dispatch-key", content_root=tmp_path)
-    ledgers = attach(SimpleNamespace(profile="example", history=[]))
-    ledgers.append_history = ledgers.history.append  # type: ignore[attr-defined]
-    outcome = asyncio.run(email_dispatch.dispatch_approved_enrollment(cfg, ledgers, draft=draft))
+    monkeypatch.setattr(server.transport, "_call", _fake_call)
+    outcome, _ = _dispatch(draft, tmp_path)
     assert outcome.ok and outcome.status == "enrolled", outcome
-    assert calls == [(method, path, "dispatch-key")]
+    assert [c for c in calls if c[1] != "/dnc"] == [(method, path, "dispatch-key")]
+    assert calls[-1] == (method, path, "dispatch-key"), "the list is read before the enrol call"
+
+
+def _dispatch(draft, tmp_path, ledgers=None):
+    cfg = SimpleNamespace(saleshandy_api_key="dispatch-key", content_root=tmp_path)
+    if ledgers is None:
+        ledgers = attach(SimpleNamespace(profile="example", history=[]))
+        ledgers.append_history = ledgers.history.append
+    out = asyncio.run(email_dispatch.dispatch_approved_enrollment(cfg, ledgers, draft=draft))
+    return out, ledgers
+
+
+# ── Saleshandy's own Do Not Contact list, read live before the enrol call ──
+
+
+class _Vendor:
+    """Saleshandy's HTTP layer with one Do Not Contact list, whose replies a test can replace."""
+
+    def __init__(self, monkeypatch, *items):
+        self.lists = '{"payload": [{"id": "list-1"}]}'
+        meta = {"currentPage": 1, "totalPages": 1}
+        self.items = json.dumps({"payload": {"dncListDetails": list(items), "meta": meta}})
+        self.enrolled, self.keys = 0, set()
+        monkeypatch.setattr(server.transport, "_call", self._call)
+        monkeypatch.setattr("agent.enroll_dnc.RETRY_DELAYS_S", (0,))
+
+    async def _call(self, method, path, **_kwargs):
+        if not path.startswith("/dnc"):
+            self.enrolled += 1
+            return '{"ok": true}'
+        self.keys.add(server.transport._BOUND_KEY.get())
+        reply = self.lists if path == "/dnc" else self.items
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+@pytest.mark.parametrize("draft", [_IMPORT_DRAFT, _ADD_DRAFT], ids=["import", "lead-ids"])
+@pytest.mark.parametrize("kind", ["email", "domain"])
+def test_a_person_on_the_saleshandy_list_stops_the_whole_enrolment(
+    draft, kind, monkeypatch, tmp_path
+):
+    _approve_everything_else(monkeypatch)
+    people = draft.get("prospect_list") or draft["leads"]
+    value = people[0]["Email"] if kind == "email" else "example.test"
+    vendor = _Vendor(monkeypatch, {"value": value, "type": kind})
+
+    out, ledgers = _dispatch(draft, tmp_path)
+
+    count = 1 if kind == "email" else len(people)
+    assert not out.ok and out.code == "dnc_listed" and vendor.enrolled == 0
+    assert out.batch_id is None and out.sent_state is None, "no intent was written"
+    line = out.operator_line()
+    assert line.startswith(f"Nobody was enrolled. {count} of these people ")
+    assert "Do Not Contact list in Saleshandy" in line
+    assert ledgers.history[-1]["reason_code"] == "dnc_listed"
+    assert "example.test" not in line + json.dumps(ledgers.history)
+    assert vendor.keys == {("dispatch-key",)}, "read with this workspace's own key"
+
+
+@pytest.mark.parametrize(
+    ("lists", "items"),
+    [
+        ("[saleshandy-error] HTTP 503", None),
+        (TimeoutError("read timed out"), None),
+        ('{"message": "ok"}', None),
+        (None, "not json"),
+        (None, '{"payload": {"dncListDetails": [], "meta": {"currentPage": 1, "totalPages": 3}}}'),
+        (None, '{"payload": {"dncListDetails": []}}'),
+    ],
+    ids=["error", "raises", "wrong-shape", "unparseable", "incomplete", "no-page-count"],
+)
+def test_an_unreadable_saleshandy_list_enrols_nobody_and_a_good_read_clears_it(
+    lists, items, monkeypatch, tmp_path
+):
+    _approve_everything_else(monkeypatch)
+    vendor = _Vendor(monkeypatch)
+    good = vendor.lists, vendor.items
+    vendor.lists, vendor.items = lists or vendor.lists, items or vendor.items
+
+    out, ledgers = _dispatch(_IMPORT_DRAFT, tmp_path)
+
+    assert not out.ok and out.code == "dnc_list_unreadable" and vendor.enrolled == 0
+    assert out.operator_line().startswith(
+        "Nobody was enrolled. We couldn't read the Do Not Contact list in Saleshandy"
+    )
+    assert ledgers.history[-1]["reason_code"] == "dnc_list_unreadable"
+    vendor.lists, vendor.items = good
+    again, _ = _dispatch(_IMPORT_DRAFT, tmp_path, ledgers)
+    assert again.status == "enrolled" and vendor.enrolled == 1, "the block is not a stored state"

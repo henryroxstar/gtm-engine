@@ -1,20 +1,20 @@
 ---
 name: market-harvest
 description: >-
-  Continuously harvest competitor, ecosystem, customer, and regulatory market signals into
-  structured knowledge topics. Trigger when the user says "harvest market signals", "run
-  market harvest", "collect competitor intel", or "update ecosystem tracking".
+  Harvest competitor, ecosystem, customer, and regulatory signals into knowledge topics. Not
+  for weekly briefs. Trigger when the user says "harvest market signals", "run market
+  harvest".
 metadata:
-  version: "0.8.1"
+  version: "0.8.2"
   phase: "4"
   capability_tier: core
+  latency_class: marathon
 ---
 This capability is part of the hosted GTM Engine and is not included in this copy.
 
 Tell the user in one plain sentence: "Video and visual rendering are part of the hosted
-product, so I can't do this step here. I can still write the script and the storyboard if
-that helps." Then stop. Do not improvise a replacement and do not fall back to another skill
-(an improvised substitute would spend budget on something the pack does not specify).
+product, so I can't do this step here." Then stop. Do not improvise a replacement and do not fall back to
+another skill (an improvised substitute would spend budget on something the pack does not specify).
 
 Its declared interface is above (`market-harvest`, tier `core`).
 

@@ -19,4 +19,5 @@ SKILL = GTMSkill(
     description=(
         'Design the live sales-call demo flow for a target account — the outcome first, the moments that earn the meeting, and what is real versus staged (for rendering a video clip, use video-router). Trigger when the user says "plan the demo for [company]", "live demo script", "demo narrative", or "what should I show [account]".'
     ),
+    local_visibility="pack_stage",
 )

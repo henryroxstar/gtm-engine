@@ -33,4 +33,5 @@ SKILL = GTMSkill(
     "rendered emails yourself, and record one adjudication JSONL line per email by hand. Every "
     "other mode — `sheet`, `apply`, `report` — is pure deterministic Python and works unchanged, "
     "because the human labels, not the judge, are the ground truth the whole program is built on.",
+    local_visibility="pack_stage",
 )

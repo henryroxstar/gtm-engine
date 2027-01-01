@@ -35,7 +35,7 @@ def _text(path: Path) -> str:
 
 def test_studio_body_instructs_choosing_and_writing_pattern_id():
     body = _text(STUDIO_BODY)
-    assert "docs/x-tweet-patterns.md" in body
+    assert "docs/playbooks/x-tweet-patterns.md" in body
     assert "pattern_id" in body
     # The operator-choice discipline, mirrored from hook-craft's Workflow — not a silent pick.
     assert "3 candidates across distinct patterns" in body

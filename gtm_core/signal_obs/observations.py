@@ -17,6 +17,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..append_only import AppendLockTimeout, TornTailRefused
+from ..append_only import append as _append_only
 from .switch import require_enabled
 
 SCHEMA = 1
@@ -196,27 +198,19 @@ def writer_id(settings_path: Path, run_id: str) -> str:
 def append_lines(path: Path, data: str) -> None:
     """Append ``data`` as a single ``write()`` under an exclusive lock on the file."""
     require_enabled()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    raw = data.encode("utf-8")
     try:
-        fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+        _append_only(path, data, torn="refuse", fsync=False, nofollow=True)
+    except AppendLockTimeout:
+        raise
+    except TornTailRefused as exc:
+        raise ObservationError(
+            f"{path.name} ends mid-line (an earlier write was cut off), so nothing was added. "
+            "Run `signal_obs repair` on it first."
+        ) from exc
     except OSError as exc:
         raise ObservationError(
             f"{path.name} cannot be opened for appending ({exc.strerror}); a link is never followed"
         ) from exc
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        size = os.fstat(fd).st_size
-        if size and os.pread(fd, 1, size - 1) != b"\n":
-            # Gluing a record onto a cut-off line would make the whole shard unreadable.
-            raise ObservationError(
-                f"{path.name} ends mid-line (an earlier write was cut off), so nothing was added. "
-                "Run `signal_obs repair` on it first."
-            )
-        if os.write(fd, raw) != len(raw):  # pragma: no cover - a short write on a regular file
-            raise OSError(f"short write to {path}")
-    finally:
-        os.close(fd)  # closing releases the lock
 
 
 def append(directory: Path, shard: str, records: list[dict]) -> Path:

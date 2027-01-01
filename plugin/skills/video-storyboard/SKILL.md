@@ -1,28 +1,26 @@
 ---
 name: video-storyboard
 description: >-
-  Storyboard gate stage of the video pipeline (routed via video-router): generates
-  operator-reviewable storyboard hero stills, composite preview cards, and reference frame
-  compositions before video render spend. Trigger when the user says "storyboard this script",
-  "show me video frames before render", "preview shot composition", or as the storyboard stage
-  of the video pack.
+  Generate operator-reviewable storyboard hero stills and previews before video render spend.
+  Trigger when the user says "storyboard this script", "show me video frames before render",
+  or "preview shot composition".
 metadata:
   version: "0.9.0"
   phase: "6"
   capability_tier: production
+  local_visibility: pack_stage
 ---
 This capability is part of the hosted GTM Engine and is not included in this copy.
 
 Tell the user in one plain sentence: "Video and visual rendering are part of the hosted
-product, so I can't do this step here. I can still write the script and the storyboard if
-that helps." Then stop. Do not improvise a replacement and do not fall back to another skill
-(an improvised substitute would spend budget on something the pack does not specify).
+product, so I can't do this step here." Then stop. Do not improvise a replacement and do not fall back to
+another skill (an improvised substitute would spend budget on something the pack does not specify).
 
 Its declared interface is above (`video-storyboard`, tier `production`).
 Pack graph node(s) that invoke it: `video/presenter-video`, `video/short-form-video`.
 
 See `docs/SKILLS.md` for the full skill roster.
-Docs it draws on that ship in this distribution: `docs/reference/provider-workflows.md`.
+Docs it draws on that ship in this distribution: `docs/reference/provider-workflows.md`, `docs/reference/vfx-content-strategies/vfx-vault-recipes-and-mechanics.md`, `docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md`.
 
 ## Interface Contract
 

@@ -22,7 +22,6 @@ PRD 2026-10-02 (Static-Email Mode):
 
 from __future__ import annotations
 
-import csv
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,7 +36,7 @@ from .account_relation_load import load_index
 from .enrollment_gate import account_block_status, load_blocked_accounts
 from .lanes.context import load_enrolled, load_prior_contacts
 from .paths import resolve_content_root, resolve_knowledge_file, resolve_profiles_root
-from .prospect_paths import sequences_dir, suppression_ledger
+from .prospect_paths import sequences_dir
 from .prospects_consolidate import org_token
 from .prospects_consolidate.confidence import _person_key, _row_to_record
 from .prospects_state import latest_path
@@ -54,16 +53,14 @@ class StaticFilterResult:
 
 
 def _load_suppressed_keys(profile: str, content_root: Path | None = None) -> set[str]:
+    from .suppression import load_suppression_entries
+
     keys: set[str] = set()
-    s_path = suppression_ledger(profile, content_root)
-    if s_path.is_file():
-        with open(s_path, encoding="utf-8", errors="replace") as f:
-            reader = csv.DictReader(f)
-            for r in reader:
-                for k in ("value", "email", "company_domain", "domain"):
-                    v = (r.get(k) or "").strip().lower()
-                    if v:
-                        keys.add(v)
+    # Company ∪ workspace on C1 (PRD-075 A1-R13.6).
+    for entry in load_suppression_entries(profile, content_root):
+        for v in (entry.email, entry.company_domain):
+            if v := (v or "").strip().lower():
+                keys.add(v)
     return keys
 
 
@@ -128,6 +125,12 @@ def filter_static_audience(
 
     suppressed = _load_suppressed_keys(profile, content_root)
     root = content_root or resolve_content_root()
+    # The one gate reader as well (PRD-081 GE-R13): an erased person's kept row holds only keyed
+    # digests, which the plain set above cannot see. The set stays: it also drops a person entry's whole
+    # domain, which the index does not, and this filter must never get looser.
+    from .suppression import load_suppression_index
+
+    gate = load_suppression_index(profile, root)
     prior_emails, prior_people = load_prior_contacts(profile, root)
     already_enrolled, res.notes = load_enrolled(profile, root, sequences_dir(profile, root))
     customers = _load_customer_patterns(profile, profiles_root)
@@ -153,7 +156,12 @@ def filter_static_audience(
             continue
 
         # 2. Suppression ledger
-        if email in suppressed or domain in suppressed or email_domain in suppressed:
+        if (
+            email in suppressed
+            or domain in suppressed
+            or email_domain in suppressed
+            or gate.match(r) is not None
+        ):
             res.excluded.append((r, "suppressed"))
             res.counts_by_reason["suppressed"] = res.counts_by_reason.get("suppressed", 0) + 1
             continue

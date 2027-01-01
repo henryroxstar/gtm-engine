@@ -5,7 +5,7 @@ that WARNs "need one explicit operator acknowledgment". That instruction is hone
 at ten findings and a fiction at four hundred.
 
 Consumers, as of 2026-08-27: ``account_integrity``, ``list_fit``, and
-``tests/linter/outreach_pack_linter``. (This list previously named
+``gtm_core.linters.outreach``. (This list previously named
 ``merge_render_linter`` and ``list_fit`` as consumers when neither imported this
 module — the docstring described the intent rather than the wiring, which is the same
 class of claim the rest of this module exists to stop. ``merge_render_linter`` still

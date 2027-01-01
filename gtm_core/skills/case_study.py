@@ -17,6 +17,6 @@ SKILL = GTMSkill(
     version="0.4.0",
     phase="4",
     description=(
-        'Extract authentic customer success stories and proof points into structured case studies following the interview-protocol. Trigger when the user says "write a case study", "customer story for [account]", "turn this win into a case study", or "document customer outcome".'
+        'Extract customer success stories and proof points into structured case studies via interview-protocol. Trigger when the user says "write a case study", "customer story for [account]".'
     ),
 )

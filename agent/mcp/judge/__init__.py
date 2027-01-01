@@ -3,7 +3,7 @@
 Exposes one tool the brain calls to score a staged sequence row by row:
 
   - ``score_emails(spec_path, csv_path, out_path, profile, ...)`` — render every row
-    against the spec, ask a PINNED cheap model (``claude-haiku-4-5``, registry role
+    against the spec, ask a PINNED cheap model (``claude-haiku-5-5``, registry role
     ``judge``) whether the operator would send it, and write one
     :class:`gtm_core.adjudication.Adjudication` record per row as JSONL.
 

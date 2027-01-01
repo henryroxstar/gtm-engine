@@ -2,38 +2,18 @@
 """
 render_dossier_pydocx.py — python-docx renderer for the account-dossier skill.
 
-Companion to scripts/build_dossier.js (docx-js). Reads the SAME declarative JSON
+Companion to scripts/build_dossier.js (docx-js). Reads the same declarative JSON
 spec (see references/document-structure.md) and produces an equivalent .docx via
-python-docx, which is already a pyproject dependency — no npm/node `docx` package
-needed. Use this whenever `node build_dossier.js` fails with
-`Cannot find module 'docx'` (the node package is not installed in this
-environment and `npm install`/`npx` are hard-denied — see
-agent/permissions.py:_DANGEROUS_PROGRAMS).
+python-docx, plus a pre-render page-budget estimator that warns on stderr before
+LibreOffice conversion if the block stack exceeds the 4-page ceiling.
 
 Usage:  uv run python scripts/render_dossier_pydocx.py <spec.json> <out.docx>
 
-Four OOXML gotchas are baked in below (each one cost a from-scratch
-rediscovery the first time this was written, throwaway, in a scratchpad):
-
-  1. WIDTH UNITS. `tcW`/`tblW` widths (CT_TblWidth.w) are a plain integer
-     number of DXA/twips — NOT an EMU-based python-docx Length. Assigning an
-     Inches()/Pt()-derived Length object's raw int to `.w` writes a number
-     ~635x too large (EMU-per-twip) and silently corrupts the layout. `gridCol.w`
-     (CT_TblGridCol.w) is the opposite: it DOES want a Length (ST_TwipsMeasure),
-     so `Twips(n)` there, plain `n` on `tcW`/`tblW`. See `DXA()` / `_set_cell_width()`.
-  2. ELEMENT ORDER. `CT_TcPr`, `CT_PPr`, and `CT_TblPr` are strict-order XML
-     sequences — appending a new child at the end is invalid if the schema
-     expects it earlier (e.g. `tcBorders` must precede `tcMar`). `_insert_ordered()`
-     inserts each raw element at its correct schema position instead of blindly
-     appending.
-  3. BORDER SIDE NAMES. This environment's docx validator (the one bundled with
-     the anthropic-skills `docx` skill) accepts "start"/"end" for
-     `tcBorders`/`tblBorders` sides and REJECTS the "left"/"right" compatibility
-     aliases there — even though "left"/"right" is required and correct for
-     `tcMar` (cell margins). Easy to get backwards; `_BORDER_SIDES` codifies it.
-  4. ZOOM PERCENT. python-docx's own `Document()` template ships
-     `<w:zoom w:val="bestFit"/>` with no `w:percent` attribute, which the same
-     validator flags as invalid. `_fix_zoom_element()` patches it post-creation.
+OOXML invariants baked in below:
+  1. WIDTH UNITS: `tcW`/`tblW` widths are plain integer DXA/twips; `gridCol.w` takes `Twips(n)`.
+  2. ELEMENT ORDER: `CT_TcPr`, `CT_PPr`, and `CT_TblPr` use `_insert_ordered()`.
+  3. BORDER SIDES: `_BORDER_SIDES` uses `"start"`/`"end"` for `tcBorders`/`tblBorders`.
+  4. ZOOM PERCENT: `_fix_zoom_element()` sets `w:percent="100"` on `<w:zoom/>`.
 """
 
 import argparse
@@ -69,88 +49,27 @@ CONTENT_W_DXA = PAGE_W_DXA - 2 * MARGIN_DXA
 
 TABLE_BORDER_COLOR = "CCCCCC"
 
-# Gotcha #2: hardcoded strict-order child sequences (ECMA-376 §17.4). Copied
-# here rather than read off python-docx's private `_tag_seq` because several
-# of these classes `del _tag_seq` at the end of their class body, making it
-# unavailable at runtime.
+# Gotcha #2: hardcoded strict-order child sequences (ECMA-376 §17.4).
 _TCPR_ORDER = [
-    "w:cnfStyle",
-    "w:tcW",
-    "w:gridSpan",
-    "w:hMerge",
-    "w:vMerge",
-    "w:tcBorders",
-    "w:shd",
-    "w:noWrap",
-    "w:tcMar",
-    "w:textDirection",
-    "w:tcFitText",
-    "w:vAlign",
-    "w:hideMark",
-    "w:headers",
-    "w:cellIns",
-    "w:cellDel",
-    "w:cellMerge",
-    "w:tcPrChange",
-]
+    "w:cnfStyle", "w:tcW", "w:gridSpan", "w:hMerge", "w:vMerge", "w:tcBorders",
+    "w:shd", "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText", "w:vAlign",
+    "w:hideMark", "w:headers", "w:cellIns", "w:cellDel", "w:cellMerge", "w:tcPrChange",
+]  # fmt: skip
 _PPR_ORDER = [
-    "w:pStyle",
-    "w:keepNext",
-    "w:keepLines",
-    "w:pageBreakBefore",
-    "w:framePr",
-    "w:widowControl",
-    "w:numPr",
-    "w:suppressLineNumbers",
-    "w:pBdr",
-    "w:shd",
-    "w:tabs",
-    "w:suppressAutoHyphens",
-    "w:kinsoku",
-    "w:wordWrap",
-    "w:overflowPunct",
-    "w:topLinePunct",
-    "w:autoSpaceDE",
-    "w:autoSpaceDN",
-    "w:bidi",
-    "w:adjustRightInd",
-    "w:snapToGrid",
-    "w:spacing",
-    "w:ind",
-    "w:contextualSpacing",
-    "w:mirrorIndents",
-    "w:suppressOverlap",
-    "w:jc",
-    "w:textDirection",
-    "w:textAlignment",
-    "w:textboxTightWrap",
-    "w:outlineLvl",
-    "w:divId",
-    "w:cnfStyle",
-    "w:rPr",
-    "w:sectPr",
-    "w:pPrChange",
-]
+    "w:pStyle", "w:keepNext", "w:keepLines", "w:pageBreakBefore", "w:framePr",
+    "w:widowControl", "w:numPr", "w:suppressLineNumbers", "w:pBdr", "w:shd",
+    "w:tabs", "w:suppressAutoHyphens", "w:kinsoku", "w:wordWrap", "w:overflowPunct",
+    "w:topLinePunct", "w:autoSpaceDE", "w:autoSpaceDN", "w:bidi", "w:adjustRightInd",
+    "w:snapToGrid", "w:spacing", "w:ind", "w:contextualSpacing", "w:mirrorIndents",
+    "w:suppressOverlap", "w:jc", "w:textDirection", "w:textAlignment", "w:textboxTightWrap",
+    "w:outlineLvl", "w:divId", "w:cnfStyle", "w:rPr", "w:sectPr", "w:pPrChange",
+]  # fmt: skip
 _TBLPR_ORDER = [
-    "w:tblStyle",
-    "w:tblpPr",
-    "w:tblOverlap",
-    "w:bidiVisual",
-    "w:tblStyleRowBandSize",
-    "w:tblStyleColBandSize",
-    "w:tblW",
-    "w:jc",
-    "w:tblCellSpacing",
-    "w:tblInd",
-    "w:tblBorders",
-    "w:shd",
-    "w:tblLayout",
-    "w:tblCellMar",
-    "w:tblLook",
-    "w:tblCaption",
-    "w:tblDescription",
-    "w:tblPrChange",
-]
+    "w:tblStyle", "w:tblpPr", "w:tblOverlap", "w:bidiVisual", "w:tblStyleRowBandSize",
+    "w:tblStyleColBandSize", "w:tblW", "w:jc", "w:tblCellSpacing", "w:tblInd",
+    "w:tblBorders", "w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook",
+    "w:tblCaption", "w:tblDescription", "w:tblPrChange",
+]  # fmt: skip
 
 # Gotcha #3: border-side element names — "start"/"end", never "left"/"right".
 _BORDER_SIDES = ("top", "start", "bottom", "end")
@@ -215,15 +134,7 @@ def contrast(fg, bg):
 
 
 def readable_on(fg, bg, min_ratio=MIN_CONTRAST):
-    """``fg`` if it is legible on ``bg``, else the same hue scaled toward black or
-    white until it is.
-
-    A tenant's palette slot carries no promise about the surface it will be drawn
-    on: one tenant's ``accent3`` was pure black, which the banner painted onto a navy
-    ``bg`` — a real doc shipped with a near-invisible date line. Scaling preserves
-    the brand hue (gold stays gold, just deep enough to read) instead of falling
-    back to a generic grey, so this degrades a palette rather than overriding it.
-    """
+    """``fg`` if it is legible on ``bg``, else the same hue scaled toward black or white."""
     if contrast(fg, bg) >= min_ratio:
         return hx(fg)
     r, g, b = _rgb(fg)
@@ -231,9 +142,6 @@ def readable_on(fg, bg, min_ratio=MIN_CONTRAST):
     def toward(target, t):
         return "".join(f"{round(c + (target - c) * t):02X}" for c in (r, g, b))
 
-    # Try both directions and take the smallest shift that clears the bar — scaling
-    # only away from the surface fails when fg already sits at that extreme (white
-    # text on a mid-tone fill can only be fixed by going darker, not whiter).
     best = hx(fg)
     best_ratio = contrast(fg, bg)
     for step in range(1, 21):
@@ -245,6 +153,42 @@ def readable_on(fg, bg, min_ratio=MIN_CONTRAST):
             if ratio >= min_ratio:
                 return cand
     return best
+
+
+def estimate_pages(spec):
+    """Estimate rendered US Letter page count (10.0\" printable height/page) from block specs."""
+    inches = 0.0
+    for blk in spec.get("blocks") or []:
+        if not isinstance(blk, dict):
+            continue
+        btype = blk.get("type")
+        if btype == "banner":
+            inches += 1.05
+        elif btype == "callout":
+            inches += 0.35 + max(1, len(str(blk.get("text", ""))) // 85) * 0.2
+        elif btype == "heading":
+            inches += 0.38
+        elif btype == "paragraph":
+            txt = blk.get("text") or " ".join(
+                r.get("text", "") if isinstance(r, dict) else str(r)
+                for r in (blk.get("runs") or [])
+            )
+            inches += 0.12 + max(1, len(str(txt)) // 92) * 0.19
+        elif btype in ("facts_table", "table"):
+            inches += 0.32 + len(blk.get("rows") or []) * 0.34
+        elif btype == "two_col":
+            inches += 0.45 + max(len(blk.get("left") or []), len(blk.get("right") or []), 1) * 0.36
+        elif btype == "questions":
+            groups = blk.get("groups") or []
+            inches += len(groups) * 0.32 + sum(len(g.get("items") or []) for g in groups) * 0.32
+        elif btype == "image":
+            inches += float(blk.get("heightIn") or (blk.get("widthIn") or 6.0) * 0.45) + 0.25
+        elif btype == "sources":
+            cnt = len(blk.get("external") or []) + len(blk.get("internal") or [])
+            inches += 0.2 + cnt * 0.22
+        elif btype == "pagebreak":
+            inches = (int(inches // 9.8) + 1) * 9.8
+    return round(inches / 9.8, 2)
 
 
 class Renderer:
@@ -717,6 +661,15 @@ def main():
 
     with open(args.spec_path, encoding="utf-8") as f:
         spec = json.load(f)
+
+    est_pages = estimate_pages(spec)
+    cap = float(spec.get("maxPages") or 4.0)
+    if est_pages > cap:
+        print(
+            f"⚠ page-budget warning: spec estimates ~{est_pages:.1f} pages (cap {cap:.0f} pages) — "
+            "trim table rows, question items, or image heights before PDF export",
+            file=sys.stderr,
+        )
 
     renderer = Renderer(spec, os.path.dirname(os.path.abspath(args.spec_path)))
     count = renderer.render()

@@ -19,4 +19,5 @@ SKILL = GTMSkill(
     description=(
         'Script stage of the video pipeline (routed via video-router): turns an approved video brief into a shot-by-shot script or scenes.json with cold opens, beats, captions, and visual prompts. Trigger when the user says "write the video script", "turn the plan into a short-form script", "write the hook and beats", or as the script stage of the video pack.'
     ),
+    local_visibility="pack_stage",
 )

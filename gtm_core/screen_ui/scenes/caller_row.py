@@ -201,7 +201,7 @@ def _tile_image(src: Path, box: tuple[int, int], *, dim: bool) -> Image.Image:
     ch = round(cw * _TILE_AR)
     cx = round((sw - cw) / 2)
     cy = min(round(sh * _THUMB_CROP_TOP_FRAC), max(0, sh - ch))
-    img = img.crop((cx, cy, cx + cw, cy + min(ch, sh - cy))).resize(box, Image.LANCZOS)
+    img = img.crop((cx, cy, cx + cw, cy + min(ch, sh - cy))).resize(box, Image.Resampling.LANCZOS)
     if dim:
         img = ImageEnhance.Color(img).enhance(_DIM_COLOR)
         img = ImageEnhance.Brightness(img).enhance(_DIM_BRIGHT)

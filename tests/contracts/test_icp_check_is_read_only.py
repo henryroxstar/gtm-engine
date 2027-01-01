@@ -159,11 +159,21 @@ _RULES = Path(__file__).resolve().parents[2] / "docs" / "RULES.md"
 #: of the second kind, and the original flat-only pattern would have skipped its row entirely.
 #: The row would then have sat in the doc while this contract kept enforcing four, which is
 #: exactly the drift the comment block below records happening twice already.
+#:
+#: PRD-075 A1-R1 widened the table to writers outside ``gtm_core/`` (the card save in ``agent/``,
+#: the onboarding job records in ``backend/``). Such a row links ``../agent/<pkg>/<mod>.py`` and
+#: its label starts with the first folder UNDER the package (``onboard.card_save.save``), the same
+#: rule the ``gtm_core`` rows follow; the module it names is the full dotted path
+#: (``agent.onboard.card_save``), which is what the completeness scan keys its findings by.
 _WRITER_ROW = re.compile(
-    r"^\| \[`(?P<label>[a-z_]+)\.[a-z_.]+`\]\(\.\./gtm_core/(?P<path>[a-z_]+(?:/[a-z_]+)?)\.py\) \|",
+    r"^\| \[`(?P<label>[a-z_]+)\.[a-z_.]+`\]\(\.\./"
+    r"(?P<package>gtm_core|agent|backend|mcp_server|cockpit)/"
+    r"(?P<path>[a-z_]+(?:/[a-z_]+)*)\.py\) \|",
     re.M,
 )
 
+
+_OTHER_PACKAGES = frozenset({"agent", "backend", "mcp_server", "cockpit"})
 
 #: The count RULES.md TYPES, in the sentence that opens the writer set. A count in prose goes
 #: stale the moment a row lands (§R14), and `>= 7` could only ever catch a row going missing —
@@ -186,6 +196,14 @@ _NUMBER_WORDS = {
     "ten": 10,
     "eleven": 11,
     "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+    "twenty": 20,
 }
 
 
@@ -218,11 +236,15 @@ def _profiles_writers_from_rules() -> set[str]:
     end = text.index("\n\n", text.index("| Writer |", start))
     out = set()
     for match in _WRITER_ROW.finditer(text[start:end]):
-        path = match.group("path")
+        path, package = match.group("path"), match.group("package")
         assert path.split("/")[0] == match.group("label"), (
-            f"RULES.md writer row displays `{match.group('label')}` but links gtm_core/{path}.py"
+            f"RULES.md writer row displays `{match.group('label')}` but links {package}/{path}.py"
         )
-        out.add(path.replace("/", "."))
+        out.add(
+            path.replace("/", ".")
+            if package == "gtm_core"
+            else f"{package}.{path}".replace("/", ".")
+        )
     return out
 
 
@@ -258,7 +280,15 @@ def test_the_package_imports_no_writer_for_profiles():
     # `from ..voc import registry` are both caught — but it is matched on dotted SEGMENTS, not
     # as a substring. A substring rule made `voc` match `role_vocabulary`, which icp_check
     # legitimately imports: a contract that cries wolf on an unrelated module gets switched off.
-    banned = {module.split(".")[0] for module in writers}
+    # A `gtm_core` writer is banned by its package head (`voc`, `hooks`); a writer outside it, by
+    # the module's own name (`card_save`, `onboard_jobs`), because the package head (`agent`) is
+    # not a thing `icp_check` could be told not to import.
+    banned = {
+        module.split(".")[0]
+        if module.split(".")[0] not in _OTHER_PACKAGES
+        else module.split(".")[-1]
+        for module in writers
+    }
     offenders = []
     for path in _SOURCES:
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -310,7 +340,7 @@ def test_the_count_parser_reads_rather_than_asserts():
     with pytest.raises(AssertionError):
         _profiles_writer_count_from_rules("the writer set is large")
     with pytest.raises(AssertionError):
-        _profiles_writer_count_from_rules(fixture.replace("**four**", "**fourteen**"))
+        _profiles_writer_count_from_rules(fixture.replace("**four**", "**thirty**"))
 
 
 def test_the_import_ban_matches_a_segment_and_not_a_substring():
@@ -422,7 +452,9 @@ def test_the_ast_contract_catches_a_write_mode_open():
 def test_the_ast_contract_accepts_an_ordinary_read():
     """The other half of the control: it must not simply reject everything."""
     tree = ast.parse('open("x.toml", "rb")')
-    assert set(_mode_of(_open_calls(tree)[0])) <= set("rbtU")
+    mode = _mode_of(_open_calls(tree)[0])
+    assert mode is not None
+    assert set(mode) <= set("rbtU")
 
 
 @pytest.mark.parametrize("name", ["checks.py", "keyword.py", "propose.py", "cli.py"])

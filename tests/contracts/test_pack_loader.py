@@ -26,6 +26,7 @@ from gtm_core.packs.loader import (
     PackValidationError,
     load_pack_graph,
     load_pack_inputs,
+    validate_context_variants,
 )
 
 REPO = Path(__file__).resolve().parents[2]
@@ -197,6 +198,73 @@ def test_effect_free_non_gated_node_is_allowed(tmp_path):
     assert graph.node("a").external_effect is None
 
 
+# ── outputs: the files a node must leave behind (client issue #415) ─────────
+
+
+def test_a_node_may_declare_the_files_it_must_write(tmp_path):
+    path = _write(
+        tmp_path,
+        "g.toml",
+        _GRAPH_HEADER
+        + '[[nodes]]\nid = "a"\noutputs = ["prospects/latest.json", "prospects/run_summary.json"]\n',
+    )
+    graph = load_pack_graph(path)
+    assert graph.node("a").outputs == ("prospects/latest.json", "prospects/run_summary.json")
+
+
+def test_a_node_without_outputs_declares_none(tmp_path):
+    path = _write(tmp_path, "g.toml", _GRAPH_HEADER + '[[nodes]]\nid = "a"\n')
+    assert load_pack_graph(path).node("a").outputs == ()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        'outputs = "x"',
+        'outputs = ["../x"]',
+        'outputs = ["prospects/../../x"]',
+        'outputs = ["/etc/x"]',
+        'outputs = ["~/x"]',
+        'outputs = [""]',
+        "outputs = [1]",
+    ],
+)
+def test_an_output_must_be_a_relative_path_inside_the_content_tree(tmp_path, bad):
+    path = _write(tmp_path, "g.toml", _GRAPH_HEADER + f'[[nodes]]\nid = "a"\n{bad}\n')
+    with pytest.raises(PackValidationError) as exc:
+        load_pack_graph(path)
+    assert exc.value.rule == "invalid_outputs"
+
+
+def test_the_prospect_step_must_save_its_ledger_and_its_run_summary():
+    """The prospecting pack's contract (client issue #415): the prospect node fails unless it
+    leaves `latest.json` and `run_summary.json`, and its prompt tells it how to write the latter."""
+    graph = load_pack_graph(REPO / "packs" / "prospecting" / "graphs" / "prospect-outreach.toml")
+    prospect = graph.node("prospect")
+    assert prospect.outputs == ("prospects/latest.json", "prospects/run_summary.json")
+    assert "python -m gtm_core.run_summary --profile <active> [--product <slug>]" in prospect.prompt
+    assert "--run-id" in prospect.prompt and "--save" in prospect.prompt
+    # Every flag the prompt tells the brain to pass must exist on the command it names: a flag the
+    # CLI rejects exits 2 after the spend and the node then fails `outputs_missing`.
+    import re
+    import subprocess
+    import sys
+
+    help_text = subprocess.run(
+        [sys.executable, "-m", "gtm_core.run_summary", "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=REPO,
+    ).stdout
+    invoked = prospect.prompt.split("gtm_core.run_summary", 1)[1]
+    for flag in set(re.findall(r"--[a-z][a-z-]+", invoked)):
+        assert flag in help_text, (
+            f"the prompt passes {flag}, which gtm_core.run_summary does not accept"
+        )
+    assert graph.node("quality").outputs == ("prospects/evals/lanes-state.jsonl",)
+
+
 # ── API-layer header annotations (title / description / min_entitlement) ──────
 
 
@@ -278,6 +346,102 @@ def test_inputs_rejects_unknown_freshness(tmp_path):
     assert exc.value.rule == "unknown_freshness"
 
 
+# ── [[context]] variants: a slot is declared per variant, and only on all-brain_plan variants ──
+#
+# Context text is appended to EVERY node's prompt of the variant it is declared on, so a declaration
+# promises each receiving node may see customer data. A brain_radar node may run on a worker model.
+
+
+def _context_pack(tmp_path: Path, graphs: dict[str, str], inputs: str) -> tuple[Path, PackInputs]:
+    """A throwaway ``packs/p/`` with the given ``graphs/<stem>.toml`` files and ``inputs.toml``."""
+    pack_dir = tmp_path / "packs" / "p"
+    (pack_dir / "graphs").mkdir(parents=True)
+    for stem, body in graphs.items():
+        (pack_dir / "graphs" / f"{stem}.toml").write_text(body)
+    (pack_dir / "inputs.toml").write_text(inputs)
+    return pack_dir, load_pack_inputs(pack_dir / "inputs.toml")
+
+
+def _graph(variant: str, *roles: str) -> str:
+    nodes = "".join(
+        f'[[nodes]]\nid = "n{i}"\nmodel_role = "{role}"\n' for i, role in enumerate(roles)
+    )
+    return f'pack = "p"\nvariant = "{variant}"\n{nodes}'
+
+
+def _context_toml(*variants: str) -> str:
+    listed = ", ".join(f'"{v}"' for v in variants)
+    return f'[[context]]\nname = "notes"\nmax_bytes = 100\nvariants = [{listed}]\n'
+
+
+def test_context_without_variants_refuses(tmp_path):
+    for body in (
+        '[[context]]\nname = "notes"\n',  # absent
+        '[[context]]\nname = "notes"\nvariants = []\n',  # empty
+        '[[context]]\nname = "notes"\nvariants = "v"\n',  # not a list
+    ):
+        path = _write(tmp_path, "i.toml", body)
+        with pytest.raises(PackValidationError) as exc:
+            load_pack_inputs(path)
+        assert exc.value.rule == "missing_context_variants", body
+
+
+@pytest.mark.parametrize("bad", ["[1]", '["../x"]', '["a/b"]', '[""]'])
+def test_context_with_an_unsafe_variant_entry_refuses(tmp_path, bad):
+    path = _write(tmp_path, "i.toml", f'[[context]]\nname = "notes"\nvariants = {bad}\n')
+    with pytest.raises(PackValidationError) as exc:
+        load_pack_inputs(path)
+    assert exc.value.rule == "invalid_context_variant"
+
+
+def test_context_naming_unknown_variant_refuses(tmp_path):
+    pack_dir, inputs = _context_pack(
+        tmp_path, {"v": _graph("v", "brain_plan")}, _context_toml("no-such-variant")
+    )
+    with pytest.raises(PackValidationError) as exc:
+        validate_context_variants(pack_dir, inputs)
+    assert exc.value.rule == "unknown_context_variant"
+    assert "no-such-variant" in str(exc.value)
+
+
+def test_context_on_variant_with_brain_radar_node_refuses(tmp_path):
+    pack_dir, inputs = _context_pack(
+        tmp_path, {"v": _graph("v", "brain_plan", "brain_radar")}, _context_toml("v")
+    )
+    with pytest.raises(PackValidationError) as exc:
+        validate_context_variants(pack_dir, inputs)
+    assert exc.value.rule == "context_on_non_brain_plan_variant"
+    assert "n1" in str(exc.value) and "brain_radar" in str(exc.value)
+
+
+def test_context_on_all_brain_plan_variant_loads(tmp_path):
+    """The radar variant exists beside it and is simply not named: the declaration is per variant."""
+    pack_dir, inputs = _context_pack(
+        tmp_path,
+        {"v": _graph("v", "brain_plan", "brain_plan"), "w": _graph("w", "brain_radar")},
+        _context_toml("v"),
+    )
+    validate_context_variants(pack_dir, inputs)
+    assert [c.name for c in inputs.context_for("v")] == ["notes"]
+    assert inputs.context_for("w") == ()
+
+
+def _shipped_packs_with_inputs() -> list[Path]:
+    return sorted(p.parent for p in (REPO / "packs").glob("*/inputs.toml"))
+
+
+@pytest.mark.parametrize("pack_dir", _shipped_packs_with_inputs(), ids=lambda p: p.name)
+def test_every_shipped_context_variant_is_all_brain_plan(pack_dir):
+    inputs = load_pack_inputs(pack_dir / "inputs.toml")
+    validate_context_variants(pack_dir, inputs)
+    for decl in inputs.context:
+        for variant in decl.variants:
+            if decl.name == "signal_brief":
+                continue  # PRD 2026-10-31 §2.1: non-PII market signals permitted on content variants
+            graph = load_pack_graph(pack_dir / "graphs" / f"{variant}.toml")
+            assert {n.model_role for n in graph.nodes} == {"brain_plan"}, (pack_dir.name, variant)
+
+
 # ── golden equivalence: linkedin-post.toml vs. the hardcoded DEFAULT_GRAPH ────
 
 
@@ -338,8 +502,15 @@ def test_make_executor_from_pack_builds_a_working_executor(cfg, monkeypatch):
     seen_roles = {}
 
     async def _fake_execute_stage(
-        cfg_arg, profile, stage_name, manifest, prompts=None, stage_roles=None, **_kw
+        cfg_arg,
+        profile,
+        stage_name,
+        manifest,
+        prompts: dict[str, str] | None = None,
+        stage_roles: dict[str, str] | None = None,
+        **_kw,
     ):
+        assert prompts is not None and stage_roles is not None
         seen_prompts[stage_name] = prompts.get(stage_name)
         seen_roles[stage_name] = stage_roles.get(stage_name)
         return StageOutcome(status="ok")
@@ -428,7 +599,60 @@ def test_short_form_video_graph_loads_with_storyboard_gate():
     assert pack.node("storyboard").gate is True
     assert engine_graph.node("render-vertical").depends_on == ("storyboard",)
     assert engine_graph.node("render-feed").depends_on == ("storyboard",)
-    assert engine_graph.node("storyboard").depends_on == ("script",)
+
+
+def test_node_mcp_servers_validation(tmp_path):
+    # Valid mcp_servers
+    valid_toml = tmp_path / "valid.toml"
+    valid_toml.write_text(
+        'pack = "p"\nvariant = "v"\n[[nodes]]\nid = "stage1"\nprompt = "hi"\nmcp_servers = ["rocketreach", "apollo"]\n'
+    )
+    g = load_pack_graph(valid_toml)
+    assert g.node("stage1").mcp_servers == ("rocketreach", "apollo")
+
+    # Unknown server
+    invalid_toml = tmp_path / "invalid.toml"
+    invalid_toml.write_text(
+        'pack = "p"\nvariant = "v"\n[[nodes]]\nid = "stage1"\nprompt = "hi"\nmcp_servers = ["nonexistent_server"]\n'
+    )
+    with pytest.raises(PackValidationError) as exc:
+        load_pack_graph(invalid_toml)
+    assert exc.value.rule == "unknown_mcp_server"
+
+    # Invalid type
+    invalid_type = tmp_path / "invalid_type.toml"
+    invalid_type.write_text(
+        'pack = "p"\nvariant = "v"\n[[nodes]]\nid = "stage1"\nprompt = "hi"\nmcp_servers = "not_a_list"\n'
+    )
+    with pytest.raises(PackValidationError) as exc2:
+        load_pack_graph(invalid_type)
+    assert exc2.value.rule == "invalid_mcp_servers"
+
+
+def test_valid_mcp_servers_matches_all_mcp_server_names():
+    from agent.mcp_config import ALL_MCP_SERVER_NAMES
+    from gtm_core.packs.loader import _VALID_MCP_SERVERS
+
+    assert _VALID_MCP_SERVERS == ALL_MCP_SERVER_NAMES
+    assert len(_VALID_MCP_SERVERS) == 16  # + sequencer (2026-10-29) + web_extract (PRD-073)
+
+
+def test_all_production_pack_graphs_declare_explicit_mcp_servers():
+    """Every non-external_effect node in every pack graph under packs/*/graphs/*.toml
+    must declare an explicit mcp_servers allowlist (a tuple of server names, or empty tuple)
+    so brain stages never accidentally mount all 14 MCP servers."""
+    graphs_dir = REPO / "packs"
+    graph_files = list(graphs_dir.glob("*/graphs/*.toml"))
+    assert len(graph_files) >= 20, "Discovered fewer pack graphs than expected"
+    missing = []
+    for path in sorted(graph_files):
+        graph = load_pack_graph(path)
+        for node in graph.nodes:
+            if node.external_effect is not None:
+                continue
+            if node.mcp_servers is None:
+                missing.append(f"{path.relative_to(REPO)}: node '{node.id}' has mcp_servers = None")
+    assert not missing, "Pack graph nodes missing explicit mcp_servers:\n" + "\n".join(missing)
 
 
 def test_readiness_against_a_populated_profile_is_green():

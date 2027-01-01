@@ -1,9 +1,9 @@
 ---
 name: case-study
 description: >-
-  Extract authentic customer success stories and proof points into structured case studies
-  following the interview-protocol. Trigger when the user says "write a case study", "customer
-  story for [account]", "turn this win into a case study", or "document customer outcome".
+  Extract customer success stories and proof points into structured case studies via
+  interview-protocol. Trigger when the user says "write a case study", "customer story for
+  [account]".
 metadata:
   version: "0.4.0"
   phase: "4"
@@ -410,7 +410,7 @@ shell, then render.
 committed python-docx renderer:
 
 ```bash
-uv run python "${CLAUDE_PLUGIN_ROOT}/skills/account-dossier/scripts/render_dossier_pydocx.py" <work_dir>/case-study-spec.json content/<active>/accounts/<account-slug>/case-study-<account-slug>-<YYYY-MM-DD>.docx
+uv run python plugin/skills/account-dossier/scripts/render_dossier_pydocx.py content/<active>/accounts/<account-slug>/_work/case-study-spec.json content/<active>/accounts/<account-slug>/case-study-<account-slug>-<YYYY-MM-DD>.docx
 ```
 
 That renderer is a reviewed, committed script — the least-privilege policy permits running it, and
@@ -430,7 +430,7 @@ checklist to send to the customer's comms/legal contact.
 1. **Page cap.** Convert and count — 2 pages default, 1 with `--onepager`:
 
    ```bash
-   soffice --headless --convert-to pdf --outdir <work_dir> <out>.docx
+   soffice --headless --convert-to pdf --outdir content/<active>/accounts/<account-slug>/_work <out>.docx
    ```
 
    Read the page count. Over cap → **cut whole blocks, following the drop order in the structure
@@ -527,7 +527,7 @@ Report in the chat: the tier and title, the three headline metrics with their ba
 pending sign-off, and any gap you carried.
 
 Then emit the paste-ready knowledge snippet — a short entry in the same shape as the profile's
-existing proof library, so the operator can add it to `profiles/<active>/knowledge/case-studies.md`
+existing proof library, so the operator can add it to `case-studies.md` (resolved above)
 and every downstream skill picks it up. **Do not write to `profiles/` yourself** — the only writable
 state is the resolved content root. Emit the snippet for the operator to paste.
 

@@ -1,0 +1,10 @@
+# packs/solution-architecture/inputs.toml — information requirements for the solution-architecture run.
+
+# An account dossier handed in by reference (a prior agent's output, or pasted text). Untrusted
+# caller data (§R5): it informs the design, never where anything is written. Every node of
+# `solution-architecture` is `brain_plan`, which is the only kind of variant allowed to name a slot.
+[[context]]
+name = "account_dossier"
+required = false
+max_bytes = 32768
+variants = ["solution-architecture"]

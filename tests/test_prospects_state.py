@@ -1278,7 +1278,10 @@ def test_a_status_write_landing_mid_merge_is_not_lost(tmp_path, monkeypatch):
             b_done.wait(timeout=1.0)  # unserialised, B finishes inside this window
         return data
 
-    monkeypatch.setattr(ps, "load_latest", slow_load)
+    # Batch 6.9: the ledger writers bind load_latest in their own submodules now — patch
+    # both USAGE sites the two writers read (the root re-export stays live for lazy readers).
+    monkeypatch.setattr(ps.merge, "load_latest", slow_load)
+    monkeypatch.setattr(ps.status, "load_latest", slow_load)
 
     def writer_a():
         ps.upsert_latest(

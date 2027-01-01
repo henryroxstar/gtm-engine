@@ -4,7 +4,7 @@
 > the order of operations, the heat axis, the thresholds-as-defaults, and the per-run distribution.
 > The **actual criteria** (what each gate tests, the rubric line-items, the segment definitions and
 > firmographic floors) are **tenant-specific and live in the active profile**:
-> `profiles/<active>/knowledge/icp-personas.md` (or a dedicated scoring file it links, e.g. a
+> `icp-personas.md` (or a dedicated scoring file it links, e.g. a
 > `buyer-intent-signals.md`). Resolve that path with
 > `python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`.
 >

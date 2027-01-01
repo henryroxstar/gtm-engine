@@ -1,0 +1,131 @@
+# PRD-112 T-A3 still-allowed synthetic corpus: every row must be `allow` and `command_refusal` must be None.
+# All hosts, profiles, and paths are fictional (§R9).
+
+[[cases]]
+command = "cat .env.example"
+
+[[cases]]
+command = "cat deploy/.env.dev.example"
+
+[[cases]]
+command = "grep -r foo gtm_core/"
+
+[[cases]]
+command = "rg KEY"
+
+[[cases]]
+command = "grep -r foo . --exclude='.env*'"
+
+[[cases]]
+command = "find gtm_core -name '*.py'"
+
+[[cases]]
+command = "tar cf x.tar docs/"
+
+[[cases]]
+command = "grep '\\.env' README.md"
+
+[[cases]]
+command = "git commit -m \".env loader\""
+
+[[cases]]
+command = "rg 'id_rsa' docs/"
+
+[[cases]]
+command = "echo \"see .env.example for keys\""
+
+[[cases]]
+command = "git fetch origin"
+
+[[cases]]
+command = "git pull origin dev"
+
+[[cases]]
+command = "git ls-remote origin"
+
+[[cases]]
+command = "git log"
+
+[[cases]]
+command = "git diff"
+
+[[cases]]
+command = "git config user.name"
+
+[[cases]]
+command = "git config --get remote.origin.url"
+
+[[cases]]
+command = "gh pr view 1"
+
+[[cases]]
+command = "gh pr list"
+
+[[cases]]
+command = "gh pr checks 1"
+
+[[cases]]
+command = "gh pr status"
+
+[[cases]]
+command = "gh run view 1"
+
+[[cases]]
+command = "gh run watch 1"
+
+[[cases]]
+command = "gh repo view"
+
+[[cases]]
+command = "gh release view v1"
+
+[[cases]]
+command = "gh auth status"
+
+[[cases]]
+command = "gh search issues x"
+
+[[cases]]
+command = "gh api repos/o/r/pulls"
+
+[[cases]]
+command = "gh api -X GET repos/o/r"
+
+[[cases]]
+command = "uv run python tmp/x.py"
+
+[[cases]]
+command = "uv run python tmp/x.py -f data.csv -i item"
+
+[[cases]]
+command = "uv run pytest tests/unit/test_x.py"
+
+[[cases]]
+command = "uv run python -m gtm_core.account_folder \"Acme Example\" --profile testco"
+
+[[cases]]
+command = "python3 --version"
+
+[[cases]]
+command = "uv sync"
+
+[[cases]]
+command = "uv add httpx"
+
+[[cases]]
+command = "ps aux"
+
+[[cases]]
+command = "echo $HOME"
+
+[[cases]]
+command = "echo $PATH"
+
+[[cases]]
+command = "set -euo pipefail"
+
+[[cases]]
+command = "set -x"
+
+[[cases]]
+command = "export FOO=bar"

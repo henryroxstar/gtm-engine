@@ -1,8 +1,8 @@
 """Power and interval arithmetic — a stdlib-only leaf with no first-party imports.
 
 These two functions used to live in :mod:`gtm_core.cells`, and were extracted on
-2026-09-21 because of what ``cells`` costs to import. ``cells`` mutates ``sys.path``
-at import time to reach ``seat_of`` in ``tests/linter/`` — deliberate there, since
+2026-09-21 because of what ``cells`` costs to import. ``cells`` imports the copy-gate
+package to reach ``seat_of`` in :mod:`gtm_core.linters.outreach` — deliberate there, since
 two implementations of "which seat is this person" would drift and the drift would be
 invisible, but it is import plumbing that has nothing to do with statistics. A module
 that only wants to ask *"is this n powered?"* — :mod:`gtm_core.gtm_distill`, which

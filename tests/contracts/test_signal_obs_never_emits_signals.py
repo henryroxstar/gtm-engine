@@ -19,7 +19,14 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 _TARGETS = [REPO / "gtm_core" / "signal_obs", REPO / "gtm_core" / "signal_view.py"]
 _BANNED_MODULES = {"gtm_core.signals", "gtm_core.ledgers", "agent.ledgers"}
-_BANNED_NAMES = {"append_history", "record_signals", "build_signal", "new_signals"}
+_BANNED_NAMES = {
+    "append_history",
+    "record_signals",
+    "build_signal",
+    "new_signals",
+    "append_chained",
+    "claim_chained",
+}
 
 
 def _files() -> list[Path]:
@@ -97,6 +104,8 @@ def test_signal_obs_never_reaches_the_signal_feed(path):
         "from .. import signals",
         "from ..signals import build_signal",
         "from gtm_core.ledgers import Ledgers",
+        "from gtm_core.append_only import append_chained",
+        "from gtm_core.append_only import claim_chained",
         "def f(l):\n    l.append_history({})",
         "P = 'content/x/history.jsonl'",
     ],

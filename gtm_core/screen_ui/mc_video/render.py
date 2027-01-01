@@ -7,17 +7,21 @@ import json
 import shutil
 import subprocess  # nosec B404 — node render.mjs orchestration, arg list only, never shell=True
 import sys
+from collections import deque
 from pathlib import Path
 from typing import Any
 
 from ...confine import ConfinementError
 from ...paths import _safe_segment, resolve_content_root
-from ...video_finish.mux import frames_to_video
 from ..html_backend import motion_render_lock
 from .validate import validate_script
 
 ROOT = Path(__file__).resolve().parents[3]
 RENDER_MJS = Path(__file__).resolve().parent / "render.mjs"
+
+#: How many of the renderer's own stderr lines a failure carries. Enough for a stack of
+#: Chrome diagnostics; bounded so a 150-frame progress log is not re-raised whole.
+_STDERR_TAIL_LINES = 40
 
 
 def render_mc_video(  # noqa: C901, PLR0912, PLR0915  # PRD 2026-10-16-html-motion-scenes
@@ -164,15 +168,25 @@ def render_mc_video(  # noqa: C901, PLR0912, PLR0915  # PRD 2026-10-16-html-moti
             text=True,
         )
 
-        # Stream stderr line by line
+        # Stream stderr line by line, keeping the tail: render.mjs reports WHY it failed on
+        # stderr, so a RuntimeError built from stdout alone (as this did until 2026-11-14)
+        # says "failed with exit code 1:" and nothing else — which is exactly how a red CI
+        # run arrived with no account of itself.
+        tail: deque[str] = deque(maxlen=_STDERR_TAIL_LINES)
+        assert proc.stderr is not None and proc.stdout is not None  # both opened with PIPE
         for line in proc.stderr:
             sys.stderr.write(line)
             sys.stderr.flush()
+            tail.append(line)
 
         proc.wait()
         if proc.returncode != 0:
-            out = proc.stdout.read()
-            raise RuntimeError(f"render.mjs failed with exit code {proc.returncode}: {out}")
+            out = (proc.stdout.read() or "").strip()
+            said = "".join(tail).strip() or "(nothing on stderr)"
+            raise RuntimeError(
+                f"render.mjs failed with exit code {proc.returncode}: {out}\n"
+                f"last {len(tail)} stderr line(s) from the renderer:\n{said}"
+            )
 
     preview_html = target_out / "preview/index.html"
     poster_png = target_out / "poster.png"
@@ -187,6 +201,16 @@ def render_mc_video(  # noqa: C901, PLR0912, PLR0915  # PRD 2026-10-16-html-moti
     mp4_path = None
     try:
         if not preview_only:
+            try:
+                from ...video_finish.mux import frames_to_video
+            except ModuleNotFoundError as exc:
+                if exc.name and not exc.name.startswith("gtm_core.video_finish"):
+                    raise
+                raise ModuleNotFoundError(
+                    "gtm_core.screen_ui.mc_video.render requires gtm_core.video_finish "
+                    "(pass --preview-only to render preview/stills without MP4 encoding)",
+                    name="gtm_core.video_finish",
+                ) from exc
             frames_glob = str(temp_frames_dir / "frame-%04d.png")
             mp4_path = target_out / f"{script_name}.mp4"
             target_res = (1920, 1080) if scale > 1 else None

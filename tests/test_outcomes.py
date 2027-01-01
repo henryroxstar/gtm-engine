@@ -1040,3 +1040,18 @@ def test_caption_craft_fields_inside_recommended_are_not_promoted_to_tags(tmp_pa
     assert not any(
         t.startswith(("caption_mode:", "caption_voice:", "describe_share:")) for t in record["tags"]
     ), record["tags"]
+
+
+def test_a_row_appended_after_a_cut_off_line_is_read(tmp_path):
+    """LW-T4e (PRD-091): a cut-off tail in outcomes.jsonl never fuses with the next row."""
+    path = oc.outcomes_path(tmp_path, "acme")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row1 = {"ts": "2026-08-20T00:00:00Z", "channel": "email", "outcome": "sent"}
+    path.write_bytes((json.dumps(row1) + "\n").encode("utf-8") + b'{"channel": "email", "out')
+
+    oc.append_outcome(
+        tmp_path, "acme", {"channel": "email", "outcome": "reply"}, now="2026-08-21T00:00:00Z"
+    )
+    rows = oc.read_outcomes(tmp_path, "acme")
+    assert len(rows) == 2
+    assert [r["outcome"] for r in rows] == ["sent", "reply"]

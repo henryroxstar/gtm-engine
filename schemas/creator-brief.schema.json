@@ -33,6 +33,73 @@
       "type": "string",
       "description": "Product slug, when the run is product-scoped."
     },
+    "hook_architecture": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional (PRD-077 R5). The three pillars a hook is built on, the pre-production HAS filter, and the one-line contract the final shot must pay off. Whitespace-only strings and an antithesis in pillar_messaging are refused by gtm_core.creator_brief.validate; the mini-validator cannot express either.",
+      "properties": {
+        "pillar_concept": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The idea: what the viewer comes away knowing."
+        },
+        "pillar_messaging": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The words: one concrete line, never an 'it's not X, it's Y' contrast."
+        },
+        "pillar_visual": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The picture: what the first frame shows."
+        },
+        "hook_contract_payoff": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the hook promises; the last shot must deliver it."
+        },
+        "visual_path": {
+          "type": "string",
+          "enum": [
+            "symbolic_object",
+            "visual_interrupt"
+          ]
+        },
+        "upgraded_pillar": {
+          "type": "string",
+          "enum": [
+            "concept",
+            "messaging",
+            "visual"
+          ],
+          "description": "The pillar this piece deliberately invests in beyond the baseline."
+        },
+        "has_filter": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "hack",
+            "authenticity",
+            "solution"
+          ],
+          "description": "Hack, Authenticity, Solution: all three answered before any spend.",
+          "properties": {
+            "hack": {
+              "type": "string",
+              "minLength": 1
+            },
+            "authenticity": {
+              "type": "string",
+              "minLength": 1
+            },
+            "solution": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
     "decisions": {
       "type": "object",
       "additionalProperties": false,

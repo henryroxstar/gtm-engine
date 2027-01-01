@@ -28,6 +28,8 @@ MODULES = [
     ("gtm_core.reap_upload", "ALLOWED_UPLOAD_HOSTS"),
     ("gtm_core.media_fetch", "ALLOWED_HOSTS"),
 ]
+if (REPO / "backend" / "cimd_fetch.py").exists():
+    MODULES.append(("backend.cimd_fetch", "ALLOWED_HOSTS"))
 
 
 def _mod(name):

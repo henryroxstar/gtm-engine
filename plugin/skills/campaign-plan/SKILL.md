@@ -1,10 +1,9 @@
 ---
 name: campaign-plan
 description: >-
-  Build or refresh an executive-facing outbound campaign plan grounded in live prospect data,
-  market signals, and message portfolios. Trigger when the user says "build the campaign
-  plan", "outbound program plan", "plan the outbound campaign", "refresh the campaign plan",
-  or "present the outbound program to execs".
+  Build an executive outbound campaign plan from prospect data, signals, and messaging. Not
+  for quarterly GTM plans. Trigger when the user says "build the campaign plan", "outbound
+  program plan".
 metadata:
   version: "0.5.0"
   phase: "4"
@@ -364,7 +363,7 @@ the resize honest rather than invisible.
 
 ## Guardrails
 
-- **Product-accuracy discipline** — tag any capability claim SHIPPED/CONDITIONAL/ROADMAP (never a conditional/roadmap capability as live) and verify cited external facts before they ship: `docs/product-accuracy.md`.
+- **Product-accuracy discipline** — tag any capability claim SHIPPED/CONDITIONAL/ROADMAP (never a conditional/roadmap capability as live) and verify cited external facts before they ship: `docs/playbooks/product-accuracy.md`.
 - **Never invent pipeline numbers, conversion rates, market data, or customer names.** Every count
   traces to `latest.json`; every named account is already in the pipeline; every rate is labeled an
   assumption. If data is missing, say so and use a placeholder.

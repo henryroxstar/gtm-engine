@@ -303,7 +303,7 @@ def test_person_search_page_size_clamped(monkeypatch):
 def test_person_search_never_meters(monkeypatch):
     _set_key(monkeypatch)
     metered: list = []
-    monkeypatch.setattr(server, "_meter", lambda n, op: metered.append((n, op)))
+    monkeypatch.setattr(server.metering, "_meter", lambda n, op: metered.append((n, op)))
     _patch_client(monkeypatch, {}, {"people": [{"id": 1}], "pagination": {"total_entries": 1}})
     asyncio.run(server.apollo_person_search({"person_titles": ["CISO"]}))
     assert metered == []
@@ -370,7 +370,7 @@ def test_person_enrich_never_requests_phone_reveal(monkeypatch):
 def test_person_enrich_meters_only_on_email_match(monkeypatch):
     _set_key(monkeypatch)
     metered: list = []
-    monkeypatch.setattr(server, "_meter", lambda n, op: metered.append((n, op)))
+    monkeypatch.setattr(server.metering, "_meter", lambda n, op: metered.append((n, op)))
     payload = {
         "person": {
             "id": "p1",
@@ -391,7 +391,7 @@ def test_person_enrich_meters_only_on_email_match(monkeypatch):
 def test_person_enrich_no_match_not_metered(monkeypatch):
     _set_key(monkeypatch)
     metered: list = []
-    monkeypatch.setattr(server, "_meter", lambda n, op: metered.append((n, op)))
+    monkeypatch.setattr(server.metering, "_meter", lambda n, op: metered.append((n, op)))
     _patch_client(monkeypatch, {}, {"person": {}})
     out = asyncio.run(server.apollo_person_enrich(name="Nobody", organization_name="Acme"))
     assert out.startswith("[apollo-error]")
@@ -400,7 +400,7 @@ def test_person_enrich_no_match_not_metered(monkeypatch):
 
 def test_person_enrich_hard_stops_at_cap_and_makes_no_http(monkeypatch):
     _set_key(monkeypatch)
-    monkeypatch.setattr(server, "_allowance_remaining", lambda: 0)
+    monkeypatch.setattr(server.metering, "_allowance_remaining", lambda: 0)
 
     def _boom(*a, **k):
         raise AssertionError("no HTTP call must be made once the allowance is exhausted")
@@ -423,7 +423,7 @@ def test_bulk_enrich_rejects_over_batch_cap(monkeypatch):
 
 def test_bulk_enrich_rejects_batch_over_remaining_allowance(monkeypatch):
     _set_key(monkeypatch)
-    monkeypatch.setattr(server, "_allowance_remaining", lambda: 2)
+    monkeypatch.setattr(server.metering, "_allowance_remaining", lambda: 2)
     people = [{"name": f"P{i}", "organization_name": "Acme"} for i in range(5)]
     out = asyncio.run(server.apollo_bulk_person_enrich(people))
     assert out.startswith("[apollo-cap]")
@@ -445,7 +445,7 @@ def test_bulk_enrich_never_requests_phone_reveal(monkeypatch):
 def test_bulk_enrich_meters_only_resolved(monkeypatch):
     _set_key(monkeypatch)
     metered: list = []
-    monkeypatch.setattr(server, "_meter", lambda n, op: metered.append((n, op)))
+    monkeypatch.setattr(server.metering, "_meter", lambda n, op: metered.append((n, op)))
     payload = {
         "matches": [
             {"id": "p1", "name": "Jane Doe", "email": "jane@acme.com"},
@@ -472,7 +472,7 @@ def test_bulk_enrich_meters_apollos_reported_credits_not_the_email_count(monkeyp
     """
     _set_key(monkeypatch)
     metered: list = []
-    monkeypatch.setattr(server, "_meter", lambda n, op: metered.append((n, op)))
+    monkeypatch.setattr(server.metering, "_meter", lambda n, op: metered.append((n, op)))
     payload = {
         "status": "success",
         "total_requested_enrichments": 3,
@@ -651,7 +651,7 @@ def test_placeholder_email_does_not_consume_a_credit(monkeypatch):
     """A locked record resolved nothing, so it must not be metered as a resolution."""
     _set_key(monkeypatch)
     metered: list = []
-    monkeypatch.setattr(server, "_meter", lambda n, op: metered.append((n, op)))
+    monkeypatch.setattr(server.metering, "_meter", lambda n, op: metered.append((n, op)))
     _patch_client(
         monkeypatch, {}, {"person": {"id": "p1", "email": "email_not_unlocked@domain.com"}}
     )
@@ -804,7 +804,7 @@ def test_company_search_meters_one_credit_per_call_even_on_zero_results(monkeypa
     free on a miss)."""
     _set_key(monkeypatch)
     metered: list = []
-    monkeypatch.setattr(server, "_meter", lambda n, op: metered.append((n, op)))
+    monkeypatch.setattr(server.metering, "_meter", lambda n, op: metered.append((n, op)))
     _patch_client(monkeypatch, {}, {"organizations": [], "pagination": {"total_entries": 0}})
     asyncio.run(server.apollo_company_search({"q_organization_name": "Nobody"}))
     assert metered == [(1, "company_search")]
@@ -812,7 +812,7 @@ def test_company_search_meters_one_credit_per_call_even_on_zero_results(monkeypa
 
 def test_company_search_hard_stops_at_cap(monkeypatch):
     _set_key(monkeypatch)
-    monkeypatch.setattr(server, "_allowance_remaining", lambda: 0)
+    monkeypatch.setattr(server.metering, "_allowance_remaining", lambda: 0)
 
     def _boom(*a, **k):
         raise AssertionError("no HTTP call must be made once the allowance is exhausted")
@@ -835,7 +835,7 @@ def test_company_enrich_request_and_meter(monkeypatch):
     _set_key(monkeypatch)
     captured: dict = {}
     metered: list = []
-    monkeypatch.setattr(server, "_meter", lambda n, op: metered.append((n, op)))
+    monkeypatch.setattr(server.metering, "_meter", lambda n, op: metered.append((n, op)))
     payload = {"organization": {"id": "org1", "name": "Acme", "primary_domain": "acme.com"}}
     _patch_client(monkeypatch, captured, payload)
     out = json.loads(asyncio.run(server.apollo_company_enrich(domain="acme.com")))
@@ -848,7 +848,7 @@ def test_company_enrich_request_and_meter(monkeypatch):
 def test_company_enrich_no_match_not_metered(monkeypatch):
     _set_key(monkeypatch)
     metered: list = []
-    monkeypatch.setattr(server, "_meter", lambda n, op: metered.append((n, op)))
+    monkeypatch.setattr(server.metering, "_meter", lambda n, op: metered.append((n, op)))
     _patch_client(monkeypatch, {}, {"organization": {}})
     out = asyncio.run(server.apollo_company_enrich(domain="nowhere.example"))
     assert out.startswith("[apollo-error]")
@@ -868,7 +868,7 @@ def test_job_postings_request_and_meter(monkeypatch):
     _set_key(monkeypatch)
     captured: dict = {}
     metered: list = []
-    monkeypatch.setattr(server, "_meter", lambda n, op: metered.append((n, op)))
+    monkeypatch.setattr(server.metering, "_meter", lambda n, op: metered.append((n, op)))
     payload = {
         "organization_job_postings": [{"title": "ML Engineer", "posted_at": "2026-07-01"}],
         "pagination": {"page": 1, "per_page": 25},

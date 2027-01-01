@@ -143,14 +143,14 @@ Card 9  CLOSE    Recap + ONE ask + identity — or "Comment [TRIGGER] → I'll D
 
 ### Copy notes
 
-- Use the exact customer names and proof points from `profiles/<active>/knowledge/case-studies.md` — never paraphrase or invent.
+- Use the exact customer names and proof points from `case-studies.md` (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`) — never paraphrase or invent.
 - Card 2 context should be 2 sentences max: "They do X. They needed Y."
 - Card 7 Lesson is the most reusable card — make it abstract enough that a reader in a different industry recognises themselves. "What [customer] learned applies to any regulated workflow where multiple parties need to verify the same fact."
 - If the colleague's market differs from the case study's market (e.g., US colleague posting an SG case study), add a localisation note on Card 7: "This pattern applies across markets where [condition] holds."
 
-### Case study selection (from `profiles/<active>/knowledge/case-studies.md`)
+### Case study selection (from `case-studies.md`, resolved above)
 
-Read the available case studies from `profiles/<active>/knowledge/case-studies.md`. For each, note the customer's vertical and workflow shape (e.g. platform builders / vertical SaaS, regulated data exchange / payments / fintech, healthcare / cross-org data sharing, multi-party workflows / supply chain). Pick the case study whose shape is closest to the audience's industry, not the audience's geography.
+Read the available case studies from `case-studies.md` (resolved above). For each, note the customer's vertical and workflow shape (e.g. platform builders / vertical SaaS, regulated data exchange / payments / fintech, healthcare / cross-org data sharing, multi-party workflows / supply chain). Pick the case study whose shape is closest to the audience's industry, not the audience's geography.
 
 ---
 
@@ -194,7 +194,7 @@ Card 9  CLOSE      Recap + ONE ask + identity — or "Comment [TRIGGER] → I'll
 ### Copy notes
 
 - Pillar cards (3–6) use `carousel-point`. Keep each pillar to: h2 (pillar name) + 1 sentence (what it means) + 1 sentence (why without it, things break). No more.
-- Card 7 How: match each pillar to a product capability from `profiles/<active>/knowledge/product.md`. Don't invent. e.g. "Pillar 1 (Identity) → [flagship product] identities. Pillar 2 (Policy) → [platform product] attestations." (use the active company's real product names from the knowledge pack).
+- Card 7 How: match each pillar to a product capability from `product.md` (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`). Don't invent. e.g. "Pillar 1 (Identity) → [flagship product] identities. Pillar 2 (Policy) → [platform product] attestations." (use the active company's real product names from the knowledge pack).
 - The framework should feel like it was derived from first principles, not reverse-engineered from a product spec sheet. Write Card 2 (setup) before writing the pillars — the setup reveals why the old categories don't work, and the pillars are the new categories.
 - Good frameworks are named. If the topic warrants it, give the framework a proper name on Card 1: "The Agent Trust Stack." Naming it makes it quotable.
 

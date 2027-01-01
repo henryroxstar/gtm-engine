@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import subprocess
+import sys
+import textwrap
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
+from gtm_core.locks import profile_lock
 from gtm_core.signal_freshness import audit_signal_freshness, revalidate_profile_signals
 
 
@@ -178,3 +184,147 @@ def test_revalidate_profile_signals_routes_through_the_real_vocabulary_check(
     # Refused before the write — the file on disk is unchanged.
     unchanged = json.loads(latest_file.read_text(encoding="utf-8"))
     assert unchanged["items"][0]["verdict"] == "send"
+
+
+_TODAY = date(2026, 9, 18)
+
+
+def _seed_two_accounts(root: Path, profile: str) -> Path:
+    """A stale account the freshness pass rewrites and a second account a status write targets."""
+    folder = root / profile / "prospects"
+    folder.mkdir(parents=True)
+    latest = folder / "latest.json"
+    stale = (_TODAY - timedelta(days=300)).isoformat()
+    latest.write_text(
+        json.dumps(
+            {
+                "kind": "prospects",
+                "profile": profile,
+                "items": [
+                    {
+                        "company": "Acme Robotics",
+                        "domain": "acme.example",
+                        "signal_observed": stale,
+                        "verdict": "send",
+                        "status": "new",
+                    },
+                    {"company": "Widget Works", "domain": "widget.example", "status": "new"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return latest
+
+
+# A child that runs the freshness pass with a pause between its read and its write, so a second
+# writer can land inside that window. ``marker`` appears once the read is done.
+_SLOW_MUTATE = textwrap.dedent(
+    """
+    import sys, time
+    from datetime import date
+    from pathlib import Path
+    import gtm_core.signal_freshness as sf
+
+    root, profile, marker = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+    real_audit = sf.audit_signal_freshness
+
+    def audit_after_read(*a, **kw):
+        marker.write_text("read")
+        time.sleep(1.5)
+        return real_audit(*a, **kw)
+
+    sf.audit_signal_freshness = audit_after_read
+    sf.revalidate_profile_signals(profile, as_of=date(2026, 9, 18), content_root=root)
+    """
+)
+
+_SET_STATUS = textwrap.dedent(
+    """
+    import sys
+    from pathlib import Path
+    from gtm_core.prospects_state import set_status
+
+    set_status(sys.argv[2], {"d:widget.example": "do-not-contact"}, content_root=Path(sys.argv[1]))
+    """
+)
+
+_MUTATE = textwrap.dedent(
+    """
+    import sys
+    from datetime import date
+    from pathlib import Path
+    from gtm_core.signal_freshness import revalidate_profile_signals
+
+    revalidate_profile_signals(sys.argv[2], as_of=date(2026, 9, 18), content_root=Path(sys.argv[1]))
+    """
+)
+
+
+def test_two_writers_do_not_lose_an_update(tmp_path: Path) -> None:
+    """S4: an operator's do-not-contact landing between the freshness pass's read and its write
+    must survive. Two real processes: the pass is held between its read and its write, and the
+    status write starts inside that window."""
+    profile = "acme-tenant"
+    latest = _seed_two_accounts(tmp_path, profile)
+    marker = tmp_path / "read-done"
+
+    argv = [sys.executable, "-c", _SLOW_MUTATE, str(tmp_path), profile, str(marker)]
+    mutator = subprocess.Popen(argv)
+    try:
+        deadline = time.monotonic() + 30
+        while not marker.exists():
+            assert time.monotonic() < deadline, "the freshness pass never reached its read"
+            assert mutator.poll() is None, "the freshness pass exited before reading"
+            time.sleep(0.05)
+        status = subprocess.run(
+            [sys.executable, "-c", _SET_STATUS, str(tmp_path), profile], timeout=60, check=False
+        )
+        assert mutator.wait(timeout=60) == 0
+    finally:
+        mutator.kill()
+    assert status.returncode == 0
+
+    items = {i["company"]: i for i in json.loads(latest.read_text(encoding="utf-8"))["items"]}
+    assert items["Widget Works"]["status"] == "do-not-contact"
+    assert items["Acme Robotics"]["verdict"] == "re-angle"
+
+
+def test_runs_inside_a_profile_lock_holder_without_deadlock(tmp_path: Path) -> None:
+    """S4: the graph runner holds ``profile_lock`` for a whole run and the prospect CLIs run as its
+    children. A pass that asked for that lock would wait forever; it must finish."""
+    profile = "acme-tenant"
+    latest = _seed_two_accounts(tmp_path, profile)
+
+    with profile_lock(tmp_path, profile):
+        done = subprocess.run(
+            [sys.executable, "-c", _MUTATE, str(tmp_path), profile], timeout=20, check=False
+        )
+
+    assert done.returncode == 0
+    items = json.loads(latest.read_text(encoding="utf-8"))["items"]
+    assert items[0]["verdict"] == "re-angle"
+
+
+def test_mutation_takes_ledger_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """S4: the rewrite of latest.json runs inside ``ledger_lock`` for that file, and the write is
+    done before the lock is released."""
+    import gtm_core.signal_freshness as sf
+    from gtm_core.prospects_lock import ledger_lock as real_lock
+
+    profile = "acme-tenant"
+    latest = _seed_two_accounts(tmp_path, profile)
+    events: list[str] = []
+
+    def spy(ledger: Path, **kw: bool):
+        assert ledger == latest
+        with real_lock(ledger, **kw):
+            events.append("locked")
+            yield
+            events.append("unlocking")
+
+    monkeypatch.setattr(sf, "ledger_lock", contextlib.contextmanager(spy), raising=False)
+    revalidate_profile_signals(profile, as_of=_TODAY, content_root=tmp_path)
+
+    assert events == ["locked", "unlocking"]
+    assert json.loads(latest.read_text(encoding="utf-8"))["items"][0]["verdict"] == "re-angle"

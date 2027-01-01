@@ -12,10 +12,11 @@ import asyncio
 import html
 import logging
 
+import telegram
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ChatAction, ParseMode
 from telegram.ext import ContextTypes
 
-import telegram
 from agent import voice
 from agent.session import SessionStore
 from cockpit import epoch
@@ -26,9 +27,12 @@ from cockpit.gates import (
     _GATE_REPLY_SENTINEL,
     _VOICE_MODE_PREFIX,
 )
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 
 logger = logging.getLogger("cockpit.bot")
+
+# Strong references: the event loop keeps only weak ones to a running task, so a fire-and-forget
+# voice reply could be garbage-collected mid-synthesis (PI-R2.2). Retain until done, then discard.
+_background_tasks: set[asyncio.Task] = set()
 
 
 class VoiceModeHandlers(CockpitComponent):
@@ -88,7 +92,9 @@ class VoiceModeHandlers(CockpitComponent):
             return
         clean = accumulated.replace(_GATE_PLAN_SENTINEL, "").strip()
         if clean:
-            asyncio.create_task(self._send_voice_reply(chat_id, clean, context))
+            task = asyncio.create_task(self._send_voice_reply(chat_id, clean, context))
+            _background_tasks.add(task)
+            task.add_done_callback(_background_tasks.discard)
 
     _VOICE_MODE_LABELS = {
         "both": "📝🎙️ Text + voice",

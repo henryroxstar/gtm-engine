@@ -1,7 +1,7 @@
 """Manual, report-first PII retention sweep for prospecting state.
 
 Archives aged cleartext prospect exports and account files, and — only when asked — purges
-aged rows from the account ledger. **Nothing calls this module.** It is an operator's command:
+aged rows from the account ledger. **Nothing calls this archive command.** It is an operator's command:
 
     python -m gtm_core.retention_sweep --profile P              # a PLAN: prints, writes nothing
     python -m gtm_core.retention_sweep --profile P --apply      # acts, if every campaign is over
@@ -25,11 +25,18 @@ first version of this sweep would have destroyed something:
 * **A campaign's record is kept.** A roster export named by ANY manifest, finished or not, the
   files of an account in a live relationship, and (without ``--force``) the operator's
   unenrolled ``ready-to-load*.csv`` staging files are guarded rather than archived.
+* **A second product's exports are swept too** — ``prospects/by-product/<slug>/``, one level deep,
+  into ``archive/by-product/<slug>/``, under the same TTL and the same keep-rules.
 * **No symlink is followed**, every target is confined under the profile's own content tree,
   and the apply path holds the profile lock.
 
 "Archived" is not "erased": the gzip copies under ``prospects/.archive/`` are cleartext, and a
 purged ledger row survives in ``prospects/.snapshots/``. The report says so.
+
+**An archive keeps its source's age** (PRD-081 ``GE-R14``). The hosted retention limit
+(:mod:`gtm_core.retention_limit`) erases an archive copy by its modification time, so :func:`_archive`
+stamps the copy with its source's: the limit reaches the copy when it would have reached the original,
+not a year after it was archived. That pass erases rather than archives, and walks on its own.
 """
 
 from __future__ import annotations
@@ -37,6 +44,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import gzip
+import os
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -47,7 +55,7 @@ from typing import Any
 from gtm_core.confine import ConfinementError, confined_dir, confined_source_file
 from gtm_core.enrollment_gate import BLOCKED_ACCOUNT_STATUSES, DEFAULT_ENGAGED_STATUSES
 from gtm_core.locks import LockBusy, profile_lock
-from gtm_core.paths import resolve_content_root
+from gtm_core.paths import _safe_segment, resolve_content_root
 from gtm_core.prospect_paths import (
     accounts_dir,
     archive_dir,
@@ -196,10 +204,12 @@ def _archive(path: Path, dest_dir: Path, sweep: _Sweep) -> Path:
     dest_dir.mkdir(parents=True, exist_ok=True)
     stamp = sweep.now.strftime("%Y%m%d-%H%M%S")
     dest = dest_dir / f"{path.stem}-{stamp}{path.suffix}.gz"
+    source = path.lstat()
     # "x": two same-named exports (prospects/ and sequences/) archived in the same second
     # must not overwrite each other — the second fails, is reported, and keeps its original.
     with path.open("rb") as f_in, gzip.open(dest, "xb") as f_out:
         shutil.copyfileobj(f_in, f_out)
+    os.utime(dest, ns=(source.st_atime_ns, source.st_mtime_ns))  # the copy keeps its source's age
     path.unlink()
     return dest
 
@@ -218,17 +228,56 @@ def _process(path: Path, dest_dir: Path, bucket: list[Path], sweep: _Sweep, ttl:
         result.errors.append((path, str(err)))
 
 
+def _sweep_folder(folder: Path, arc_dir: Path, sweep: _Sweep, ttl_days: int) -> None:
+    """The CSVs directly in ``folder`` — one level, never a recursive walk."""
+    for path in sorted(folder.glob("*.csv")):
+        if _is_target_pii_file(path):
+            _process(path, arc_dir, sweep.result.archived, sweep, ttl_days)
+        else:
+            sweep.result.skipped.append((path, "protected or non-target"))
+
+
+def _sweep_by_product(sweep: _Sweep, ttl_days: int) -> None:
+    """A second product's exports (``prospects/by-product/<slug>/``), exactly one level deep.
+
+    ``prospects_import`` writes a second product's export ONLY there, so the top-level glob never
+    saw it and its cleartext PII sat past the TTL for ever. A directory is entered only when its
+    name is a safe segment and it is not a symlink; anything else is reported as skipped, never
+    followed. Each product archives into its own ``archive/by-product/<slug>/``, because the
+    archive name is ``<stem>-<second-stamp>`` and two products' same-named exports would collide.
+    """
+    base = prospects_dir(sweep.profile, sweep.content_root) / "by-product"
+    skipped = sweep.result.skipped
+    if base.is_symlink():
+        skipped.append((base, f"symlink ({base.name}) — never followed"))
+        return
+    if not base.is_dir():
+        return
+    arc_base = archive_dir(sweep.profile, sweep.content_root) / "by-product"
+    for child in sorted(base.iterdir()):
+        if child.is_symlink():
+            skipped.append((child, f"symlink ({child.name}) — never followed"))
+            continue
+        if not child.is_dir():
+            continue
+        try:
+            _safe_segment(child.name, "product")
+        except ValueError:
+            skipped.append((child, f"unsafe product folder name ({child.name!r}) — not walked"))
+            continue
+        _sweep_folder(child, arc_base / child.name, sweep, ttl_days)
+        for deeper in sorted(p for p in child.iterdir() if p.is_dir() or p.is_symlink()):
+            skipped.append((deeper, "nested below a product folder — walked one level only"))
+
+
 def _sweep_exports(sweep: _Sweep, ttl_days: int) -> None:
     arc_dir = archive_dir(sweep.profile, sweep.content_root)
     for folder in (
         prospects_dir(sweep.profile, sweep.content_root),
         sequences_dir(sweep.profile, sweep.content_root),
     ):
-        for path in sorted(folder.glob("*.csv")):
-            if _is_target_pii_file(path):
-                _process(path, arc_dir, sweep.result.archived, sweep, ttl_days)
-            else:
-                sweep.result.skipped.append((path, "protected or non-target"))
+        _sweep_folder(folder, arc_dir, sweep, ttl_days)
+    _sweep_by_product(sweep, ttl_days)
 
 
 def _engaged_folders(sweep: _Sweep) -> dict[str, str]:

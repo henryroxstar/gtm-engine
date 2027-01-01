@@ -487,3 +487,152 @@ def test_malformed_active_profile_marker_is_not_swallowed(
 
     with pytest.raises(ValueError):
         get_latest_capture("https://halden.example/news/series-b")
+
+
+def test_a_capture_filed_during_a_prune_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """LW-T5a (PRD-091 LW-R5 row 10): store_capture during prune waits on the index lock and survives."""
+    import threading
+
+    from gtm_core import signal_sources
+
+    old_url = "https://example.com/old"
+    new_url = "https://example.com/new"
+    store_capture(
+        old_url,
+        "Old page content.",
+        sources_dir=tmp_path,
+        fetched_at="2026-01-01T08:00:00+00:00",
+    )
+
+    real_read = signal_sources._read_index_entries
+    capture_thread: list[threading.Thread] = []
+    capture_sha: list[str] = []
+
+    def hooked_read(dir_path: Path) -> list[dict]:
+        entries = real_read(dir_path)
+        t = threading.Thread(
+            target=lambda: capture_sha.append(
+                store_capture(
+                    new_url,
+                    "Fresh concurrent capture.",
+                    sources_dir=tmp_path,
+                    fetched_at="2026-09-20T08:00:00+00:00",
+                )
+            )
+        )
+        capture_thread.append(t)
+        t.start()
+        t.join(timeout=0.5)
+        return entries
+
+    monkeypatch.setattr(signal_sources, "_read_index_entries", hooked_read)
+    prune(
+        sources_dir=tmp_path,
+        older_than_days=30,
+        as_of=datetime.date(2026, 9, 25),
+        apply=True,
+    )
+    assert capture_thread
+    capture_thread[0].join(timeout=5)
+    assert len(capture_sha) == 1
+
+    index_rows = [
+        json.loads(line)
+        for line in (tmp_path / "index.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    sources_rows = [
+        json.loads(line)
+        for line in (tmp_path / "sources.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert [r["url_norm"] for r in index_rows] == [new_url]
+    assert [r["url_norm"] for r in sources_rows] == [new_url]
+    assert (tmp_path / f"{capture_sha[0]}.txt").is_file()
+
+
+def test_a_crash_mid_prune_leaves_the_old_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """LW-T5b (PRD-091 LW-R5 row 10): atomic_write_text crash leaves index.jsonl and sources.jsonl intact."""
+    from gtm_core import fsio
+
+    store_capture(
+        "https://example.com/old",
+        "Old page content.",
+        sources_dir=tmp_path,
+        fetched_at="2026-01-01T08:00:00+00:00",
+    )
+    store_capture(
+        "https://example.com/keep",
+        "Recent page content.",
+        sources_dir=tmp_path,
+        fetched_at="2026-09-20T08:00:00+00:00",
+    )
+    old_index = (tmp_path / "index.jsonl").read_bytes()
+    old_sources = (tmp_path / "sources.jsonl").read_bytes()
+
+    def boom(_src, _dst):
+        raise OSError("crash during replace")
+
+    monkeypatch.setattr(fsio.os, "replace", boom)
+    with pytest.raises(OSError, match="crash during replace"):
+        prune(
+            sources_dir=tmp_path,
+            older_than_days=30,
+            as_of=datetime.date(2026, 9, 25),
+            apply=True,
+        )
+    assert (tmp_path / "index.jsonl").read_bytes() == old_index
+    assert (tmp_path / "sources.jsonl").read_bytes() == old_sources
+
+
+def test_prune_without_age_on_sources_only_dir_keeps_captures_readable(tmp_path: Path) -> None:
+    """prune(apply=True, older_than_days=None) creates an empty index.jsonl under held();
+    capture_index.index_path() must still fall back to legacy sources.jsonl so captures stay readable.
+    """
+    from gtm_core.capture_index import read_tolerant
+
+    sha = hashlib.sha256(b"Legacy body").hexdigest()
+    (tmp_path / f"{sha}.txt").write_text("Legacy body", encoding="utf-8")
+    row = {
+        "url": "https://example.com/legacy",
+        "url_norm": "https://example.com/legacy",
+        "sha256": sha,
+        "tool": "firecrawl",
+        "fetched_at": "2026-09-20T08:00:00+00:00",
+    }
+    (tmp_path / "sources.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+    prune(sources_dir=tmp_path, older_than_days=None, apply=True)
+
+    entries, problems = read_tolerant(tmp_path)
+    assert problems == []
+    assert [e["url_norm"] for e in entries] == ["https://example.com/legacy"]
+    assert get_latest_capture("https://example.com/legacy", sources_dir=tmp_path) is not None
+
+
+@pytest.mark.parametrize("sep", ["\u2028", "\u2029"], ids=["U+2028", "U+2029"])
+def test_raw_unicode_line_separator_in_index_does_not_break_readers(
+    tmp_path: Path, sep: str
+) -> None:
+    """Raw U+2028/U+2029 inside index.jsonl must not split a record in strict or tolerant readers."""
+    from gtm_core import signal_sources
+    from gtm_core.capture_index import filed_just_now, read_tolerant
+
+    entry = {
+        "url_norm": "https://example.com/page",
+        "fetched_at": "2026-09-20T08:00:00Z",
+        "sha256": "a" * 64,
+        "tool": f"fire{sep}crawl",
+    }
+    index_file = tmp_path / "index.jsonl"
+    index_file.write_text(json.dumps(entry, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    assert signal_sources._read_index_entries(tmp_path) == [entry]
+    entries, problems = read_tolerant(tmp_path)
+    assert entries == [entry]
+    assert problems == []
+    assert filed_just_now(index_file, entry["url_norm"], entry["sha256"], "2026-09-20T08:00:30Z")

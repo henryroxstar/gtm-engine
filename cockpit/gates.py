@@ -17,10 +17,12 @@ import json
 import logging
 from datetime import UTC, datetime
 
+import telegram
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
-import telegram
+from agent.gate1_buttons import GATE1_CRON_PREFIX
 from agent.gate_actions import latest_plan_draft
 from agent.ledgers import Ledgers
 from agent.publish import (
@@ -35,12 +37,11 @@ from agent.reply import content_hash as reply_content_hash
 from agent.reply import parse_reply_block, validate_reply
 from cockpit import copy, epoch
 from cockpit.base import CockpitComponent
+from cockpit.cron_gate1 import bind_cron_gate1
 from cockpit.limits import _TELEGRAM_MSG_LIMIT
 from gtm_core.outcomes import append_outcome
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 
 logger = logging.getLogger("cockpit.bot")
-
 # --------------------------------------------------------------------------- #
 # Gate 1 (content-plan approval) — conversational gate
 # --------------------------------------------------------------------------- #
@@ -50,11 +51,9 @@ logger = logging.getLogger("cockpit.bot")
 # follow-up prompt into the SAME persistent session (the brain still remembers
 # the draft it just proposed) — no SDK permission-callback machinery needed.
 _GATE_PLAN_SENTINEL = "⟦GATE:plan⟧"
-
 _GATE_PLAN_APPROVE = "gate:plan:approve"
 _GATE_PLAN_EDIT = "gate:plan:edit"
 _GATE_PLAN_REJECT = "gate:plan:reject"
-
 # Follow-up prompts injected on a button press. The brain resolves "the active
 # profile" / the ISO week from its system prompt + the conversation context.
 _APPROVE_DIRECTIVE = (
@@ -86,7 +85,6 @@ _EDIT_DIRECTIVE = (
     "then re-present the plan for approval ending with the gate marker line exactly: "
     f"{_GATE_PLAN_SENTINEL}\n\nEdit notes: {{edit_notes}}"
 )
-
 # --------------------------------------------------------------------------- #
 # Gate 2 (publish) — the ONLY outbound-posting path
 # --------------------------------------------------------------------------- #
@@ -414,7 +412,7 @@ class GateHandlers(CockpitComponent):
         )
         self._root._restart.record_presented("reply", token, chat_id, profile, sent)
 
-    async def on_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def on_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:  # noqa: C901, PLR0912  # one dispatcher per wire prefix; spike D-7 added g1:
         """Drive the Gate-1 round-trip from an inline-keyboard press.
 
         Always ``answer()`` the callback first so Telegram clears the button's
@@ -434,6 +432,12 @@ class GateHandlers(CockpitComponent):
         chat_id = update.effective_chat.id  # type: ignore[union-attr]
         header = f"[{self.store.active_profile(chat_id)}] "
         data = query.data
+        cron_note = ""
+        if data and data.startswith(GATE1_CRON_PREFIX):  # spike D-7: bind the run, fall through
+            if (bound := await bind_cron_gate1(self, query, chat_id, data)) is None:
+                return
+            op, cron_note = bound
+            data = _GATE_PLAN_APPROVE if op == "ok" else _GATE_PLAN_REJECT
 
         if data and data.startswith(_VOICE_MODE_PREFIX):
             await self._root._voice_mode._set_voice_mode(
@@ -453,19 +457,54 @@ class GateHandlers(CockpitComponent):
             await self._cancel_reply(query, header, data[len(_REPLY_NO_PREFIX) :])
         elif data == _GATE_PLAN_APPROVE:
             self._root._restart.clear_presented("plan", str(chat_id))
-            self._pending_gate_run_id.pop(chat_id, None)
-            profile = self.store.active_profile(chat_id)
-            directive = (
-                _APPROVE_DIRECTIVE_RENDER
-                if _draft_has_reel(self.cfg, profile)
-                else _APPROVE_DIRECTIVE
+            pending_run, profile = (
+                self._pending_gate_run_id.pop(chat_id, None),
+                self.store.active_profile(chat_id),
             )
-            await self._run_gate_directive(query, chat_id, header, directive)
+            approved = False
+            if pending_run is not None:
+                from gtm_core.paths import resolve_content_root
+                from gtm_core.style_override import approve_for_run
+
+                c_root = getattr(getattr(self, "cfg", None), "content_root", None)
+                r_dir = (c_root or resolve_content_root()) / profile / "video" / "remix"
+                for p in sorted(r_dir.glob("*/style-override.json")) if r_dir.is_dir() else ():
+                    try:
+                        doc = json.loads(p.read_text(encoding="utf-8"))
+                        if (
+                            doc.get("status") == "requested"
+                            and doc.get("run_id") == pending_run
+                            and doc.get("plan_sha256")
+                        ):
+                            approved = (
+                                approve_for_run(
+                                    pending_run,
+                                    profile=profile,
+                                    approved_by=f"telegram:{chat_id}",
+                                    plan_sha256=doc["plan_sha256"],
+                                    content_root=c_root,
+                                )
+                                is not None
+                            )
+                            if approved:
+                                break
+                    except Exception:  # nosec B110
+                        pass
+            directive = (
+                "Approved. Style override approved for this remix run. Proceed with remix script."
+                if approved
+                else (
+                    _APPROVE_DIRECTIVE_RENDER
+                    if _draft_has_reel(self.cfg, profile)
+                    else _APPROVE_DIRECTIVE
+                )
+            )
+            await self._run_gate_directive(query, chat_id, header, directive + cron_note)
         elif data == _GATE_PLAN_REJECT:
             self._root._restart.clear_presented("plan", str(chat_id))
             self._pending_gate_run_id.pop(chat_id, None)
             self._awaiting_edit.pop(chat_id, None)  # cancel any pending edit
-            await self._run_gate_directive(query, chat_id, header, _REJECT_DIRECTIVE)
+            await self._run_gate_directive(query, chat_id, header, _REJECT_DIRECTIVE + cron_note)
         elif data == _GATE_PLAN_EDIT:
             # Park the chat: the next text message is the edit notes (see on_text).
             self._awaiting_edit[chat_id] = True

@@ -1,0 +1,15 @@
+{
+  "profile": "oneprod",
+  "run_id": "run-20260901-000000-aaaaaa",
+  "mode": "full",
+  "started_at": "2026-09-01T00:00:00+00:00",
+  "completed_at": null,
+  "stages": {
+    "init": {"status": "completed", "started_at": "2026-09-01T00:00:00+00:00", "completed_at": "2026-09-01T00:00:10+00:00", "metrics": {"connectors": {"vibe": "ok"}}, "error": null},
+    "discovery": {"status": "completed", "started_at": "2026-09-01T00:00:10+00:00", "completed_at": "2026-09-01T00:02:10+00:00", "metrics": {"accounts_discovered": 20}, "error": null},
+    "signal_hunt": {"status": "running", "started_at": "2026-09-01T00:02:10+00:00", "completed_at": null, "metrics": {}, "error": null},
+    "gate_score": {"status": "failed", "started_at": "2026-09-01T00:02:20+00:00", "completed_at": "2026-09-01T00:02:50+00:00", "metrics": {"accounts_gated": 15, "accounts_dropped": 5}, "error": "gate crashed"},
+    "enrichment": {"status": "pending", "started_at": null, "completed_at": null, "metrics": {}, "error": null},
+    "output": {"status": "pending", "started_at": null, "completed_at": null, "metrics": {}, "error": null}
+  }
+}

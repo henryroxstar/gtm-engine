@@ -34,10 +34,14 @@ import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import cast
+
+from gtm_core.paths import PathConfig
 
 from .graph import Graph, linear_graph
 from .ledgers import Ledgers
 from .locks import profile_lock
+from .node_time_limit import resolve_node_time_limit_s
 
 # Canonical stage order (Phase-1 vertical slice). The runner is authoritative on order;
 # the manifest is the status record.
@@ -56,6 +60,11 @@ AWAITING_APPROVAL = "awaiting_approval"  # runner-internal; persisted as the sta
 
 #: Statuses that count as "this stage is finished, move on" when computing the resume point.
 _COMPLETE = frozenset({OK, SKIPPED})
+
+#: How long an ended node (time limit or cancel, C23) gets to honour its cancellation before the
+#: runner stops waiting and frees the slot anyway. A transport that swallows ``CancelledError``
+#: must not be able to defeat the limit by ignoring it; the orphaned task is detached, not awaited.
+_CANCEL_GRACE_S = 5.0
 
 
 def _utc_now_iso() -> str:
@@ -79,8 +88,10 @@ class StageOutcome:
     # ``FAILED``; it lets the backend report ``input_required`` instead of a generic ``node_failed``.
     needs_input: bool = False
     # A typed reason the backend reports as the run's ``error_code`` in place of ``node_failed``
-    # (today only ``contacts_unavailable``). ``None`` leaves the backend's own mapping in charge.
+    # (``contacts_unavailable``, ``outputs_missing``). ``None`` leaves the backend's own mapping in charge.
     error_code: str | None = None
+    # PRD-102 ER-R1.2/ER-R5.2: per-node execution telemetry persisted to run_nodes.
+    telemetry: dict[str, object] | None = None
 
 
 # executor(stage_name, manifest) -> StageOutcome
@@ -168,32 +179,9 @@ def reset_from_node(graph: Graph, manifest: dict, node_id: str) -> list[str]:
     ``_stage_entry`` silently APPENDS an unknown stage name rather than erroring, so a typo
     would otherwise create a phantom node and quietly reset nothing.
     """
-    graph.node(node_id)  # KeyError on a typo, before mutating anything
+    from .pipeline_stage_io import reset_from_node as _reset
 
-    children: dict[str, list[str]] = {n.id: [] for n in graph.nodes}
-    for n in graph.nodes:
-        for dep in n.depends_on:
-            children[dep].append(n.id)
-
-    doomed: set[str] = set()
-    stack = [node_id]
-    while stack:
-        current = stack.pop()
-        if current in doomed:
-            continue
-        doomed.add(current)
-        stack.extend(children.get(current, ()))
-
-    ordered = [n.id for n in graph.nodes if n.id in doomed]
-    by_name = {s.get("name"): s for s in manifest.get("stages", []) if isinstance(s, dict)}
-    for name in ordered:
-        entry = by_name.get(name)
-        if entry is None:
-            continue  # never ran (e.g. graph grew since) — nothing to reset
-        entry["status"] = PENDING
-        for detail in ("started", "ended", "error", "outputs"):
-            entry.pop(detail, None)
-    return ordered
+    return _reset(graph, manifest, node_id)
 
 
 def terminal_status(manifest: dict) -> str:
@@ -211,6 +199,27 @@ def terminal_status(manifest: dict) -> str:
     if AWAITING_APPROVAL in statuses:
         return AWAITING_APPROVAL
     return OK
+
+
+def _swallow(task: asyncio.Future) -> None:
+    """Retrieve a detached task's result so asyncio never logs it as "never retrieved"."""
+    if not task.cancelled():
+        task.exception()
+
+
+async def _end_task(task: asyncio.Future) -> None:
+    """Cancel an in-flight node task and wait at most :data:`_CANCEL_GRACE_S` for it to end.
+
+    A task that honours cancellation ends inside the grace and its ``CancelledError`` is absorbed
+    here. One that ignores it (a transport that catches ``CancelledError``) is detached with its
+    outcome swallowed: the slot is freed regardless, which is the whole point of the limit.
+    """
+    task.cancel()
+    done, _ = await asyncio.wait({task}, timeout=_CANCEL_GRACE_S)
+    if task in done:
+        _swallow(task)
+    else:
+        task.add_done_callback(_swallow)
 
 
 @dataclass
@@ -238,17 +247,31 @@ class PipelineRunner:
     ledgers: Ledgers = field(default=None)  # type: ignore[assignment]
     budget_ok: Callable[[], Awaitable[bool]] | None = None
     on_node: Callable[[str, str, dict], Awaitable[None]] | None = None
+    #: Wall-clock seconds one node may run (C23). ``None`` reads the profile's ``node_time_limit_s``
+    #: through :func:`agent.node_time_limit.resolve_node_time_limit_s` (default 1800, never unlimited).
+    node_time_limit_s: float | None = None
+    #: Set by whoever owns the run's cancel (the backend's cancel tick for a pack run, C23): every
+    #: node in flight is ended at once with ``error = "canceled"``, not only the next batch refused.
+    cancel_event: asyncio.Event | None = None
+    #: Optional async phase observer ``(node_id, phase)`` fired e.g. on ``waiting_lock`` contention.
+    on_phase: Callable[[str, str], Awaitable[None]] | None = None
 
     def __post_init__(self) -> None:
         if self.ledgers is None:
             self.ledgers = Ledgers(self.cfg, self.profile)
+        if self.node_time_limit_s is None:
+            self.node_time_limit_s = resolve_node_time_limit_s(self.cfg, self.profile)
 
     async def _notify_node(self, name: str, entry: dict) -> None:
-        """Invoke the observer, containing any failure (observer bugs never fail runs)."""
+        """Invoke the observer, containing any failure (observer bugs never fail runs) except lost claims."""
         if self.on_node is None:
             return
+        from gtm_core.runtime_state import RunClaimLostError
+
         try:
             await self.on_node(name, entry.get("status", ""), entry)
+        except RunClaimLostError:
+            raise
         except Exception:  # noqa: BLE001 — observer failures are deliberately contained
             pass  # nosec B110 — intentional best-effort swallow
 
@@ -283,8 +306,10 @@ class PipelineRunner:
         A frontier with more than one runnable node (a fan-out) is dispatched **concurrently**
         via ``asyncio.gather`` — every node in the batch is marked ``RUNNING`` and persisted
         *before* any of them is dispatched, and the whole batch always runs to completion
-        (never cancelled mid-flight — an in-flight paid call finishes rather than being
-        abandoned). The run stops — persisting state — once the batch completes, if ANY node
+        (never cancelled mid-flight by a sibling's gate or failure — an in-flight paid call
+        finishes rather than being abandoned; the two things that DO end a node in flight are
+        its own ``node_time_limit_s`` and a set ``cancel_event``, both C23 — see
+        :meth:`_run_node`). The run stops — persisting state — once the batch completes, if ANY node
         in it ``FAILED`` (surface, don't barrel on) or returned ``AWAITING_APPROVAL`` (a human
         gate); a frontier of exactly one node behaves identically to the pre-E-4 sequential
         runner (this is what the differential/equivalence tests pin). The whole run is
@@ -292,13 +317,27 @@ class PipelineRunner:
         duration — concurrent nodes in a batch run under that same single lock, never a
         second one.
         """
-        content_root = self.cfg.content_root
-        # Acquire the cross-process flock OFF the event loop: a blocking acquire under
-        # contention would stall every coroutine in the process (the backend serves many
-        # workspaces on one loop). Release is O(1) and stays inline. The lock's hold
-        # semantics are unchanged — one profile, one run, whole call.
-        lock = profile_lock(content_root, self.profile)
-        await asyncio.to_thread(lock.__enter__)
+        content_root = cast("PathConfig", self.cfg).content_root
+        from .pipeline_stage_io import acquire_profile_lock_cancellable, mark_lock_wait_cancelled
+
+        first_node = (
+            runnable_frontier(self.graph, manifest)[0]
+            if manifest and runnable_frontier(self.graph, manifest)
+            else None
+        ) or (self.graph.nodes[0].id if self.graph.nodes else "")
+        phase_cb = self.on_phase
+        on_waiting = (
+            (lambda: phase_cb(first_node, "waiting_lock")) if (phase_cb and first_node) else None
+        )
+        lock, lock_cancelled = await acquire_profile_lock_cancellable(
+            profile_lock,
+            content_root,
+            self.profile,
+            cancel_event=self.cancel_event,
+            on_waiting=on_waiting,
+        )
+        if lock_cancelled:
+            return mark_lock_wait_cancelled(manifest, run_id, trigger, self.profile, self.graph)
         try:
             if manifest is None:
                 manifest = self._load_or_create(run_id, trigger)
@@ -323,17 +362,20 @@ class PipelineRunner:
                 if not batch_allowed:
                     from gtm_core import budget_status
 
+                    # A guard that stopped the run for another reason (the company was deleted) says so.
+                    refusal = getattr(self.budget_ok, "refusal", None)
+                    stopped_for = refusal() if callable(refusal) else None
                     sentence = budget_status.render(
                         budget_status.status(
                             self.profile,
-                            content_root=self.cfg.content_root,
-                            profiles_root=self.cfg.profiles_root,
+                            content_root=cast("PathConfig", self.cfg).content_root,
+                            profiles_root=cast("PathConfig", self.cfg).profiles_root,
                         )
                     )
                     entry = self._stage_entry(manifest, frontier[0])
                     entry["status"] = FAILED
                     entry["ended"] = _utc_now_iso()
-                    entry["error"] = (
+                    entry["error"] = stopped_for or (
                         f"monthly cost cap reached ({sentence}) — run aborted before any paid call"
                     )
                     self._persist(manifest)
@@ -358,7 +400,8 @@ class PipelineRunner:
                 if any(entry["status"] in (FAILED, AWAITING_APPROVAL) for _, entry in batch):
                     return manifest
         finally:
-            lock.__exit__(None, None, None)
+            if lock is not None:
+                lock.__exit__(None, None, None)
 
     async def _run_node(
         self, name: str, entry: dict, manifest: dict, executor: StageExecutor
@@ -367,15 +410,60 @@ class PipelineRunner:
 
         Never raises — a stage crash becomes a ``FAILED`` entry, not a runner crash, exactly
         as the pre-E-4 single-node path behaved.
+
+        Two things end a node from outside (C23, PRD-080 BL-R16, finding N-08). A **wall-clock**
+        limit, ``node_time_limit_s``: a node is one SDK turn and a tool call inside it can hang
+        (an MCP server that never answers), spending nothing — so no cost cap sees it — while it
+        holds its concurrency slot under the profile lock for as long as the worker lives; wall
+        time is the one bound that holds whatever the node is waiting on, and overrunning it is
+        ``FAILED`` with ``error = "node_time_limit: <N>s"``. And ``cancel_event``: a cancel
+        request on the run ends the node in flight now, ``FAILED`` with ``error = "canceled"``,
+        instead of waiting for it to finish on its own. Either way the slot is freed the way a
+        crash frees it, and the task that was ended gets :data:`_CANCEL_GRACE_S` to honour its
+        cancellation before it is detached. An outer cancellation of the runner itself
+        (``cancel_workspace_tasks``) still ends the node and propagates, as before.
         """
-        try:
-            outcome = await executor(name, manifest)
-        except Exception as exc:  # noqa: BLE001 — a stage crash is a failed stage, not a runner crash
+
+        async def _fail(error: str) -> None:
             entry["status"] = FAILED
             entry["ended"] = _utc_now_iso()
-            entry["error"] = f"{type(exc).__name__}: {exc}"
+            entry["error"] = error
             self._persist(manifest)
             await self._notify_node(name, entry)
+
+        try:
+            task = asyncio.ensure_future(executor(name, manifest))
+        except Exception as exc:  # noqa: BLE001 — a stage crash is a failed stage, not a runner crash
+            await _fail(f"{type(exc).__name__}: {exc}")
+            return
+        waiters: set[asyncio.Future] = {task}
+        cancel_waiter: asyncio.Future | None = None
+        if self.cancel_event is not None:
+            cancel_waiter = asyncio.ensure_future(self.cancel_event.wait())
+            waiters.add(cancel_waiter)
+        try:
+            done, _ = await asyncio.wait(
+                waiters, timeout=self.node_time_limit_s, return_when=asyncio.FIRST_COMPLETED
+            )
+        except asyncio.CancelledError:
+            await _end_task(task)
+            raise
+        finally:
+            if cancel_waiter is not None:
+                cancel_waiter.cancel()
+
+        if task not in done:
+            await _end_task(task)
+            if cancel_waiter is not None and cancel_waiter in done:
+                await _fail("canceled")
+            else:
+                await _fail(f"node_time_limit: {self.node_time_limit_s:g}s")
+            return
+
+        try:
+            outcome = task.result()
+        except Exception as exc:  # noqa: BLE001 — a stage crash is a failed stage, not a runner crash
+            await _fail(f"{type(exc).__name__}: {exc}")
             return
 
         entry["status"] = outcome.status
@@ -392,14 +480,14 @@ class PipelineRunner:
         # The stage's accumulated text rides to the observer IN MEMORY only — set
         # after persist, popped after notify — so the on-disk manifest stays lean
         # and schema-shaped while the backend can still build content blocks.
+        notify_entry = {**entry, **(outcome.telemetry or {})}
         if outcome.text:
-            entry["text"] = outcome.text
-        await self._notify_node(name, entry)
-        entry.pop("text", None)
+            notify_entry["text"] = outcome.text
+        await self._notify_node(name, notify_entry)
 
     def _load_or_create(self, run_id: str, trigger: str) -> dict:
         """Load an existing manifest for ``run_id``, or create a fresh one."""
-        path = self.cfg.content_root / self.profile / "runs" / f"{run_id}.json"
+        path = cast("PathConfig", self.cfg).content_root / self.profile / "runs" / f"{run_id}.json"
         if path.is_file():
             import json
 

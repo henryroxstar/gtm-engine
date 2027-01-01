@@ -33,6 +33,14 @@ from tests.test_email_campaign_dashboard import _seed
 
 _CARD = re.compile(r'<div class="card" id="stale-banner"[^>]*>.*?</div>', re.S)
 _SCRIPT = re.compile(r"<script data-stale-banner>(.*?)</script>", re.S)
+_BUILT = re.compile(r"Page built (\d{4}-\d{2}-\d{2})")
+
+
+def _search(pattern: re.Pattern[str], text: str) -> re.Match[str]:
+    m = pattern.search(text)
+    assert m is not None, f"pattern {pattern.pattern!r} not found"
+    return m
+
 
 _DRIVER = r"""
 const fs = require('node:fs'); const vm = require('node:vm');
@@ -112,6 +120,7 @@ def _banner_for(fetched: str) -> str:
     names so it is dated and inside the limit — a fixed historic stamp, never the wall clock, so
     these cases cannot drift as real time passes."""
     instant = health._parse_fetched(fetched)
+    assert instant is not None, f"unparseable fetched stamp: {fetched!r}"
     figures = health.figures_state(
         {"snapshot": {"fetched": fetched}, "sequences": [{"id": "S1"}]},
         instant + timedelta(hours=1),
@@ -123,7 +132,9 @@ def _banner_for(fetched: str) -> str:
 
 def _after(fetched: str, **delta) -> str:
     """The instant ``delta`` after the instant ``fetched`` names (whatever zone it was written in)."""
-    return _iso(health._parse_fetched(fetched) + timedelta(**delta))
+    instant = health._parse_fetched(fetched)
+    assert instant is not None, f"unparseable fetched stamp: {fetched!r}"
+    return _iso(instant + timedelta(**delta))
 
 
 def _at(day: str, plus_hours: float) -> str:
@@ -133,12 +144,12 @@ def _at(day: str, plus_hours: float) -> str:
 
 def test_the_card_is_emitted_hidden_and_carries_the_figures_instant_not_the_build_date(tmp_path):
     page, day = _fresh_page(tmp_path)
-    card = _CARD.search(page).group(0)
+    card = _search(_CARD, page).group(0)
     attrs = _attrs(card)
     assert attrs["data-figures"] == f"{day}T00:00:00Z"  # a bare date is its UTC midnight
     assert attrs["data-limit"] == str(FIGURES_MAX_AGE_DAYS)
     assert " hidden" in card.split(">", 1)[0], "a static capture must show nothing"
-    built = re.search(r"Page built (\d{4}-\d{2}-\d{2})", page).group(1)
+    built = _search(_BUILT, page).group(1)
     assert built != day, "fixture must tell the build date from the figures date"
     assert built not in card
 
@@ -174,7 +185,7 @@ def test_the_count_is_whole_days_rounded_down_never_up(tmp_path):
 
 def test_a_page_built_fresh_and_opened_a_week_later_shows_the_banner(tmp_path):
     page, day = _fresh_page(tmp_path, days_old=5)
-    built = re.search(r"Page built (\d{4}-\d{2}-\d{2})", page).group(1)
+    built = _search(_BUILT, page).group(1)
     opened = _at(built, 24 * 8)
     assert _run(page, opened)["shown"] is True
     assert _run(page, _at(built, 1))["shown"] is False
@@ -200,7 +211,7 @@ def test_a_page_built_fresh_and_opened_a_week_later_shows_the_banner(tmp_path):
 )
 def test_an_unreadable_figures_date_fails_closed(tmp_path, bad):
     page, day = _fresh_page(tmp_path)
-    attrs = {**_attrs(_CARD.search(page).group(0)), "data-figures": bad}
+    attrs = {**_attrs(_search(_CARD, page).group(0)), "data-figures": bad}
     got = _run(page, _at(day, 24), attrs=attrs)
     assert got["shown"] is True and got["unknown"] is True and got["known"] is False
     assert got["age"] == ""
@@ -209,14 +220,14 @@ def test_an_unreadable_figures_date_fails_closed(tmp_path, bad):
 @pytest.mark.parametrize("bad", ["", "seven", "-1", "7.5"])
 def test_an_unreadable_limit_fails_closed(tmp_path, bad):
     page, day = _fresh_page(tmp_path)
-    attrs = {**_attrs(_CARD.search(page).group(0)), "data-limit": bad}
+    attrs = {**_attrs(_search(_CARD, page).group(0)), "data-limit": bad}
     got = _run(page, _at(day, 24), attrs=attrs)
     assert got["shown"] is True and got["unknown"] is True
 
 
 def test_a_missing_attribute_fails_closed(tmp_path):
     page, day = _fresh_page(tmp_path)
-    attrs = _attrs(_CARD.search(page).group(0))
+    attrs = _attrs(_search(_CARD, page).group(0))
     del attrs["data-figures"]
     assert _run(page, _at(day, 24), attrs=attrs)["unknown"] is True
 
@@ -232,7 +243,7 @@ def test_a_figures_date_in_the_future_fails_closed(tmp_path):
 
 def test_the_script_does_nothing_when_the_card_is_absent(tmp_path):
     page, day = _fresh_page(tmp_path)
-    script = _SCRIPT.search(page).group(1)
+    script = _search(_SCRIPT, page).group(1)
     probe = (
         "const vm = require('node:vm');"
         f"vm.runInNewContext({json.dumps(script)}, {{document: {{getElementById: () => null}}, Date}});"
@@ -254,7 +265,7 @@ def test_the_script_writes_numbers_and_unhides_but_ships_no_prose():
 
 def test_the_card_says_what_the_reader_should_do_and_names_the_date(tmp_path):
     page, day = _fresh_page(tmp_path)
-    card = _CARD.search(page).group(0)
+    card = _search(_CARD, page).group(0)
     text = re.sub(r"<[^>]+>", " ", card)
     assert day in text
     assert "Ask for the latest before relying on it" in text
@@ -344,23 +355,23 @@ _FETCHED = "2026-09-25T20:00:00Z"
 
 
 def _text(page: str) -> str:
-    card = _CARD.search(page).group(0)
+    card = _search(_CARD, page).group(0)
     return re.sub(r"<[^>]+>", " ", card)
 
 
 def test_a_timestamp_is_carried_as_its_exact_instant_in_utc():
     """Mutation caught: writing ``fig["date"]`` into ``data-figures`` again."""
-    assert _attrs(_CARD.search(_banner_for(_FETCHED)).group(0))["data-figures"] == _FETCHED
+    assert _attrs(_search(_CARD, _banner_for(_FETCHED)).group(0))["data-figures"] == _FETCHED
     assert (
-        _attrs(_CARD.search(_banner_for("2026-09-25T20:00:00+08:00")).group(0))["data-figures"]
+        _attrs(_search(_CARD, _banner_for("2026-09-25T20:00:00+08:00")).group(0))["data-figures"]
         == "2026-09-25T12:00:00Z"
     )
     assert (
-        _attrs(_CARD.search(_banner_for("2026-09-25T20:00:00-05:00")).group(0))["data-figures"]
+        _attrs(_search(_CARD, _banner_for("2026-09-25T20:00:00-05:00")).group(0))["data-figures"]
         == "2026-09-26T01:00:00Z"
     )
     assert (
-        _attrs(_CARD.search(_banner_for("2026-09-25T20:00:00.250Z")).group(0))["data-figures"]
+        _attrs(_search(_CARD, _banner_for("2026-09-25T20:00:00.250Z")).group(0))["data-figures"]
         == "2026-09-25T20:00:00.250Z"
     )
 
@@ -370,7 +381,7 @@ def test_the_card_still_prints_the_iso_date_of_the_stamp_not_the_instant():
     calendar day): `+14:00` on the 25th is the 24th in UTC, and the card must say the 25th."""
     page = _banner_for("2026-09-25T00:30:00+14:00")
     assert "from 2026-09-25," in _text(page)
-    assert _attrs(_CARD.search(page).group(0))["data-figures"] == "2026-09-24T10:30:00Z"
+    assert _attrs(_search(_CARD, page).group(0))["data-figures"] == "2026-09-24T10:30:00Z"
 
 
 def test_the_b05_case_a_z_timestamp_at_6_58_days_stays_hidden():
@@ -378,7 +389,8 @@ def test_the_b05_case_a_z_timestamp_at_6_58_days_stays_hidden():
     days ago". Mutation caught: any return to measuring from the date's midnight."""
     page = _banner_for(_FETCHED)
     now = "2026-10-02T10:00:00.000Z"
-    assert health._figures_age_exact_days(_FETCHED, datetime(2026, 10, 2, 10, tzinfo=UTC)) < 7
+    exact = health._figures_age_exact_days(_FETCHED, datetime(2026, 10, 2, 10, tzinfo=UTC))
+    assert exact is not None and exact < 7
     assert _run(page, now)["shown"] is False
 
 
@@ -418,7 +430,7 @@ def test_a_bare_date_keeps_its_behaviour_at_the_limit_a_minute_over_and_a_day_ov
     assert day["shown"] is True and day["age"] == "8"
     # and a page that carries the BARE date in the attribute (an older or hand-built page) is
     # read exactly as before: UTC midnight
-    bare = {**_attrs(_CARD.search(page).group(0)), "data-figures": "2026-09-25"}
+    bare = {**_attrs(_search(_CARD, page).group(0)), "data-figures": "2026-09-25"}
     assert _run(page, _after("2026-09-25", days=7), attrs=bare)["shown"] is False
     assert _run(page, _after("2026-09-25", days=7, minutes=1), attrs=bare)["shown"] is True
 
@@ -457,7 +469,7 @@ def test_an_offset_in_the_attribute_itself_is_honoured_not_guessed_at():
     """Python writes only `Z`, but a page edited by hand or built by another writer may carry an
     offset; the script reads it as the instant it names rather than failing or ignoring it."""
     page = _banner_for(_FETCHED)
-    attrs = {**_attrs(_CARD.search(page).group(0)), "data-figures": "2026-09-25T20:00:00+08:00"}
+    attrs = {**_attrs(_search(_CARD, page).group(0)), "data-figures": "2026-09-25T20:00:00+08:00"}
     assert _run(page, "2026-10-02T11:59:00.000Z", attrs=attrs)["shown"] is False
     assert _run(page, "2026-10-02T12:01:00.000Z", attrs=attrs)["shown"] is True
 
@@ -465,7 +477,7 @@ def test_an_offset_in_the_attribute_itself_is_honoured_not_guessed_at():
 @pytest.mark.parametrize("bad", ["", "   ", "not a date", "2026-09-25T20:00:00"])
 def test_an_unreadable_or_blank_instant_fails_closed(bad):
     page = _banner_for(_FETCHED)
-    attrs = {**_attrs(_CARD.search(page).group(0)), "data-figures": bad}
+    attrs = {**_attrs(_search(_CARD, page).group(0)), "data-figures": bad}
     got = _run(page, _after(_FETCHED, days=1), attrs=attrs)
     assert got["shown"] is True and got["unknown"] is True and got["known"] is False
 
@@ -474,7 +486,7 @@ def test_a_future_instant_follows_the_python_tolerance():
     """Up to a day ahead is never over the limit (a local date east of UTC); further ahead is
     unknown — the same rule as `health.figures_age_days`."""
     page = _banner_for(_FETCHED)
-    ahead = {**_attrs(_CARD.search(page).group(0))}
+    ahead = {**_attrs(_search(_CARD, page).group(0))}
     a_bit, too_far = _run_many(
         [
             _job(page, _after(_FETCHED, hours=-12), ahead),
@@ -507,6 +519,7 @@ def test_python_and_the_browser_agree_over_one_table_of_fetched_and_now_pairs():
     for stamp in _STAMPS:
         page = _banner_for(stamp)
         instant = health._parse_fetched(stamp)
+        assert instant is not None, f"unparseable stamp: {stamp!r}"
         for days in _OFFSET_DAYS:
             now = instant + timedelta(seconds=round(days * 86400))
             exact = health._figures_age_exact_days(stamp, now)
@@ -536,7 +549,7 @@ def test_an_end_to_end_page_with_an_offset_stamp_carries_the_normalised_instant(
     local = when.astimezone(timezone(timedelta(hours=8)))
     stamp = local.strftime("%Y-%m-%dT%H:%M:%S+08:00")
     page = _page(tmp_path, stamp)
-    attrs = _attrs(_CARD.search(page).group(0))
+    attrs = _attrs(_search(_CARD, page).group(0))
     assert attrs["data-figures"] == when.strftime("%Y-%m-%dT%H:%M:%SZ")
     assert f"from {local.date().isoformat()}," in _text(page)
 
@@ -555,12 +568,12 @@ def test_the_cards_limit_is_derived_from_health_never_typed(monkeypatch):
     Moving the constant moves the attribute AND the shipped script's verdict with it — the
     script reads the attribute, so a `7` typed anywhere in the chain would not follow."""
     stamp = "2026-09-25T20:00:00Z"
-    assert _attrs(_CARD.search(_banner_for(stamp)).group(0))["data-limit"] == str(
+    assert _attrs(_search(_CARD, _banner_for(stamp)).group(0))["data-limit"] == str(
         FIGURES_MAX_AGE_DAYS
     )
     monkeypatch.setattr(health, "FIGURES_MAX_AGE_DAYS", 3)
     page = _banner_for(stamp)
-    assert _attrs(_CARD.search(page).group(0))["data-limit"] == "3"
+    assert _attrs(_search(_CARD, page).group(0))["data-limit"] == "3"
     # three and a half days old: over a limit of 3, well inside the shipped 7
     shown, quiet = _run_many(
         [
@@ -607,7 +620,7 @@ def test_a_stamp_the_browsers_date_cannot_place_fails_toward_showing_the_card(st
     emits any of these on a banner (a year-1 stamp is already over the limit at build and gets
     the static strip instead), so this is the browser reading a hand-edited attribute."""
     page = _banner_for(_FETCHED)
-    attrs = {**_attrs(_CARD.search(page).group(0)), "data-figures": stamp}
+    attrs = {**_attrs(_search(_CARD, page).group(0)), "data-figures": stamp}
     got = _run_many([_job(page, _after(_FETCHED, hours=1), attrs)])[0]
     assert got["shown"] is True, (stamp, got)
     assert got["known"] != got["unknown"], (stamp, got)  # exactly one sentence is unhidden

@@ -167,6 +167,7 @@ def _cli(argv: list[str] | None = None) -> int:
             limit=args.limit,
             wave=args.wave or None,
         )
+        assert not isinstance(result, tuple)  # with_counts is not passed, so no tuple variant
         if hasattr(result, "counts") and args.eligible_only:
             reasons_summary = " · ".join(
                 f"{count} {reason}" for reason, count in result.counts.items() if count > 0

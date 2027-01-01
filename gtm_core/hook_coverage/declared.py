@@ -9,8 +9,8 @@ from .matrix import Matrix, UnknownHookCell, _clean_cell
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from pathlib import Path
 
-    # Type-only, never at runtime: `hook_coverage.config` puts `tests/linter` on `sys.path` at
-    # import time, and `gtm_core.messaging` is deliberately clear of that dev-only tree
+    # Type-only, never at runtime: `hook_coverage.config` pulls in the whole copy-gate package
+    # at import time, and `gtm_core.messaging` is deliberately clear of that graph
     # (`messaging.registry._load_premises` takes the same care in the other direction). The two
     # functions that need a `Registry` at runtime are handed one by their caller.
     from ..messaging.registry import Angle, Registry

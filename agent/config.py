@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from gtm_core.paths import clean_env_var, resolve_content_root, resolve_profiles_root
 
@@ -99,7 +100,7 @@ class Config:
     deepseek_api_key: str | None = None
 
     # --- Vision worker (Haiku behind MCP — cheap image→text OCR, never the brain) ---
-    # Reuses the platform ANTHROPIC_API_KEY; the worker pins model `claude-haiku-4-5`
+    # Reuses the platform ANTHROPIC_API_KEY; the worker pins model `claude-haiku-5-5`
     # so the expensive brain model never spends vision tokens on screenshot extraction.
     anthropic_api_key: str | None = None
 
@@ -149,6 +150,11 @@ class Config:
     # tree, so a transcript there is pooled across tenants and survives account erasure (MM11).
     # ``backend/session.py:_workspace_scoped_config`` sets it; it is never read from env.
     persist_sessions: bool = True
+    # Whether a TENANT-scoped run may be handed the ``news`` server (PRD-104 OP-R1). False for every
+    # tenant run unless the operator named the workspace in ``GTM_NEWS_WORKSPACE_IDS`` (a dated list,
+    # ``gtm_core.deploy_env.news_workspaces``): the news DB is the operator's, not a tenant's.
+    # ``backend/session/config.py:_workspace_scoped_config`` sets it; it is never read from env here.
+    news_hosted_ok: bool = False
 
     # --- Apollo (contact-resolution backstop + company intent) -----------------
     # Env-gated in-repo stdio worker (agent/mcp/apollo) — the LAST paid source in
@@ -173,6 +179,17 @@ class Config:
     # construction.
     saleshandy_api_key: str | None = None
 
+    # --- Instantly / Smartlead / lemlist (shared sequencer wrapper agent/mcp/sequencer) ---
+    # Same posture as ``saleshandy_api_key``: env-gated, Doppler-injected, never inlined or echoed. The
+    # wrapper is spawned with exactly the key of the vendor the profile's ``email_tool`` names, and only
+    # when that vendor is admitted on this deployment (``GTM_SEQUENCER_PROVIDERS_ENABLED``).
+    instantly_api_key: str | None = None
+    smartlead_api_key: str | None = None
+    lemlist_api_key: str | None = None
+    # The shared `(workspace, provider)` rate limiter attached to a run config.
+    # None on the VPS: adapters then use a per-process bucket.
+    sequencer_limiter: Any = None
+
     # --- Syften (community social-listening — in-repo wrapper agent/mcp/syften) ---
     # Env-gated MCP server. When absent the server is not spawned and the
     # community-signal-analysis skill falls back to a manual CSV drop (§R6:
@@ -193,7 +210,7 @@ class Config:
     elevenlabs_voice_id: str = DEFAULT_VOICE_ID
 
     # --- Brain model + cost controls ---
-    # model: Claude model alias or full ID. Defaults to "claude-sonnet-4-6" in
+    # model: Claude model alias or full ID. Defaults to "claude-sonnet-5-5" in
     # build_agent_options(). Override via HERMES_MODEL env var without a redeploy.
     model: str | None = None
     # per_run_cap_usd: hard SDK-level stop per run (enforced via max_budget_usd).
@@ -246,11 +263,12 @@ class Config:
             rocketreach_api_key=os.getenv("ROCKETREACH_API_KEY") or None,
             apollo_api_key=os.getenv("APOLLO_API_KEY") or None,
             saleshandy_api_key=os.getenv("SALESHANDY_API_KEY") or None,
+            instantly_api_key=os.getenv("INSTANTLY_API_KEY") or None,
+            smartlead_api_key=os.getenv("SMARTLEAD_API_KEY") or None,
+            lemlist_api_key=os.getenv("LEMLIST_API_KEY") or None,
             syften_api_key=os.getenv("SYFTEN_API_KEY") or None,
             onboarding_cap_usd=(
-                float(os.getenv("GTM_ONBOARDING_CAP_USD"))
-                if os.getenv("GTM_ONBOARDING_CAP_USD")
-                else None
+                float(cap) if (cap := os.getenv("GTM_ONBOARDING_CAP_USD")) else None
             ),
             elevenlabs_api_key=os.getenv("ELEVENLABS_API_KEY") or None,
             elevenlabs_voice_id=(

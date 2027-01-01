@@ -118,3 +118,93 @@ def test_empty_tally_is_unmeasured():
         "first_turn_cache_creation_input_tokens": None,
         "last_turn_input_tokens": None,
     }
+
+
+def test_turn_tally_records_per_turn_usage_breakdown():
+    """R4: TurnTally.turns_detail() and run_context_record capture per-turn main and subagent token progression."""
+    from gtm_core.context_metrics import run_context_record
+
+    t = TurnTally()
+    t.note(
+        {
+            "input_tokens": 120,
+            "output_tokens": 45,
+            "cache_creation_input_tokens": 10_000,
+            "cache_read_input_tokens": 0,
+        },
+        parent_tool_use_id=None,
+    )
+    t.note(
+        {
+            "input_tokens": 300,
+            "output_tokens": 80,
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 2_000,
+        },
+        parent_tool_use_id="toolu_sub_1",
+    )
+    t.note(
+        {
+            "input_tokens": 150,
+            "output_tokens": 60,
+            "cache_creation_input_tokens": 200,
+            "cache_read_input_tokens": 10_000,
+        },
+        parent_tool_use_id=None,
+    )
+
+    detail = t.turns_detail()
+    assert len(detail) == 3
+    assert detail[0] == {
+        "turn": 1,
+        "scope": "main",
+        "input_tokens": 120,
+        "output_tokens": 45,
+        "cache_creation_input_tokens": 10_000,
+        "cache_read_input_tokens": 0,
+    }
+    assert detail[1]["scope"] == "subagent"
+    assert detail[2]["scope"] == "main" and detail[2]["turn"] == 2
+
+    rec = run_context_record(
+        run_id="r-1",
+        workspace_id="ws-1",
+        agent_id="ag-1",
+        profile="acme",
+        warm_hit=False,
+        session_runs=1,
+        tally=t.as_dict(),
+        context=None,
+        turns_detail=detail,
+    )
+    assert rec["turns"] == 2
+    assert rec["turns_detail"] == detail
+
+
+def test_stage_context_metrics_emission(monkeypatch):
+    """R4: _emit_stage_context_metrics formats run_context_metrics with stage and model_role."""
+    import json
+    import logging
+
+    from agent.pipeline_executor import _emit_stage_context_metrics
+    from gtm_core.context_metrics import TurnTally
+
+    captured_logs = []
+    logger = logging.getLogger("gtm.context_metrics")
+    monkeypatch.setattr(
+        logger, "info", lambda msg, *args: captured_logs.append(msg % args if args else msg)
+    )
+
+    t = TurnTally()
+    t.note({"input_tokens": 100, "output_tokens": 50})
+    manifest = {"run_id": "test-run-123"}
+    _emit_stage_context_metrics(manifest, "radar", "brain_radar", "acme", t)
+
+    assert len(captured_logs) == 1
+    assert "run_context_metrics" in captured_logs[0]
+    payload = json.loads(captured_logs[0].split("run_context_metrics ", 1)[1])
+    assert payload["run_id"] == "test-run-123"
+    assert payload["stage"] == "radar"
+    assert payload["model_role"] == "brain_radar"
+    assert len(payload["turns_detail"]) == 1
+    assert payload["turns_detail"][0]["input_tokens"] == 100

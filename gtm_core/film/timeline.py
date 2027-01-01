@@ -41,11 +41,19 @@ class _Fit:
         self.ids = ids
         self.dur = dur
         self.kind = {s["id"]: _CODE[s["kind"]] for s in film.shots}
-        self.avail = {s["id"]: s.get("avail_s") for s in film.shots}
+        self.avail: dict[str, float | None] = {s["id"]: s.get("avail_s") for s in film.shots}
         default = film.timing["graphic_grow_max_s"]
         self.grow_max = {s["id"]: s.get("grow_max_s", default) for s in film.shots}
         self.pinned = {s["id"] for s in film.shots if s.get("dur_s") is not None}
         self.extra: dict[str, float] = {}
+
+    def _avail(self, o: str) -> float:
+        """Source seconds available to shot ``o``. Only footage/cutaway/fixed/split shots are
+        ever queried, and the spec requires ``avail_s`` for exactly those kinds — a graphic
+        carries ``None`` here but never reaches this accessor."""
+        a = self.avail[o]
+        assert a is not None
+        return a
 
     def room(self, o: str) -> float:
         if o in self.pinned:
@@ -54,7 +62,7 @@ class _Fit:
             return self.grow_max[o] - self.extra.get(o, 0.0)
         if self.kind[o] == "X":
             return 0.0
-        return self.avail[o] - self.dur[o]
+        return self._avail(o) - self.dur[o]
 
     def grow(self, idx: int, amount: float, step: int) -> float:
         """Hand ``amount`` seconds outward from ``idx``; returns what is left over."""
@@ -74,7 +82,7 @@ class _Fit:
         """A fixed cutaway takes its length from the nearest graphic on each side: half from the
         one before, the rest from the one after. A PINNED neighbour already paid its share — its
         length was set with the cutaway in place — so the search never reaches past it."""
-        need = self.avail[self.ids[k]]
+        need = self._avail(self.ids[k])
         for step in (-1, 1):
             share = need / 2 if step == -1 else need
             j = k + step
@@ -92,8 +100,8 @@ class _Fit:
 
     def cap_footage(self, k: int) -> float:
         i = self.ids[k]
-        excess = self.dur[i] - self.avail[i]
-        self.dur[i] = self.avail[i]
+        excess = self.dur[i] - self._avail(i)
+        self.dur[i] = self._avail(i)
         return self.grow(k, self.grow(k, excess, +1), -1)
 
 
@@ -116,13 +124,13 @@ def plan(film: Film, line_len: dict[str, float]) -> dict[str, Any]:
         if s.get("dur_s") is not None:  # a deliberate edit the operator approved; never re-solved
             dur[s["id"]] = float(s["dur_s"])
         elif fit.kind[s["id"]] == "X":
-            dur[s["id"]] = fit.avail[s["id"]]
+            dur[s["id"]] = fit._avail(s["id"])
     for k, i in enumerate(ids):
         if fit.kind[i] == "X" and i not in fit.pinned:
             fit.pay_fixed(k)
     unresolved: dict[str, float] = {}
     for k, i in enumerate(ids):
-        if fit.kind[i] in ("F", "S") and i not in fit.pinned and dur[i] > fit.avail[i]:
+        if fit.kind[i] in ("F", "S") and i not in fit.pinned and dur[i] > fit._avail(i):
             left = fit.cap_footage(k)
             if left > 1e-3:
                 unresolved[i] = round(left, 3)

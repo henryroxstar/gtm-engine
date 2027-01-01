@@ -100,3 +100,17 @@ def test_someone_taken_off_the_list_is_not_attributed(tmp_path):
     off = {**LISTED, "email": "off@northwind.example.test", "ticked": False}
     payload = _draft(tmp_path, [LISTED, off])
     assert [a["email"] for a in payload["attribution"]] == ["ana@northwind.example.test"]
+
+
+def test_the_voice_panel_loads_voice_md(tmp_path, monkeypatch):
+    """PI-R4.3 latent-bug proof: the review sheet resolves ``voice.md`` through
+    ``resolve_knowledge_file(profiles_root, profile, filename)``. The old call passed only
+    the filename and raised ``TypeError`` (swallowed by the except), so the panel never
+    rendered even when the profile had voice rules."""
+    knowledge = tmp_path / "profiles" / "acme" / "knowledge"
+    knowledge.mkdir(parents=True)
+    (knowledge / "voice.md").write_text("- Speak plainly.\n- No jargon.\n", encoding="utf-8")
+    monkeypatch.setenv("GTM_PROFILES_ROOT", str(tmp_path / "profiles"))
+    page = generate_cards_page([_cell([LISTED])], profile="acme")
+    assert "Active Voice Rules (voice.md)" in page
+    assert "Speak plainly." in page

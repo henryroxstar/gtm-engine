@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 SKILL_DIR = REPO / "plugin" / "skills" / "content-publish"
 
@@ -62,3 +64,76 @@ def test_agent_publish_exposes_the_disclosure_validator():
     draft = parse_publish_block("⟦GATE:publish⟧\n⟦POST⟧\nhi\n⟦/POST⟧\n⟦IDENTITY⟧soul⟦/IDENTITY⟧")
     assert draft is not None
     assert draft.identity_used == ("soul",)
+
+
+# --- 2026-10-22: a fully generated asset (no soul/element/voice) must not reach Gate 2 bare -----
+
+
+def _render_manifest_with(tmp_path, identity_used):
+    import json
+
+    out = tmp_path / "video" / "reel"
+    out.mkdir(parents=True)
+    (out / "render-9x16.json").write_text(
+        json.dumps({"assets": [{"path": "a.mp4"}], "identity_used": identity_used}),
+        encoding="utf-8",
+    )
+    return out
+
+
+@pytest.mark.private_tree
+def test_a_render_that_recorded_generated_is_refused_at_gate_2_without_the_line(tmp_path):
+    """End to end over the real readers: render manifest -> finish's identity resolver ->
+    the ⟦IDENTITY⟧ marker -> validate_disclosure. Before the video-render body told the renderer
+    to record `generated`, this same asset recorded `[]` and cleared the gate."""
+    from agent.publish import parse_publish_block, validate_disclosure
+
+    try:
+        from gtm_core.video_finish.execute import _identity_used_from_render
+    except ImportError:
+        pytest.skip("gtm_core.video_finish is withheld from the OSS carve")
+
+    line = "Made with AI. Posted by a human."
+    out = _render_manifest_with(tmp_path, ["generated"])
+    identity = _identity_used_from_render(out, "9x16")
+    assert identity == ("generated",)
+
+    bare = "⟦GATE:publish⟧\n⟦POST⟧\nNew feature.\n⟦/POST⟧\n⟦IDENTITY⟧generated⟦/IDENTITY⟧"
+    draft = parse_publish_block(bare)
+    assert draft is not None and draft.identity_used == ("generated",)
+    assert validate_disclosure(draft.post, draft.identity_used, [line]) is not None
+    assert validate_disclosure(draft.post, draft.identity_used, []) is not None
+
+    disclosed = f"{draft.post}\n{line}"
+    assert validate_disclosure(disclosed, draft.identity_used, [line]) is None
+
+
+@pytest.mark.private_tree
+def test_the_empty_identity_that_the_old_prose_produced_is_what_clears_the_gate(tmp_path):
+    """Pins WHY the render body must say `generated`: an empty list is the one value the
+    validator waves through, so the prose is the only control point."""
+    from agent.publish import validate_disclosure
+
+    try:
+        from gtm_core.video_finish.execute import _identity_used_from_render
+    except ImportError:
+        pytest.skip("gtm_core.video_finish is withheld from the OSS carve")
+
+    out = _render_manifest_with(tmp_path, [])
+    identity = _identity_used_from_render(out, "9x16")
+    assert identity == ()
+    assert validate_disclosure("no line here", identity, ["Made with AI."]) is None
+
+
+@pytest.mark.private_tree
+def test_every_lane_that_synthesises_records_generated_not_empty():
+    """video-render and video-restyle write synthetic assets, so neither may tell the writer to
+    record an empty list. video-clip / demo-capture handle the operator's real footage and
+    legitimately stay `[]`."""
+    skills = REPO / "plugin" / "skills"
+    render = _text(skills / "video-render" / "body_template.md")
+    restyle = _text(skills / "video-restyle" / "body_template.md")
+    assert '["generated"]' in render
+    assert '`identity_used: ["generated"]`' in restyle
+    assert "`identity_used: []`" not in restyle
+    assert "`identity_used: []`" in _text(skills / "video-clip" / "body_template.md")

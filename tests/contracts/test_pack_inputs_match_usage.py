@@ -59,6 +59,21 @@ def _skill_topics_from_usage_doc() -> dict[str, frozenset[str]]:
 
 SKILL_TOPICS = _skill_topics_from_usage_doc()
 
+
+def _skill_names_file(skill: str, filename: str) -> bool:
+    """True if the skill's own text names ``knowledge/<filename>`` literally.
+
+    The generated usage index (``gtm_core.knowledge_usage``) records only ``.md``/``.txt`` topics, so a
+    topic declared WITH an extension (``icp-scoring.toml``, PRD 2026-10-30) can never appear in it. For
+    those the skill's text is the only evidence of a reader, and this is the same evidence the index uses.
+    """
+    skill_dir = REPO / "plugin" / "skills" / skill
+    return any(
+        f"knowledge/{filename}" in f.read_text(encoding="utf-8", errors="replace")
+        for f in skill_dir.rglob("*.md")
+    )
+
+
 PACK_INPUTS_FILES = sorted((REPO / "packs").glob("*/inputs.toml"))
 
 
@@ -83,6 +98,9 @@ def test_every_declared_knowledge_topic_is_read_by_some_node_skill_in_the_pack(i
         for node in graph.nodes:
             if node.skill:
                 read_by_pack |= SKILL_TOPICS.get(node.skill, frozenset())
+                read_by_pack |= {
+                    t for t in declared if "." in t and _skill_names_file(node.skill, t)
+                }
 
     unread = declared - read_by_pack
     assert not unread, (

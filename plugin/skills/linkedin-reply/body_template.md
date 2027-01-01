@@ -26,11 +26,11 @@ active company builds. **Drafts only; the colleague reviews and posts/sends manu
    PROFILE, that is the primary voice spec** — it overrides the calibration examples in `voice.md`.
 2. **`voice.md`** — `profiles/<active>/knowledge/voice.md`. **Always read.** Provides message
    structure, the banned fluff-word list, persona adjustments, and the self-check checklist.
-3. **`case-studies.md`** — `profiles/<active>/knowledge/case-studies.md`. The proof library (shape →
+3. **`case-studies.md`** — (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`). The proof library (shape →
    company → outcome) — the source of any concrete example you cite. For positioning and product
-   facts, `profiles/<active>/knowledge/product.md`; for the persona read,
-   `profiles/<active>/knowledge/icp-personas.md`; for angle ideas,
-   `profiles/<active>/knowledge/hook-matrix.md`.
+   facts, `product.md` (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`); for the persona read,
+   `icp-personas.md` (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`); for angle ideas,
+   `hook-matrix.md` (`python -m gtm_core.resolve_knowledge hook-matrix.md --profile <active> [--product <slug>]`).
 4. **Ground the contribution in the profile's topical depth (research before drafting — do not skip).**
    A reply is only as substantive as what it is built on. Drafting from general knowledge produces a
    generic comment any reader could have written, which never connects to what the company actually
@@ -69,7 +69,7 @@ active company builds. **Drafts only; the colleague reviews and posts/sends manu
 
 > The reach mechanics this skill follows (no body links, substantive comments, avoid "Great post!")
 > are the platform rules in the LinkedIn playbook — if the repo ships one
-> (`docs/linkedin-optimization.md` §0, §11.D), follow it; the universals are baked in below.
+> (`docs/playbooks/linkedin-optimization.md` §0, §11.D), follow it; the universals are baked in below.
 > **§11.D's three templates are a compact daily-engagement set, not this skill's method** — they
 > carry no register-by-author read (a peer gets a tight restate-the-claim line; a recognized
 > authority gets the thesis restated in your own words) and no purpose scorecard. Use them only for
@@ -82,7 +82,7 @@ active company builds. **Drafts only; the colleague reviews and posts/sends manu
   cockpit (the cockpit does not forward images).
 - **Screenshot** — an image of the post. Prefer pasted text when possible (free). If it's a saved
   image **file** and the `vision` MCP tool is available, call `extract_text(image_path)` to read it
-  with a cheap pinned model (`claude-haiku-4-5`) instead of spending the brain's vision tokens; read
+  with the registry's cheap `vision` model (`gtm_core/models.toml`) instead of spending the brain's vision tokens; read
   it natively only as a last resort. On the cockpit (images aren't forwarded), ask for the text.
 - **URL** — try `WebFetch`. LinkedIn usually hides post content behind login, so if the fetch returns
   a login wall or no post text, **don't guess** — ask the colleague to paste the post text or send a
@@ -135,10 +135,10 @@ a frontier claim can be verified) — don't turn this into a round-trip when the
    every **product-capability claim SHIPPED / CONDITIONAL / ROADMAP** and carry that status *into the
    copy* (ships / "once X is configured" / "in build") — never state a conditional or roadmap capability
    as flatly live. In a technical thread, re-verify a load-bearing claim against current product
-   docs/code/UI (tags drift both ways). Full method + checklist: `docs/product-accuracy.md`.
+   docs/code/UI (tags drift both ways). Full method + checklist: `docs/playbooks/product-accuracy.md`.
 6. **The prospect's own facts** — verify any external incident, standard, statistic, or number the poster
    or commenter *names* before building on or agreeing with their framing; a precise, credited correction
-   reads as rigor, not one-upmanship (see `docs/product-accuracy.md`).
+   reads as rigor, not one-upmanship (see `docs/playbooks/product-accuracy.md`).
 
 ### Ongoing technical-evaluation thread — shift the priorities
 
@@ -232,6 +232,21 @@ Build the reply in this order. Each rung is earned before the next; you can stop
    reads as self-promo. If a resource truly serves, recommend the colleague drop it as a **follow-up
    reply to their own comment** (or in the DM), not in the first comment.
 
+### Opener check — strip the throat-clearing
+
+Before presenting, rewrite the first line with the weak-to-strong move from the VFX reference pack:
+[`viral-video-bootcamp-playbook.md`](../../../docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md)
+section 5.1 (Weak-to-Strong Hook Rewriter Patterns) and [`viral-hook-bank.md`](../../../docs/reference/vfx-content-strategies/viral-hook-bank.md)
+section 6 (CTA formulas: the value is handed over first, the ask comes second or not at all). The
+pack was written for short video, so borrow the mechanic, not the wording.
+
+- **Cut** "great point", "thanks for sharing", "I couldn't agree more", self-introduction and any
+  preamble. Line one is the poster's specific claim restated, or the specific thing you add.
+- **No stock antithesis in the opener.** "It's not X, it's Y" and "you're not X, you're just Y" are
+  banned. The pack's section 5.1 first example uses that shape, so take its move (speak to the
+  reader's real situation) and leave the shape. The shared detector is `gtm_core/antithesis.py`; the
+  publish-time linter enforces the same patterns.
+
 ### Form factors
 
 - **Public comment (default).** Conversational, **1–4 short sentences**, value-first, link-light, **no
@@ -269,7 +284,7 @@ build-vs-buy; CISO → audit/regulatory exposure; builder/architect → architec
 
 - **Purpose scorecard (fill it, show it, before presenting).** The tell checks below prove the draft
   reads human; they do **not** prove it does its job. Grade the draft against the six social-selling
-  goals in `docs/purpose-scorecard.md` §2 — relationship, further
+  goals in `docs/playbooks/purpose-scorecard.md` §2 — relationship, further
   the conversation, warm the lead, best practice, indirectly sell, excite (lever only) — each with a
   one-line basis, and render the table above the draft. **Any ❌, or a weak score on a load-bearing
   goal (usually "indirectly sell" on a bullseye post), is a revise trigger, not a footnote** — fix the
@@ -313,7 +328,7 @@ build-vs-buy; CISO → audit/regulatory exposure; builder/architect → architec
   reconsider", "be wary of"). State the disagreement flat. If the reply reads as a tutorial to the
   person who owns the beat, re-pitch it as a peer observation before presenting.
 - **No banned fluff words** (voice.md list: excited/thrilled/reach out/touch base/synergy/
-  leverage-verb/circle back/game-changing/…) and no AI tells — passes `docs/prose-craft.md` (em dashes
+  leverage-verb/circle back/game-changing/…) and no AI tells — passes `docs/playbooks/prose-craft.md` (em dashes
   reduced by default, no antithetical "not X, it's Y"). **Draft clean the first time, don't rely on the
   lint to catch it after:** don't open with a compliment to the poster before pivoting ("Great point,
   X — and…" / "Strong list — and Y's point is..."); don't stitch 2+ ideas into one semicolon-linked

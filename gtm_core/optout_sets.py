@@ -102,6 +102,10 @@ def optout_sets(
         # `TypeError: unhashable type` on such a row instead of skipping it. The
         # `isinstance` guard below is what lets an empty-keyed row still count towards
         # `unattributable` without reintroducing that same crash.
+        if row.get("redacted") is True:
+            # An erased person's row (PRD-081 GE-R3): it names nobody, so it joins no set. The erasure
+            # only redacts an opt-out row once it is mirrored, so no open opt-out is lost here.
+            continue
         event = row.get("event")
         key = optout_key(row.get("email"))
         if not key:

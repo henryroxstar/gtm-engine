@@ -13,14 +13,14 @@ import asyncio
 import json
 import logging
 
+import telegram
+from telegram import Update
 from telegram.ext import Application
 
-import telegram
 from agent import inflight
 from agent.ledgers import Ledgers
 from cockpit import copy, epoch, health
 from cockpit.base import CockpitComponent
-from telegram import Update
 
 logger = logging.getLogger("cockpit.bot")
 
@@ -125,7 +125,10 @@ class RestartSupport(CockpitComponent):
                     for r in ledgers.iter_history()
                 )
             if kind == "plan":
-                run_id = self._pending_gate_run_id.get(entry.get("chat_id"))
+                chat_id = entry.get("chat_id")
+                run_id = (
+                    self._pending_gate_run_id.get(chat_id) if isinstance(chat_id, int) else None
+                )
                 if not run_id:
                     return False
                 manifest = self.cfg.content_root / profile / "runs" / f"{run_id}.json"
@@ -177,11 +180,12 @@ class RestartSupport(CockpitComponent):
         """Mint this boot's epoch and read what the previous process left (safe mode, lost state)."""
         if self._root._state is None:
             return
-        self._root._boot = self._root._state.start_boot()
-        epoch.set_epoch(self._root._boot.epoch)
+        boot = self._root._state.start_boot()
+        self._root._boot = boot
+        epoch.set_epoch(boot.epoch)
         self._root._lost = self._root._state.take_volatile()
         self._root.drop_pending_updates = (
-            self._root._boot.safe_mode or not self._root._settings.keep_pending_updates
+            boot.safe_mode or not self._root._settings.keep_pending_updates
         )
 
     async def boot_announce(self) -> None:
@@ -215,7 +219,7 @@ class RestartSupport(CockpitComponent):
 
     async def post_init(self, application: Application) -> None:
         """PTB post-init hook (runs before polling starts): liveness machinery, then boot notices."""
-        self._app = application
+        self._root._app = application  # `_app` on a component is a read-only view of the root
         if self._root._state is not None:
             hb = health.heartbeat_path(self.cfg.content_root)
             self._root._hb_task = asyncio.get_running_loop().create_task(

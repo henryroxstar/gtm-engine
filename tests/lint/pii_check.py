@@ -66,6 +66,7 @@ SOURCE_DIRS = (
     "docs",
     "scripts",
     "systemd",
+    "evals",
 )
 # .service/.timer were absent until 2026-09-21, which made all four enforcement points
 # (pre-commit, CI, pytest, export) blind to systemd/ as a whole — ~40 unit files whose
@@ -85,7 +86,7 @@ SCAN_SUFFIXES = {
     ".timer",
 }
 # Binary/vendored trees.
-EXCLUDE_PARTS = {".venv", "__pycache__", "node_modules", ".git", ".pytest_cache"}
+EXCLUDE_PARTS = {".venv", "__pycache__", "node_modules", ".git", ".pytest_cache", ".wrangler"}
 # Self-referential files: the allowlist names domains on purpose, the checker's own tests
 # hold rule-triggering samples, and the roster module documents the rule it implements.
 SELF_REFERENTIAL = {
@@ -332,6 +333,21 @@ def display_path(path: Path) -> Path | str:
         return path
 
 
+def _scan_bare_domains(
+    path: Path,
+    text: str,
+    rel: object,
+    domains: set[str],
+    url_domains: set[str],
+    findings: list[tuple[object, int, str]],
+    regions: list[tuple[int, str]] | None = None,
+) -> None:
+    for lineno, seg in regions if regions is not None else data_regions(path, text):
+        for host in BARE_DOMAIN_RE.findall(seg):
+            if not is_allowed_url_host(host, domains, url_domains):
+                findings.append((rel, lineno, f"bare-domain {host}"))
+
+
 def scan_file(
     path: Path,
     text: str,
@@ -348,6 +364,7 @@ def scan_file(
     # design (vendor guides, standards bodies); a fixture has no such excuse.
     in_tests = "tests" in path.parts
     in_bare = in_bare_domain_scope(path)
+    in_third = bool(roster or digests) and in_third_party_scope(path)
     for lineno, line in enumerate(text.splitlines(), 1):
         for addr in EMAIL_RE.findall(line):
             if not is_allowed(addr, domains, addresses):
@@ -362,13 +379,11 @@ def scan_file(
             for host in URL_HOST_RE.findall(line):
                 if not is_allowed_url_host(host, domains, url_domains):
                     findings.append((rel, lineno, f"url-host {host}"))
+    regions = data_regions(path, text) if (in_bare or in_third) else None
     if in_bare:
-        for lineno, seg in data_regions(path, text):
-            for host in BARE_DOMAIN_RE.findall(seg):
-                if not is_allowed_url_host(host, domains, url_domains):
-                    findings.append((rel, lineno, f"bare-domain {host}"))
-    if (roster or digests) and in_third_party_scope(path):
-        findings.extend(_third_party_findings(path, text, rel, roster, digests))
+        _scan_bare_domains(path, text, rel, domains, url_domains, findings, regions)
+    if in_third:
+        findings.extend(_third_party_findings(path, text, rel, roster, digests, regions))
     return findings
 
 
@@ -378,6 +393,7 @@ def _third_party_findings(
     rel: object,
     roster: re.Pattern[str] | None,
     digests: set[str] | None,
+    regions: list[tuple[int, str]] | None = None,
 ) -> list[tuple[object, int, str]]:
     """Third-party-name findings for one in-scope file.
 
@@ -385,7 +401,7 @@ def _third_party_findings(
     variable or attribute that happens to spell a company name is never a finding.
     """
     out: list[tuple[object, int, str]] = []
-    for lineno, seg in data_regions(path, text):
+    for lineno, seg in regions if regions is not None else data_regions(path, text):
         # BOTH, never either/or. The live matcher knows the tenants this checkout can
         # read; the committed digest is a union that also remembers names whose folder has
         # since been renamed, retired, or moved to external storage. Running only the live

@@ -403,7 +403,8 @@ def compose_lede(
         )
     else:
         lines.append("Yours: nothing is waiting on you.")
-    lines.extend(_risk_lines(buckets.get("excluded_loaded") or {}))
+    excluded = buckets.get("excluded_loaded") or {}
+    lines.extend(_risk_lines(excluded if isinstance(excluded, dict) else {}))
 
     machine = [
         (buckets.get("failed_enrichment", 0), "finding a contact for {} "),

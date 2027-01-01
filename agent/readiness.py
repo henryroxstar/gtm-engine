@@ -22,11 +22,12 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 from gtm_core import knowledge_meta
+from gtm_core.field_labels import PROVIDER_NAMES, copy_for
 from gtm_core.packs.loader import PackInputs
 from gtm_core.paths import resolve_knowledge_file
+from gtm_core.prospects_backlog import rubric_usable
 
 from .profiles import profile_dir, read_profile_field
 
@@ -34,15 +35,18 @@ GREEN = "green"
 YELLOW = "yellow"
 RED = "red"
 
-PROVIDER_DISPLAY_NAMES = {
-    "saleshandy": "Saleshandy",
-    "apollo": "Apollo",
-    "rocketreach": "RocketReach",
-    "syften": "Syften",
-}
+PROVIDER_DISPLAY_NAMES = PROVIDER_NAMES
+
+#: The one knowledge topic whose CONTENT is checked as well as its presence (see ``rubric_usable``).
+_RUBRIC_TOPIC = "icp-scoring.toml"
 
 #: Freshness policies with a bounded window. "evergreen" (not listed here) never stales.
 _FRESHNESS_WINDOW_DAYS = {"90d": 90}
+
+
+def _topic_name(topic: str) -> str:
+    """The topic in a person's words; the raw name only for a topic nobody has described."""
+    return copy_for("knowledge", topic).get("label", topic)
 
 
 def _knowledge_age_days(path: Path, now: float) -> float:
@@ -88,7 +92,7 @@ def check_readiness(
     product: str | None = None,
     now: float | None = None,
     context: dict[str, str] | None = None,
-    configured_integrations: set[str] | dict[str, Any] | None = None,
+    configured_integrations: ConfiguredIntegrations = None,
 ) -> ReadinessReport:
     """Diff ``inputs`` against ``profile``'s PROFILE.md + knowledge/ corpus.
 
@@ -115,16 +119,30 @@ def check_readiness(
                     s.key,
                     RED,
                     s.required,
-                    detail=f"missing from PROFILE.md (source: {s.source})",
+                    detail=(
+                        "You'll be asked for this when you start."
+                        if s.source == "ask"
+                        else "This is missing from your company details."
+                    ),
                 )
             )
 
     for k in inputs.knowledge:
-        path = resolve_knowledge_file(profiles_root, profile, f"{k.topic}.md", product=product)
+        # A topic that already names its extension ("icp-scoring.toml") resolves as written; a bare one is a .md.
+        filename = k.topic if Path(k.topic).suffix else f"{k.topic}.md"
+        path = resolve_knowledge_file(profiles_root, profile, filename, product=product)
+        if k.topic == _RUBRIC_TOPIC and (reason := rubric_usable(path)):
+            # Present is not enough: a rubric that cannot rank is the same as none (PRD 2026-10-30 R1).
+            items.append(ReadinessItem("knowledge", k.topic, RED, k.required, detail=reason))
+            continue
         if not path.is_file():
             items.append(
                 ReadinessItem(
-                    "knowledge", k.topic, RED, k.required, detail="no corpus/index match found"
+                    "knowledge",
+                    k.topic,
+                    RED,
+                    k.required,
+                    detail=f"{_topic_name(k.topic)}: not added yet",
                 )
             )
             continue
@@ -142,7 +160,10 @@ def check_readiness(
                     k.topic,
                     YELLOW,
                     k.required,
-                    detail=f"stale — {age_days:.0f}d old, {k.freshness} re-verify policy",
+                    detail=(
+                        f"{_topic_name(k.topic)}: last checked {age_days:.0f} days ago, "
+                        f"check it every {window_days} days"
+                    ),
                 )
             )
         else:
@@ -159,21 +180,63 @@ def check_readiness(
                     c.name,
                     RED,
                     c.required,
-                    detail=f"missing required context input: {c.name}",
+                    detail=f"{copy_for('context', c.name).get('label', c.name)}: not added yet",
                 )
             )
         else:
             items.append(ReadinessItem("context", c.name, GREEN, c.required))
 
-    active_integrations = (
-        set(configured_integrations.keys())
-        if isinstance(configured_integrations, dict)
-        else set(configured_integrations or ())
-    )
+    items.extend(_evaluate_integrations(inputs, configured_integrations))
+    return ReadinessReport(items=tuple(items))
+
+
+ConfiguredIntegrations = set[str] | dict[str, str] | None
+
+
+def _evaluate_integrations(
+    inputs: PackInputs,
+    configured_integrations: ConfiguredIntegrations,
+) -> list[ReadinessItem]:
+    if isinstance(configured_integrations, dict):
+        active_integrations = {
+            k for k, v in configured_integrations.items() if v not in ("unreadable", "unavailable")
+        }
+        unreadable_integrations = {
+            k for k, v in configured_integrations.items() if v == "unreadable"
+        }
+        unavailable_integrations = {
+            k for k, v in configured_integrations.items() if v == "unavailable"
+        }
+    else:
+        active_integrations = set(configured_integrations or ())
+        unreadable_integrations = set()
+        unavailable_integrations = set()
+
+    items: list[ReadinessItem] = []
     for i in getattr(inputs, "integrations", ()):
         display = PROVIDER_DISPLAY_NAMES.get(i.provider, i.provider.capitalize())
         if i.provider in active_integrations:
             items.append(ReadinessItem("integration", i.provider, GREEN, i.required))
+        elif i.provider in unreadable_integrations:
+            items.append(
+                ReadinessItem(
+                    "integration",
+                    i.provider,
+                    RED,
+                    i.required,
+                    detail=f"{display} API key is corrupted or unreadable — re-connect it in Settings > Integrations",
+                )
+            )
+        elif i.provider in unavailable_integrations:
+            items.append(
+                ReadinessItem(
+                    "integration",
+                    i.provider,
+                    RED,
+                    i.required,
+                    detail=f"{display} API key is temporarily unavailable on our side — no action needed; we have been alerted",
+                )
+            )
         elif i.required:
             items.append(
                 ReadinessItem(
@@ -194,5 +257,4 @@ def check_readiness(
                     detail=f"Optional: {display} API key is not configured",
                 )
             )
-
-    return ReadinessReport(items=tuple(items))
+    return items

@@ -132,6 +132,55 @@ def test_write_run_manifest_returns_path_and_roundtrips(cfg):
     assert loaded["stages"][0]["status"] == "ok"
 
 
+# T29 (PRD-080 BL-R22 a): the manifest is the resume-from-failure record, so a kill in the
+# middle of rewriting it must leave the previous, complete manifest where a reader finds it —
+# never a truncated one. The write therefore goes through the shared crash-safe helper
+# (``gtm_core.fsio``: tmp file + fsync + ``os.replace``), and these two tests pin both halves
+# of that guarantee: a crash before the rename keeps the old bytes, and the write reaches the
+# rename at all (a plain in-place ``write_text`` truncates first and never does).
+
+
+def _manifest(run_id: str, status: str) -> dict:
+    return {"run_id": run_id, "trigger": "cron", "stages": [{"name": "radar", "status": status}]}
+
+
+def test_a_kill_during_the_manifest_rewrite_leaves_the_old_manifest_intact(cfg, monkeypatch):
+    led = Ledgers(cfg, PROFILE)
+    path = Path(led.write_run_manifest(_manifest("r-20260614-0002", "running")))
+    before = path.read_bytes()
+
+    def crash(src, dst):
+        raise OSError("simulated kill before the rename")
+
+    monkeypatch.setattr("gtm_core.fsio.os.replace", crash)
+    with pytest.raises(OSError, match="simulated kill"):
+        led.write_run_manifest(_manifest("r-20260614-0002", "ok"))
+
+    assert path.read_bytes() == before, "the previous manifest must survive a torn rewrite"
+    assert json.loads(path.read_text())["stages"][0]["status"] == "running"
+    leftovers = [p.name for p in path.parent.iterdir() if p.name.startswith(".tmp")]
+    assert leftovers == [], f"a failed write must not leave temp files behind: {leftovers}"
+
+
+def test_the_old_manifest_is_whole_at_the_instant_it_is_replaced(cfg, monkeypatch):
+    import os
+
+    led = Ledgers(cfg, PROFILE)
+    path = Path(led.write_run_manifest(_manifest("r-20260614-0003", "running")))
+    seen: list[str] = []
+    real = os.replace
+
+    def watch(src, dst):
+        seen.append(json.loads(Path(dst).read_text(encoding="utf-8"))["stages"][0]["status"])
+        real(src, dst)
+
+    monkeypatch.setattr("gtm_core.fsio.os.replace", watch)
+    led.write_run_manifest(_manifest("r-20260614-0003", "ok"))
+
+    assert seen == ["running"], "the rewrite must reach the rename with the old file still whole"
+    assert json.loads(path.read_text())["stages"][0]["status"] == "ok"
+
+
 # ── published_content_hashes (durable publish idempotency source) ─────────────
 
 
@@ -349,3 +398,101 @@ def test_month_unit_total_sums_dict_and_scalar_forms(cfg):
 def test_month_unit_total_zero_when_no_costs(cfg):
     led = Ledgers(cfg, PROFILE)
     assert led.month_unit_total("rocketreach", "lookups", "2026-06") == 0.0
+
+
+def test_each_chained_ledger_reaches_the_disk_before_the_append_returns(cfg, monkeypatch):
+    """LW-T2e (PRD-091, 091-D1 (a)): history, costs, dispatch-intents fsync; denials does not."""
+    import os
+
+    real_fsync = os.fsync
+    synced_inodes: list[tuple[int, int]] = []
+
+    def spy_fsync(fd: int) -> None:
+        st = os.fstat(fd)
+        synced_inodes.append((st.st_dev, st.st_ino))
+        real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", spy_fsync)
+    led = Ledgers(cfg, PROFILE)
+
+    led.append_history({"event": "h1"})
+    dir_st = os.stat(cfg.content_root / PROFILE)
+    dir_key = (dir_st.st_dev, dir_st.st_ino)
+    h_st = os.stat(cfg.content_root / PROFILE / "history.jsonl")
+    assert synced_inodes == [(h_st.st_dev, h_st.st_ino), dir_key]
+
+    synced_inodes.clear()
+    led.append_cost({"tool": "firecrawl", "cost_usd": 0.1})
+    c_st = os.stat(cfg.content_root / PROFILE / "costs.jsonl")
+    assert synced_inodes == [(c_st.st_dev, c_st.st_ino), dir_key]
+
+    synced_inodes.clear()
+    led.append_dispatch({"kind": "outcome", "batch_id": "b1"})
+    d_st = os.stat(cfg.content_root / PROFILE / "dispatch-intents.jsonl")
+    assert synced_inodes == [(d_st.st_dev, d_st.st_ino), dir_key]
+
+    synced_inodes.clear()
+    refusal, row = led.claim_dispatch(lambda _rows: None, {"kind": "claim", "batch_id": "b2"})
+    assert refusal is None and row is not None
+    assert synced_inodes == [(d_st.st_dev, d_st.st_ino)]
+
+    synced_inodes.clear()
+    led.append_denial({"tool": "Bash", "decision": "deny"})
+    assert synced_inodes == []
+
+
+def test_an_fsync_error_is_raised_once_as_not_durable(cfg, monkeypatch):
+    """LW-T9a (PRD-091 LW-R9.1): failed fsync raises AppendNotDurable once and frees the lock."""
+    import errno
+    import os
+
+    from gtm_core import dispatch_intents as di
+    from gtm_core.ledger_lock import AppendNotDurable
+
+    led = Ledgers(cfg, PROFILE)
+    real_fsync = os.fsync
+    calls = 0
+
+    def fail_fsync(fd: int) -> None:
+        nonlocal calls
+        calls += 1
+        raise OSError(errno.EIO, "I/O error")
+
+    monkeypatch.setattr(os, "fsync", fail_fsync)
+    with pytest.raises(AppendNotDurable, match="Do not append it again") as exc_info:
+        led.append_history({"event": "h1"})
+    assert isinstance(exc_info.value, OSError)
+    assert exc_info.value.errno == errno.EIO
+    assert calls == 1
+
+    monkeypatch.setattr(os, "fsync", real_fsync)
+    led.append_history({"event": "h2"})  # proves the lock was released
+
+    calls = 0
+    monkeypatch.setattr(os, "fsync", fail_fsync)
+    store = di.FileIntentStore(led)
+    import asyncio
+
+    with pytest.raises(AppendNotDurable, match="Do not append it again"):
+        asyncio.run(store.claim("seq-1", ["pat@fixture.example"], tool="import"))
+    assert calls == 1
+    assert len(led.read_dispatch_rows()) == 1
+
+    monkeypatch.setattr(os, "fsync", real_fsync)
+    second = asyncio.run(store.claim("seq-1", ["pat@fixture.example"], tool="import"))
+    assert not second.ok and second.code == "outcome_unknown"
+
+
+def test_once_sees_a_prior_row_that_holds_u2028(cfg):
+    """LW-T9b (PRD-091 LW-R9.2): _recent_rows splits on newline only, never str.splitlines."""
+    from gtm_core.ledgers import jsonl_lines
+
+    led = Ledgers(cfg, PROFILE)
+    first = led.append_cost({"tool": "firecrawl", "cost_usd": 0.1, "key": "k1", "note": "a\u2028b"})
+    dup = led.append_cost(
+        {"tool": "firecrawl", "cost_usd": 0.1, "key": "k1", "note": "dup"},
+        once=lambda r: r.get("key") == "k1",
+    )
+    assert dup == first
+    costs = cfg.content_root / PROFILE / "costs.jsonl"
+    assert len(jsonl_lines(costs.read_text(encoding="utf-8"))) == 1

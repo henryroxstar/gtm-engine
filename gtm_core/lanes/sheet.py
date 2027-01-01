@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import csv
 import re
+from html import escape as _html_escape
 from pathlib import Path
 
 from ..cells import seat_of
@@ -105,7 +106,7 @@ def build_sheet_payload(
     if bodies is None and profile:
         bodies = load_default_bodies(profile, content_root)
     bodies = bodies or {}
-    groups: dict[tuple[str, str], list[dict]] = {}
+    groups: dict[tuple[str, str], list[tuple[int, dict]]] = {}
     for i, r in enumerate(hold_rows):
         trigger = (r.get("trigger") or "").strip().lower()
         question = HOLD_QUESTION.get(trigger, trigger)
@@ -180,13 +181,18 @@ def render_sheet(
     )
     export = export_name or f"hold-decisions-{stamp}.jsonl"
     html = TEMPLATE.read_text(encoding="utf-8")
+    # PI-R3.2 / UX-1: every value reaches the page escaped for its context. The JSON blobs (and the
+    # stamp/export name used inside JS string literals) go through script_json, which escapes `</` so
+    # no value can close the <script>; the stamp/export name shown in HTML markup is HTML-escaped.
     for token, value in (
         ("__GROUPS_JSON__", _json(groups)),
         ("__ROWS_JSON__", _json(rows)),
         ("__AUTO_JSON__", _json(auto or [])),
         ("__CHIPS_JSON__", _json(list(SALVAGE_KINDS))),
-        ("__STAMP__", stamp),
-        ("__EXPORT_NAME__", export),
+        ("__STAMP_JSON__", _json(stamp)),
+        ("__EXPORT_NAME_JSON__", _json(export)),
+        ("__STAMP__", _html_escape(stamp, quote=True)),
+        ("__EXPORT_NAME__", _html_escape(export, quote=True)),
     ):
         html = html.replace(token, value)
     return html

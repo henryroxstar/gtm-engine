@@ -59,10 +59,10 @@ Per the rubric:
 
 - **P0** → draft a reply **and** flag it for the operator now ("wake the founder"). If a time is
   wanted, insert `booking_url` as a **concrete next step** (a specific ask, not an open-ended "let me
-  know when works") per `docs/sales-questions-by-deal-phase.md` (Phase 6) — blank `booking_url` → a
+  know when works") per `docs/playbooks/sales-questions-by-deal-phase.md` (Phase 6) — blank `booking_url` → a
   plain "worth a quick chat?" ask, no link; note scheduling is unconfigured.
 - **P1 / P2** → draft a reply (normal queue). If the reply raises an objection or hesitation, draft in
-  the evidence-based shape from `docs/sales-questions-by-deal-phase.md` (Phase 5): **acknowledge/label**
+  the evidence-based shape from `docs/playbooks/sales-questions-by-deal-phase.md` (Phase 5): **acknowledge/label**
   the concern first ("Sounds like the concern is…"), then ask one open **calibrated question**
   ("What would need to be true for this to be worth a look?") rather than rebutting point-by-point.
 - **P3** → **no draft.** Archive/flag. This is the only tier suppressed by default.
@@ -179,4 +179,4 @@ Rules, and they are enforced rather than trusted:
 - **Never quote intent/signal data as if the prospect said it.** Reply to what they actually wrote.
 - **Voice first:** a drafted reply must sound like the colleague and stay honest.
 - **Objection replies label + ask, they don't rebut-first; booking asks are concrete, not open-ended** —
-  per `docs/sales-questions-by-deal-phase.md` (Phase 5/6).
+  per `docs/playbooks/sales-questions-by-deal-phase.md` (Phase 5/6).

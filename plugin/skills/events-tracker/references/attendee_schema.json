@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "required": ["attendees"],
+  "additionalProperties": false,
+  "properties": {
+    "attendees": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "title": { "type": "string" },
+          "company": { "type": "string" },
+          "profile_url": { "type": "string" }
+        }
+      }
+    }
+  }
+}

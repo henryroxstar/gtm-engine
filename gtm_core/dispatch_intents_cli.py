@@ -27,7 +27,7 @@ import csv
 import sys
 from pathlib import Path
 
-from gtm_core.dispatch_intents import BLOCKING, FileIntentStore, recipient_key
+from gtm_core.dispatch_intents import BLOCKING, FileIntentStore, UnknownRecipients, recipient_key
 from gtm_core.ledgers import Ledgers
 from gtm_core.paths import PathConfig
 
@@ -64,7 +64,16 @@ def _cmd_unresolved(store: FileIntentStore) -> int:
     return 0
 
 
+def _require_person_token() -> None:
+    from gtm_core.person_token import check_person_gate_token, format_settle_refusal
+
+    ok, reason = check_person_gate_token()
+    if not ok:
+        raise SystemExit(format_settle_refusal(reason))
+
+
 def _cmd_resolve(store: FileIntentStore, ns: argparse.Namespace) -> int:
+    _require_person_token()
     if len(ns.rest) != 2:
         raise SystemExit("[dispatch-intents] resolve needs exactly one BATCH id")
     chosen = [bool(ns.sent), bool(ns.not_sent), ns.sent_recipients is not None]
@@ -75,15 +84,26 @@ def _cmd_resolve(store: FileIntentStore, ns: argparse.Namespace) -> int:
     batch = ns.rest[1]
     resolution = "sent" if ns.sent else "not_sent" if ns.not_sent else "sent_recipients"
     listed = _read_recipients(ns.sent_recipients) if ns.sent_recipients is not None else None
+    if resolution == "sent_recipients" and not listed:
+        # A partial answer that names nobody would release everyone (the API refuses it too).
+        raise SystemExit(
+            "[dispatch-intents] nothing changed: the --sent-recipients file names nobody; "
+            "use --not-sent if none of them went out"
+        )
     try:
         res = asyncio.run(store.resolve(batch, resolution, sent_recipients=listed, actor="cli"))
     except KeyError:
         raise SystemExit(f"[dispatch-intents] no such batch {batch!r}") from None
+    except UnknownRecipients as exc:
+        raise SystemExit(
+            f"[dispatch-intents] nothing changed: not in batch {batch!r}: {', '.join(exc.unknown)}"
+        ) from None
     print(f"dispatch-intents: {res['sent']} marked sent, {res['released']} released")
     return 0
 
 
 def _cmd_removed(store: FileIntentStore, ns: argparse.Namespace) -> int:
+    _require_person_token()
     if not ns.sequence or not ns.recipient:
         raise SystemExit("[dispatch-intents] removed needs --sequence and at least one --recipient")
     asyncio.run(
@@ -119,12 +139,14 @@ def _cmd_reconcile(store: FileIntentStore, ns: argparse.Namespace) -> int:
     )
     if not ns.record:
         return 0
+    _require_person_token()
     if forgotten:
         claimed = asyncio.run(
             store.claim(ns.sequence, forgotten, tool="reconcile", ignore_hold=True)
         )
         if not claimed.ok:  # cannot happen (we only claim the unblocked), but never guess
             raise SystemExit(f"[dispatch-intents] could not record: {claimed.message}")
+        assert claimed.batch_id is not None  # a successful claim carries its batch id
         asyncio.run(
             store.record_outcome(claimed.batch_id, "dispatched", "reconciled from sequencer")
         )
@@ -134,7 +156,7 @@ def _cmd_reconcile(store: FileIntentStore, ns: argparse.Namespace) -> int:
 
 
 def main(argv: list[str], repo_root: Path | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="gtm_core.ledger_cli dispatch-intents")
+    ap = argparse.ArgumentParser(prog="gtm_core.ledger_cli dispatch-intents", allow_abbrev=False)
     ap.add_argument("--profile", required=True)
     ap.add_argument("--unresolved", action="store_true")
     ap.add_argument("--restored", action="store_true")

@@ -46,20 +46,10 @@ _API_KEY_ENV = "ROCKETREACH_API_KEY"
 _HTTP_TIMEOUT_S = 30.0
 
 # --- Universal search endpoint indirection (EXPERIMENTAL — off by default) ----- #
-# RocketReach also exposes a newer "Universal" search API (POST /v1/search/person,
-# POST /v1/search/company — a different host path than classic v2, not just a
-# different suffix under ROCKETREACH_BASE_URL) offering order_by=score ranking and
-# page_size up to 100 vs classic's 25. It requires "Full API Access", a plan-gated
-# feature (see PROFILE.md §"Connector plans & entitlements" -> rocketreach.features).
-#
-# This repo deliberately stays on classic v2 as the default: lookup/bulk_lookup
-# never move (billing-clean, verified charge-on-success-only; Universal's newer
-# "Universal Credits" metering model is unverified for us), and search's richer
-# firmographic facets are largely redundant with Vibe Prospecting's discovery role
-# in this skill's division of labor. What follows is *just* the plumbing so a
-# future switch is a config flip, not a rewrite — it has NOT been exercised
-# against a live Universal-enabled account. Verify against a real key before ever
-# setting ROCKETREACH_SEARCH_API=universal outside a test.
+# RocketReach also exposes a "Universal" search API (POST /v1/search/person,
+# POST /v1/search/company) with order_by=score ranking and page_size up to 100.
+# Classic v2 remains the default (verified billing-clean); verify against a live
+# Universal-enabled account before setting ROCKETREACH_SEARCH_API=universal.
 _SEARCH_API_MODE = os.getenv("ROCKETREACH_SEARCH_API", "classic").strip().lower()
 _UNIVERSAL_BASE_URL = os.getenv(
     "ROCKETREACH_UNIVERSAL_BASE_URL", "https://api.rocketreach.co/v1"
@@ -69,9 +59,7 @@ _CLASSIC_SEARCH_PATH = {"person": "/person/search", "company": "/searchCompany"}
 
 
 def _search_url(kind: str) -> str:
-    """Resolve the search endpoint URL for ``kind`` ('person' | 'company'), honouring
-    ROCKETREACH_SEARCH_API. Classic (default) reproduces today's exact behavior;
-    Universal is opt-in and unverified — see the module-level note above."""
+    """Resolve the search endpoint URL for ``kind`` ('person' | 'company')."""
     if _SEARCH_API_MODE == "universal":
         return f"{_UNIVERSAL_BASE_URL}{_UNIVERSAL_SEARCH_PATH[kind]}"
     return f"{ROCKETREACH_BASE_URL}{_CLASSIC_SEARCH_PATH[kind]}"
@@ -86,6 +74,8 @@ _BULK_MAX = resilience.BULK_MAX
 # Search page cap AND default: credit-free but rate-limited per hour, so one full page beats
 # ten small ones; still capped because the brain reads every row. Paginate with ``start``.
 _SEARCH_MAX_PAGE_SIZE = 25
+# RocketReach serves no search result past this position.
+_SEARCH_MAX_RESULTS = 10_000
 
 # Lookup price: gtm_core/provider_costs.toml ONLY (an env default of 0 once billed every lookup
 # $0.00), so an unpriced provider refuses. ROCKETREACH_KEY_SOURCE = byok | house, set by the backend.
@@ -374,18 +364,21 @@ def _shape_search_person(person: dict) -> dict:
 
 
 def _shape_search_company(company: dict) -> dict:
-    """Reduce a company search hit to the fields the prospect skill records."""
-    location = (
-        ", ".join(
-            p for p in (company.get("city"), company.get("state"), company.get("country")) if p
-        )
-        or None
-    )
+    """Reduce a company search hit to the fields the prospect skill records.
+
+    Classic search documents ``email_domain`` / ``industry_str`` / ``region`` /
+    ``country_code`` and no headcount (#1005); the plainer names stay as fallbacks.
+    """
+    region = company.get("region") or company.get("state")
+    country = company.get("country") or company.get("country_code")
+    location = ", ".join(p for p in (company.get("city"), region, country) if p) or None
     return {
         "id": company.get("id"),
         "name": company.get("name"),
-        "domain": company.get("domain"),
-        "industry": company.get("industry") or company.get("primary_industry"),
+        "domain": company.get("domain") or company.get("email_domain"),
+        "industry": company.get("industry")
+        or company.get("primary_industry")
+        or company.get("industry_str"),
         "employees": company.get("employees") or company.get("num_employees"),
         "location": location,
         "linkedin_url": company.get("linkedin_url"),
@@ -448,13 +441,16 @@ async def _search(
     items = body.get(items_key) if isinstance(body, dict) else body
     items = items or []
     shaped = [shaper(i) for i in items if isinstance(i, dict)]
-    pagination = body.get("pagination") if isinstance(body, dict) else None
-    pagination = pagination or {}
+    pagination = (body.get("pagination") if isinstance(body, dict) else None) or {}
+    next_start = pagination.get("next")
+    after = payload["start"] + payload["page_size"]
+    if not pagination and len(items) >= payload["page_size"] and after <= _SEARCH_MAX_RESULTS:
+        next_start = after  # a bare list has no pagination block; a full page may have a next
     return json.dumps(
         {
             "count": len(shaped),
             "total": pagination.get("total"),
-            "next_start": pagination.get("next"),
+            "next_start": next_start,
             items_key: shaped,
         },
         ensure_ascii=False,
@@ -534,15 +530,11 @@ async def rocketreach_person_search(
     through — the API owns the taxonomy.
 
     ``order_by`` (``relevance`` | ``popularity`` | ``score``) is honoured only
-    when ``ROCKETREACH_SEARCH_API=universal`` is set — classic v2 (the default)
-    doesn't document it and it's silently dropped. See the module docstring's
-    "Universal search endpoint indirection" note before setting that env var.
-
-    Returns a JSON string ``{count, total, next_start, profiles[]}``; each profile
-    is ``{id, name, current_title, current_employer, location, linkedin_url}`` —
-    NO contact info (resolving a finalist's email/phone is
-    :func:`rocketreach_lookup`, which spends the metered unit). On failure returns
-    a ``[rocketreach-error] …`` string — fall back to Vibe events + the web sweep.
+    when ``ROCKETREACH_SEARCH_API=universal`` is set. Returns a JSON string
+    ``{count, total, next_start, profiles[]}``; each profile is ``{id, name,
+    current_title, current_employer, location, linkedin_url}`` — NO contact info
+    (resolving a finalist's email/phone is :func:`rocketreach_lookup`, which spends
+    the metered unit). On failure returns a ``[rocketreach-error] …`` string.
     """
     return await _search(
         "person", "profiles", _shape_search_person, query, start, page_size, order_by
@@ -559,25 +551,52 @@ async def rocketreach_company_search(
     ``domain``, ``industry``, ``employees`` (operators: "1000+", "<5000",
     "100-500"), ``revenue``, ``location``, ``techstack``, ``keyword``. Signal
     facets (values are ``"Value::window"`` strings; windows
-    one_week|one_month|three_months|six_months|one_year): ``news_signal`` (e.g.
-    "Executive Hire::three_months", "Funding::three_months",
-    "Vulnerability::six_months", "Launches Product::three_months"),
-    ``job_posting_signal`` (e.g. "Engineering Roles::three_months", "Machine
-    Learning Roles::three_months"), and ``intent`` (tracked Intentsify topic
-    names). Unknown facets pass through — the API owns the taxonomy.
+    one_week|one_month|three_months|six_months|one_year): ``news_signal``,
+    ``job_posting_signal``, and ``intent``. Unknown facets pass through.
 
-    ``order_by`` (``relevance`` | ``popularity`` | ``score``) is honoured only
-    when ``ROCKETREACH_SEARCH_API=universal`` is set — classic v2 (the default)
-    doesn't document it and it's silently dropped. See the module docstring's
-    "Universal search endpoint indirection" note before setting that env var.
-
-    This powers the prospect skill's signal pre-flag pass: run per market with the
-    segment size floor, cross hits against the candidate pool, and let the web
-    sweep confirm + date what it pre-flags. Returns a JSON string ``{count, total,
-    next_start, companies[]}``; each company is ``{id, name, domain, industry,
-    employees, location, linkedin_url}``. On failure returns a
-    ``[rocketreach-error] …`` string.
+    Returns a JSON string ``{count, total, next_start, companies[]}``; each
+    company is ``{id, name, domain, industry, employees, location, linkedin_url}``.
+    ``employees`` is usually null (search returns no headcount; the ``employees`` facet
+    holds the size) and ``domain`` can be the company's email domain.
+    On failure returns a ``[rocketreach-error] …`` string.
     """
     return await _search(
         "company", "companies", _shape_search_company, query, start, page_size, order_by
     )
+
+
+_ACCOUNT_SAFE_KEYS = (
+    "id",
+    "lookup_credit_balance",
+    "plan",
+    "credit_usage",
+    "rate_limits",
+)
+
+
+@mcp.tool()
+async def rocketreach_account() -> str:
+    """Confirm RocketReach connectivity and return plan, credit balance, and rate limits.
+    FREE (never spends a lookup) — call this in preflight and pass the JSON to
+    ``gtm_core.preflight --limits '{"rocketreach": <response>}'``."""
+    key = (os.getenv(_API_KEY_ENV) or "").strip()
+    if not key:
+        return f"[rocketreach-error] {_API_KEY_ENV} is not set"
+    try:
+        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S) as client:
+            resp = await resilience.request(
+                client, "GET", f"{ROCKETREACH_BASE_URL}/account", headers=_headers(key)
+            )
+            resp.raise_for_status()
+            body = resp.json()
+    except resilience.ProviderUnavailable as exc:
+        return str(exc)
+    except httpx.HTTPStatusError as exc:
+        return f"[rocketreach-error] HTTP {exc.response.status_code}"
+    except httpx.HTTPError as exc:
+        return f"[rocketreach-error] request failed: {type(exc).__name__}"
+    except ValueError:
+        return "[rocketreach-error] non-JSON response"
+    if not isinstance(body, dict):
+        return "[rocketreach-error] unexpected account payload"
+    return json.dumps({k: body[k] for k in _ACCOUNT_SAFE_KEYS if k in body}, ensure_ascii=False)

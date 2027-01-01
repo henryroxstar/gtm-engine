@@ -344,6 +344,26 @@ def test_a_change_to_any_file_the_gate_reads_makes_the_answer_stale(root, which)
     assert r.state == "stale" and r.admitted is None
 
 
+def test_on_c1_a_new_workspace_opt_out_makes_the_answer_stale(tmp_path, monkeypatch):
+    """PRD-075 A1-R13.6: on a hosted workspace the gate also reads the workspace ledger, so another
+    company's new opt-out changes the answer and must be in the fingerprint."""
+    from gtm_core.paths import workspace_content_root
+    from gtm_core.suppression import Suppression, record_optouts
+
+    monkeypatch.setenv("GTM_WORKSPACES_ROOT", str(tmp_path / "workspaces"))
+    c1 = workspace_content_root("ws-0001")
+    c1.mkdir(parents=True)
+    monkeypatch.setenv("GTM_CONTENT_ROOT", str(c1))
+    monkeypatch.setenv("GTM_PROFILES_ROOT", str(c1))
+    monkeypatch.setattr(rd, "_today", lambda: _AS_OF)
+    _stage(c1, [_row(lane="signal")])
+    _dossier(c1, PROFILE)
+    assert _check(c1).state == "ok"
+    (c1 / "beta").mkdir()
+    record_optouts("beta", c1, [Suppression(email="person@example.test", reason="dnc-optout")])
+    assert rd.load_readiness(PROFILE, c1).state == "stale"
+
+
 def test_an_answer_from_another_day_is_stale(root, monkeypatch):
     """A reason to write ages out day by day, and no file changes when it does."""
     import datetime
@@ -542,9 +562,18 @@ def _emitted_rule_ids() -> set[str]:
     import re
 
     ids: set[str] = set()
-    ai = (REPO / "gtm_core" / "account_integrity.py").read_text(encoding="utf-8")
+    # PI-R4.1 Batch 6.5: account_integrity.py became a package; scan every submodule so the
+    # enumeration covers the same code, now spread across the split files.
+    ai = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((REPO / "gtm_core" / "account_integrity").glob("*.py"))
+    )
     ids |= set(re.findall(r'f?"([a-z]+(?:-[a-z]+)+): ', ai))
-    sr = (REPO / "gtm_core" / "signal_record.py").read_text(encoding="utf-8")
+    # PI-R4.1 Batch 6.10a: signal_record.py became a package; scan every submodule.
+    sr = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((REPO / "gtm_core" / "signal_record").glob("*.py"))
+    )
     ids |= {
         m
         for m in re.findall(r'"([a-z]+(?:-[a-z]+)+)"', sr)

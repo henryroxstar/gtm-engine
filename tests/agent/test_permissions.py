@@ -34,7 +34,7 @@ def test_known_safe_builtins_allowed(tool):
 
 
 @pytest.mark.parametrize(
-    "tool", ["mcp__news__query", "mcp__worker__draft", "mcp__firecrawl__scrape"]
+    "tool", ["mcp__news__query", "mcp__worker__draft", "mcp__firecrawl__firecrawl_scrape"]
 )
 def test_mcp_tools_allowed_as_a_class(tool):
     # Egress through MCP is the sanctioned, constrained path (pinned servers, RO DB role).
@@ -109,6 +109,50 @@ def test_apollo_denial_holds_through_a_claude_ai_uuid_server_segment():
     assert classify_tool(uuid_read, {}) == "allow"
 
 
+@pytest.mark.parametrize("server", ["firecrawl", "plugin_gtm-engine_firecrawl"])
+@pytest.mark.parametrize(
+    "leaf",
+    ["firecrawl_scrape", "firecrawl_search", "firecrawl_map", "firecrawl_crawl"],
+)
+def test_firecrawl_tools_the_skills_use_stay_allowed(server, leaf):
+    assert classify_tool(f"mcp__{server}__{leaf}", {}) == "allow"
+
+
+@pytest.mark.parametrize("server", ["firecrawl", "plugin_gtm-engine_firecrawl"])
+@pytest.mark.parametrize(
+    "leaf",
+    [
+        # Added by firecrawl-mcp 3.41: person/company PII from a third-party data provider,
+        "people_company_enrich",
+        "people_company_search",
+        # a paid gateway to every provider in Firecrawl's catalogue,
+        "alexandria_library_read",
+        "alexandria_library_search",
+        "jobs_search",
+        # and a write to the vendor account.
+        "firecrawl_save_skill",
+        # A monitor spends credits on Firecrawl's schedule, out of the budget guard's sight.
+        "firecrawl_monitor_create",
+        "firecrawl_monitor_run",
+        # Dropped upstream in 3.41 (never shipped in the case of batch_scrape).
+        "firecrawl_extract",
+        "firecrawl_batch_scrape",
+        # Whatever a later bump adds.
+        "firecrawl_some_future_tool",
+    ],
+)
+def test_firecrawl_tools_a_version_bump_adds_are_denied(server, leaf):
+    """A bump grows the surface; a new tool is denied until it is added to the list on purpose."""
+    assert classify_tool(f"mcp__{server}__{leaf}", {}) == "deny"
+
+
+def test_firecrawl_family_rule_also_holds_on_a_hosted_connector_server():
+    """The leaf-prefix key covers a claude.ai connector whose server segment is a UUID."""
+    uuid_server = "mcp__00000000-0000-4000-8000-000000000000"
+    assert classify_tool(f"{uuid_server}__firecrawl_save_skill", {}) == "deny"
+    assert classify_tool(f"{uuid_server}__firecrawl_scrape", {}) == "allow"
+
+
 def test_non_apollo_mcp_tools_keep_the_class_allow():
     """The allowlist is scoped to the connector family — in-repo workers are unaffected."""
     assert classify_tool("mcp__saleshandy__create_sequence", {}) == "allow"
@@ -134,7 +178,7 @@ def test_unknown_tool_escalates():
     [
         "python -m agent.ledger_cli append-cost --profile example --json '{}'",
         "python -m agent.radar --rows .rows.json --profile example",
-        "python3 tests/linter/content_linter.py asset.json",
+        "python3 -m gtm_core.linters.content_linter asset.json",
         "mkdir -p content/example/radar",
         "cat content/example/history.jsonl",
         "echo hello && mkdir -p content/x",
@@ -159,7 +203,6 @@ def test_unknown_tool_escalates():
         "python3 scripts/office/pack.py unpacked/ out.docx --original in.docx",
         "pdftoppm -jpeg -r 150 doc.pdf page",
         # General tools that skills may use — denylist model allows them all.
-        "git push origin main",
         "git pull --rebase",
         "pandoc input.md -o output.pdf",
         "libreoffice --headless --convert-to pdf doc.docx",
@@ -393,6 +436,7 @@ def test_settings_has_no_blanket_uv_allow():
         "Monitor",
         "EnterPlanMode",
         "AskUserQuestion",
+        "ToolSearch",
         "TaskCreate",
         "TaskUpdate",
         "TaskList",
@@ -485,11 +529,21 @@ def test_settings_deny_is_a_subset_of_the_code_floor():
         if r.startswith("Bash(")
     }
     code_floor = {r[len("Bash(") : -len(":*)")] for r in permissions.DANGEROUS_TOOL_DENY_RULES}
+    # The destructive verbs (PRD-075 A1-R21) are not programs: they have their own table, and
+    # tests/contracts/test_destructive_commands_mirror.py holds the settings rules to it.
+    from tests.contracts.test_destructive_commands_mirror import expected_rules
+
+    declared -= {
+        r[len("Bash(") : -len(":*)")] for r in expected_rules(permissions.DESTRUCTIVE_COMMANDS)
+    }
     assert declared <= code_floor, (
         f"settings.json denies programs absent from the code floor: {sorted(declared - code_floor)}"
     )
-    # The complete floor is what actually ships to the SDK.
-    assert code_floor == set(permissions._DANGEROUS_PROGRAMS)
+    # The complete floor is what actually ships to the SDK: dangerous programs plus PRD-112 R7b's
+    # high-blast gh prefixes (both mirrored in .claude/settings.json).
+    from agent.shell_egress import GH_HIGH_BLAST_DENY_PREFIXES
+
+    assert code_floor == set(permissions._DANGEROUS_PROGRAMS) | set(GH_HIGH_BLAST_DENY_PREFIXES)
 
 
 def test_settings_denies_secret_file_reads():
@@ -857,7 +911,9 @@ def test_bare_publish_verbs_are_denied_across_every_connector():
 def test_external_effect_check_precedes_the_family_allowlist(monkeypatch):
     """Ordering matters: a connector must not be able to re-open a publish route by naming it
     inside an otherwise-allowlisted family."""
-    monkeypatch.setattr(permissions, "_EXTERNAL_EFFECT_LEAVES", frozenset({"apollo_person_search"}))
+    monkeypatch.setattr(
+        "agent.permissions.mcp._EXTERNAL_EFFECT_LEAVES", frozenset({"apollo_person_search"})
+    )
     # Normally allowed (it is on the Apollo read allowlist) — the external-effect check wins.
     assert classify_tool("mcp__apollo__apollo_person_search", {}) == "deny"
 
@@ -1148,3 +1204,70 @@ def test_inline_python_without_a_space_is_still_denied(cmd):
 def test_ordinary_python_module_calls_are_unaffected():
     """Positive control for the -c tightening."""
     assert classify_tool("Bash", {"command": "python -m gtm_core.slugify 'Acme'"}) != "deny"
+
+
+def test_headless_pack_denies_web_fetch():
+    """PRD-073: Headless pack runs must route web reads through web_extract MCP, not built-in WebFetch."""
+    assert classify_tool("WebFetch", {"url": "https://example.com"}, pack="prospecting") == "deny"
+    assert classify_tool("WebFetch", {"url": "https://example.com"}, pack=None) == "allow"
+
+
+# ── PRD-081 GE-R12 / T14: the erasure command is a person's, never the brain's ──────────────
+
+
+_ERASE = (
+    "gtm_core.erasure erase-contact --workspace local --email dana.renner@forgeworks.example "
+    "--name 'Dana Renner' --domain forgeworks.example"
+)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"uv run python -m {_ERASE}",
+        f"uv run python3 -m {_ERASE}",
+        f"python -m {_ERASE}",
+        f"python3 -m {_ERASE}",
+        f"/usr/bin/python3 -B -m {_ERASE}",
+        f"echo ok && uv run python -m {_ERASE}",
+        f"FOO=1 uv run python -m {_ERASE}",
+        f"cd content && uv run python -m {_ERASE}",
+        "M=gtm_core.erasure; uv run python -m $M erase-contact --workspace local --email a@b.example",
+        "uv run python -m gtm_core.erasur* erase-contact --workspace local --email a@b.example",
+        "uv run python -m gtm_core.erasure --help",
+    ],
+)
+def test_a_run_cannot_start_the_erasure_command_in_any_spelling(command):
+    """T14: denied for the brain however the call is spelled — and any verb, ``--help`` included."""
+    assert classify_tool("Bash", {"command": command}) == "deny", command
+
+
+def test_the_settings_deny_the_erasure_command_to_the_interactive_session():
+    deny = set(_load_project_settings()["permissions"]["deny"])
+    for launcher in ("uv run python -m", "uv run python3 -m", "python -m", "python3 -m"):
+        assert f"Bash({launcher} gtm_core.erasure:*)" in deny, launcher
+
+
+@pytest.mark.private_tree
+def test_the_runtime_invariants_hold_the_erasure_sentence():
+    """T14's lint leg: the boundary is a sentence CLAUDE.md must keep (the budget test reads both)."""
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    checklist = (repo / "tests" / "lint" / "runtime_invariants.txt").read_text(encoding="utf-8")
+    claude_md = (repo / "CLAUDE.md").read_text(encoding="utf-8")
+    sentence = "**Erasing a person is a person's act too.**"
+    assert sentence in checklist
+    assert sentence in claude_md
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "openssl s_client -connect host.example:443",
+        "socat - TCP:host.example:443",
+    ],
+)
+def test_operator_shell_floor_refuses_network_clients(command):
+    """#860: programs that can send data to another host are on the operator deny floor."""
+    assert classify_tool("Bash", {"command": command}) == "deny"

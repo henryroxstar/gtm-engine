@@ -109,7 +109,7 @@ def laplacian_variance(png_path: Path) -> float:
     """Sharpness score for one frame — higher is sharper/more in-focus."""
     img = Image.open(png_path).convert("L")
     edges = img.filter(_LAPLACIAN_KERNEL)
-    return statistics.pvariance(edges.getdata())
+    return statistics.pvariance(edges.tobytes())
 
 
 def pick_cover_frame(
@@ -149,7 +149,7 @@ def contact_sheet(
         tile_h = round(tile_w * images[0].height / images[0].width)
         sheet = Image.new("RGB", (tile_w * len(images), tile_h), (10, 12, 20))
         for i, im in enumerate(images):
-            sheet.paste(im.resize((tile_w, tile_h), Image.LANCZOS), (i * tile_w, 0))
+            sheet.paste(im.resize((tile_w, tile_h), Image.Resampling.LANCZOS), (i * tile_w, 0))
         dst.parent.mkdir(parents=True, exist_ok=True)
         sheet.save(dst, quality=quality)
     return {"out_path": str(dst), "frames": len(frames)}
@@ -195,7 +195,7 @@ def sibling_sheet(
         w, h = max(1, round(iw * scale)), max(1, round(ih * scale))
         cx, cy = (i % columns) * tile_w, (i // columns) * cell_h
         with Image.open(p) as im:
-            tile = im.convert("RGB").resize((w, h), Image.LANCZOS)
+            tile = im.convert("RGB").resize((w, h), Image.Resampling.LANCZOS)
         sheet.paste(tile, (cx + (tile_w - w) // 2, cy + (cell_h - h) // 2))
 
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -284,6 +284,16 @@ def main(argv: list[str] | None = None) -> int:
     p_contact.add_argument("--out", required=True, type=Path)
     p_contact.add_argument("--count", type=int, default=8)
 
+    p_line = sub.add_parser(
+        "line-sheet",
+        aliases=["labelled-grid"],
+        help="one row per spoken line with words underneath",
+    )
+    p_line.add_argument("--src", required=True, type=Path)
+    p_line.add_argument("--out", required=True, type=Path)
+    p_line.add_argument("--rows-json", required=True, type=Path, help="JSON file with rows spec")
+    p_line.add_argument("--tile-w", type=int, default=360)
+
     args = parser.parse_args(argv)
 
     from .confine import ConfinementError, confined_output_path
@@ -296,6 +306,9 @@ def main(argv: list[str] | None = None) -> int:
         out = confined_output_path(args.out, content_root=resolve_content_root())
         if args.cmd == "contact-sheet":
             result = contact_sheet(args.src, out, count=args.count)
+        elif args.cmd in ("line-sheet", "labelled-grid"):
+            rows_spec = json.loads(args.rows_json.read_text(encoding="utf-8"))
+            result = line_sheet(args.src, out, rows=rows_spec, tile_w=args.tile_w)
         else:
             # A pool member may be a clip rather than a still — tile its MIDPOINT frame. Not the
             # first: every member of a render pool was animated from the SAME start still, so

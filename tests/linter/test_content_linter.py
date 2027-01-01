@@ -2,9 +2,21 @@
 
 import importlib
 
-import content_linter
 import pytest
-from content_linter import lint, lint_prose_quality, main, passes
+
+from gtm_core.linters import content_linter
+from gtm_core.linters.content_linter import lint, lint_prose_quality, main, passes
+
+
+def _reload_linter():
+    """Reload the split package in dependency order (PI-R4.2): the denylist loads at import
+    time in ``common``, and every module that binds ``Violation`` or a pass must rebind before
+    the barrel re-exports them — the single-module reload this replaces did all of that at once.
+    """
+    from gtm_core.linters.content_linter import cli, common, platforms, prose, safe_share
+
+    for mod in (common, platforms, prose, safe_share, cli, content_linter):
+        importlib.reload(mod)
 
 
 def _rules(asset):
@@ -19,10 +31,10 @@ def synthetic_denylist(tmp_path, monkeypatch):
     f = tmp_path / "denylist.txt"
     f.write_text("token: acmecorp\nhost: internal\\.example\\.test\n", encoding="utf-8")
     monkeypatch.setenv("GTM_SAFE_SHARE_DENYLIST_FILE", str(f))
-    importlib.reload(content_linter)
+    _reload_linter()
     yield content_linter
     monkeypatch.delenv("GTM_SAFE_SHARE_DENYLIST_FILE", raising=False)
-    importlib.reload(content_linter)
+    _reload_linter()
 
 
 # ── CLI: --safe-to-share-file (file form of the safe-to-share check) ───────────
@@ -323,7 +335,7 @@ def test_acronym_flagged_once_per_asset():
     assert len(hits) == 1
 
 
-# ── prose quality: verbatim-quote exemption (docs/prose-craft.md) ─────────────
+# ── prose quality: verbatim-quote exemption (docs/playbooks/prose-craft.md) ─────────────
 
 
 def test_banned_word_inside_quote_exempt():
@@ -354,7 +366,7 @@ def test_curly_quotes_also_exempt():
     assert not any(v.rule == "prose.banned_word" for v in lint_prose_quality(text, ("leverage",)))
 
 
-# ── prose quality: flattery-pivot opener (docs/prose-craft.md #9) ─────────────
+# ── prose quality: flattery-pivot opener (docs/playbooks/prose-craft.md #9) ─────────────
 
 
 def test_flattery_pivot_opener_warns():
@@ -373,7 +385,7 @@ def test_plain_opinion_opener_passes():
     assert not any(v.rule == "prose.flattery_open" for v in lint_prose_quality(text))
 
 
-# ── prose quality: listicle-in-a-sentence (docs/prose-craft.md #10) ──────────
+# ── prose quality: listicle-in-a-sentence (docs/playbooks/prose-craft.md #10) ──────────
 
 
 def test_semicolon_listicle_warns():

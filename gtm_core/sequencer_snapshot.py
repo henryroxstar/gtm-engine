@@ -155,7 +155,9 @@ def _previous(raw, problem, replace: bool) -> tuple[list[dict], dict, str | None
         return [], blank, problem
     if raw is None:
         return [], blank, None
-    rows = [dict(r) for r in (raw.get("sequences") if isinstance(raw, dict) else raw)]
+    seqs = raw.get("sequences") if isinstance(raw, dict) else raw
+    assert isinstance(seqs, list)  # _read validated the shape before problem came back None
+    rows = [dict(r) for r in seqs]
     return rows, file_meta(raw), None
 
 
@@ -165,9 +167,9 @@ def _replace_row(rows: list[dict], at: int, seq: dict, meta: dict, stamp: str) -
     shown = printable(sid)
     before, after = figures_of(old), figures_of(seq)
     changes = [
-        {"field": f, "was": before[f], "now": after[f]}
+        {"field": f, "was": was, "now": now}
         for f in FALL_FIELDS
-        if before[f] is not None and after[f] is not None and after[f] < before[f]
+        if (was := before[f]) is not None and (now := after[f]) is not None and now < was
     ]
     notes = []
     if changes:
@@ -354,7 +356,7 @@ the file was changed by something other than this command; they do not show the 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         prog="gtm_core.sequencer_snapshot",
-        description=__doc__.split("\n")[0],
+        description=(__doc__ or "").split("\n")[0],
         epilog=_HASH_NOTE,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

@@ -13,19 +13,20 @@
 <p align="center">
   <a href="https://github.com/henryroxstar/gtm-engine/stargazers"><img src="https://img.shields.io/github/stars/henryroxstar/gtm-engine?style=flat&label=Stars" alt="Stars" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0" /></a>
-  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11+-3776AB.svg" alt="Python 3.11+" /></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.12+-3776AB.svg" alt="Python 3.12+" /></a>
   <a href="https://docs.anthropic.com/en/api/agent-sdk/overview"><img src="https://img.shields.io/badge/built%20with-Claude%20Agent%20SDK-d97757.svg" alt="Built with Claude Agent SDK" /></a>
   <a href="#why-its-built-this-way"><img src="https://img.shields.io/badge/human%20gates-non--bypassable-2ea44f.svg" alt="Human Gates" /></a>
 </p>
 
-![How a run works: signal → plan → human gate → studio → human gate → out](docs/assets/gtm-pipeline-flow.png)
+![One Second Brain, five GTM workflow lanes, and non-bypassable amber human gates](docs/assets/gtm-hero-architecture.svg)
 
 *The open-source Go-To-Market agent harness for B2B software startups. Built to 10x early-stage startups across their sales, pre-sales, and field-marketing activities.*
 
-> **Not technical?** Start at [`END-USER-ONBOARDING.md`](END-USER-ONBOARDING.md) — install to first
-> output with no terminal and no commands. Running outbound? [`PROSPECTING.md`](PROSPECTING.md)
-> shows what you get and which calls are yours. This page is for the reader who wants the
-> mechanics.
+> **Operator & Integration Guides:**
+> - **Founder / Seller (no terminal):** [`END-USER-ONBOARDING.md`](END-USER-ONBOARDING.md) + [`Sales FAQ`](docs/onboarding/SALES-FAQ.md)
+> - **Running Outbound:** [`PROSPECTING.md`](PROSPECTING.md) — signal scoring, status words, reply handling, and which calls are yours
+> - **Running Pre-Sales / SA:** [`PRESALES.md`](PRESALES.md) — technical discovery, architecture SADs, POCs, value cases, and security DDQs
+> - **Self-Hosting:** [`docs/DEPLOY.md`](docs/DEPLOY.md) (24/7 Telegram agent)
 
 <p align="center">
   <img src="docs/assets/hero-demo.gif" alt="GTM Engine Demo" width="750" />
@@ -41,8 +42,8 @@ moves, so you test new messaging and ship new content.
 That's five jobs. You have a laptop, your AI workspace, and this week.
 
 **GTM Engine runs those five jobs with you.** Prospecting, call prep, account plans, decks, market
-scans and on-brand content — each started from one sentence, written in your voice, from your real
-company knowledge.
+scans, short-form video, and on-brand content — each started from one sentence, written in your voice,
+from your real company knowledge.
 
 **And it can't overreach.** Nothing sends or publishes until you approve the exact words. Each
 company's data stays in its own profile. On the server and the API, send and publish tools are
@@ -53,17 +54,19 @@ deny the send tools outright. ([How and why](#why-its-built-this-way).)
 
 | Capability | Black-Box "AI SDR" Platforms | Raw Prompts (ChatGPT / Claude) | Generic Agent Frameworks | **GTM Engine** |
 |---|---|---|---|---|
-| **Cost** | Per-seat or per-contact subscription | Your AI plan (heavy manual copy-paste) | Token spend + hosting fees | **Your existing AI plan**, plus any data provider you choose to connect — metered calls are capped before they run |
-| **Outbound Safety** | Auto-sends cold emails (reputation risk) | Manual review | Broad tool permissions | **Non-bypassable human gates** (cannot auto-send) |
-| **Company Context** | Rigid scraping | Re-pasting context every prompt | Custom vector DB plumbing | **Profile Second Brain** — onboard once and every skill reads it: company and products, ICP and buyer personas, voice and banned phrases, competitors, case studies, and a fact sheet of product claims and proof. Each claim is marked verified, conditional or roadmap, and each figure measured or disputed, so a draft cannot overstate. Research never writes to it; refreshes are staged for your approval, and stale knowledge is flagged before a run relies on it |
-| **Content Craft** | Template merge fields (`Hi {first_name}`) | The model's default voice, and its tells | Whatever your prompts enforce | **Enforced, not just prompted** — openings drawn from 10 hook archetypes and tied to a real researched fact, written in your voice, then two hard gates: an anti-AI-prose linter and per-platform format rules a draft must pass before you see it ([detail](#content-craft--what-makes-the-output-land)) |
-| **Workflow Variety** | Cold email only | Plain text only | Requires coding custom graphs | **Prospecting, content, video, decks and pre-sales** as ready-made workflows |
-| **Visual Generation** | AI image diffusion slop (hallucinated text, mangled charts, inconsistent brand colors) | None (or manual prompt-and-pray) | Generic image generation APIs | **Composable Visual Engine (CVE)** — zero-diffusion deterministic visual rendering (`gtm_core.visuals`). BrandKit-locked CSS inlining, layout budget compilation, and offline Playwright rasterization for crisp battlecards, executive scorecards, and data infographics |
-| **Data Privacy** | Held in the vendor's cloud | Pasted into each chat | Varies | **Local files, gitignored** — data leaves only through the tools you connect |
+| **Cost** | Per-seat / per-contact SaaS tax | Your AI plan (manual copy-paste) | Token spend + hosting fees | **Your existing AI plan** + optional metered providers capped *before* every call |
+| **Outbound Safety** | Auto-sends cold emails (domain risk) | Manual copy-paste | Broad tool permissions | **Non-bypassable human gates** + repeat-safe dispatch intents (cannot auto-send) |
+| **Company Context** | Rigid website scraping | Re-pasting context every chat | Custom vector DB plumbing | **Profile Second Brain** — onboard once (`"set me up"`), verified `claims.toml`/`proof.toml`, multi-product overlays |
+| **Content & Video Craft** | Merge-field templates (`Hi {first_name}`) | Default model voice & AI tells | Whatever your prompt remembers | **Enforced by hard linters** — 10 hook archetypes, anti-AI prose gate, platform format gate, video clarity & Article 50 checks |
+| **Workflow Breadth** | Cold email only | Plain text only | DIY graph coding | **13 packs (37 graphs, 90 skills)** across prospecting, content, video, decks, and pre-sales |
+| **Visuals & Motion** | Diffusion slop (garbled text, off-brand colors) | None | Generic image APIs | **BrandKit + CVE + HTML Motion** — deterministic Playwright cards, SVG diagrams, and HyperFrames motion scenes |
+| **Data Privacy** | Held in vendor's cloud | Pasted into chat history | Varies | **Local files, gitignored** (or workspace-isolated RLS in backend mode) |
 
-**You onboard once.** Say `"set me up"` and point it at your website; it reads your site and drafts
-your whole company profile (brand, ICP, voice, competitors, products), so every skill after that
-already knows who you are and you never paste your company into a prompt again.
+Four architectural guarantees make that table hold in practice:
+
+- **A Second Brain that never hallucinates a product claim:** Say `"set me up"` and point it at your website; it drafts your company profile, ICP, personas, voice, and competitors. Product claims in `claims.toml` and figures in `proof.toml` are marked *verified*, *conditional*, or *roadmap* so a draft cannot overstate. Multi-product companies isolate per-product positioning under `products/<slug>/`, and `"learn from this doc"` ([`learn`](plugin/skills/learn/SKILL.md)) stages diffs from new decks or transcripts for your approval before anything touches live knowledge.
+- **Deterministic BrandKit across cards, diagrams, and video:** Your `BRAND.toml` `[design_system]` tokens (`gtm_core.brandkit check`) compile once across the **Composable Visual Engine** (`gtm_core.visuals` — offline Playwright rasterization for crisp battlecards, scorecards, and data infographics), publication-grade SVG schematics (`diagram-design`), and headless HTML/HyperFrames motion scenes (`screen_ui`).
+- **Hard quality gates before human review:** Outbound leads pass **3D signal quality scoring** (recency, fit, virality) and a hard CxO triage gate (`account_integrity`); social copy passes an **anti-AI prose linter** and **per-platform format linter**; video scripts pass stranger-clarity, motion-share, and EU AI Act Article 50 disclosure gates([detail](#content-craft--what-makes-the-output-land)).
 
 ### Quickstart
 
@@ -78,7 +81,7 @@ git clone https://github.com/henryroxstar/gtm-engine.git && cd gtm-engine
 ```
 *No Docker, no background servers, and no API keys for your first output. The setup run takes about
 two minutes; reviewing the profile it drafts is the longer part. Sendable outreach additionally
-needs a data enrichment tool (RocketReach or Apollo) — see [Tools & keys](#tools--keys).*
+needs a data enrichment tool (RocketReach, Vibe Prospecting, or Apollo) — see [Tools & keys](#tools--keys).*
 
 ---
 
@@ -93,15 +96,10 @@ Sixty seconds ago you had a blank feed and a nagging to-do. Now you have a post 
 wrote it on a good day, backed by real research, and you signed off on every word before it left your
 machine.
 
-That same one-sentence move runs your whole week. Or run it as a routine schedule. Every run quietly
-does the work of an analyst, a researcher, and a copywriter before it ever hands you anything.
-
-*No black boxes, no silent failures, and no output leaves the system without a human opening the gate.*
-
 Here's the part that compounds: these aren't isolated tricks. The dossier you generate becomes the
 context for the email. Your industry and regulatory knowledge feed both. The signal that sparked a
-post also times a prospect's outreach. Every skill feeds the next, so the more you run, the sharper
-every run gets.
+post also times a prospect's outreach, and `outcomes-sync` feeds real reply and engagement results
+back into the next batch.
 
 **Five jobs. One person. A sentence at a time.**
 
@@ -109,49 +107,14 @@ every run gets.
 
 ## Start here
 
-**Four ways in. Pick the one that sounds like you:**
+## Two ways to run and integrate
 
-| You are… | Go to | Roughly |
-|---|---|---|
-| **Founder / seller** — you sell, you don't ship | [`END-USER-ONBOARDING.md`](END-USER-ONBOARDING.md) — install to first output with **no terminal and no commands**, plus a [Sales FAQ](docs/onboarding/SALES-FAQ.md) | 30 min |
-| **Technical, driving it yourself** — comfortable in a repo | [Getting started](#getting-started-chat-mode), just below | 10 min |
-| **Building on the API** — integrating into a product or client app | `backend/` (OpenAPI at `/v1/docs`) | 15 min |
-| **Running it for a team (server)** — self-hosting, staging, or multi-user | [`docs/DEPLOY.md`](docs/DEPLOY.md) (Telegram pipeline) or [`docs/DEPLOY-BACKEND.md`](docs/DEPLOY-BACKEND.md) (API + MCP server) | 20 min |
+One shared core engine (`gtm_core`), two integration surfaces. **Pick the one that matches your role — do not mix them.** Most people want **Mode 1** and can skip the rest of this table.
 
-**The questions everyone asks first:**
-
-| | |
-|---|---|
-| **What do I need?** | An active AI workspace (Claude Desktop, Google Antigravity, Cursor, or Codex). That is the whole requirement — every external tool is optional and falls back to keyless web search |
-| **What will it cost me?** | Nothing beyond your existing workspace plan until *you* connect a metered data provider. You set a monthly and per-run cap during setup, and every paid call is checked against it **before** it runs |
-| **Can it email or post without me?** | No — and not as a setting you could flip. On the server, send tools are denied in code. In the desktop app, every outside action asks you first and send tools are denied in settings; a human approves the exact bytes. [Why it's built this way](#why-its-built-this-way) |
-| **Do I need Docker or background servers?** | No. If you're using Claude, Antigravity, Cursor, or Codex (Chat mode), you need zero infrastructure — no Docker, no databases, no servers. Local services are only for developers building client apps against the REST API |
-| **Do I re-explain my company every time?** | No. You onboard once (`"set me up"`, pointed at your website) and every skill reads that profile from then on |
-| **What can it actually do?** | [What it does out of the box](#what-it-does-out-of-the-box) for the workflows, [`docs/SKILLS.md`](docs/SKILLS.md) for the generated, always-current list of every skill |
-| **Where does my data live?** | On your machine, in your profile. Runtime state is gitignored and never leaves except through a gate you approve |
-
-**Contents** — [See it work](#see-it-work) · [Four ways to run & integrate](#four-ways-to-run-and-integrate) ·
-[Getting started](#getting-started-chat-mode) · [Workspace support](#workspace--harness-support) · [Tools & keys](#tools--keys) ·
-[What it does out of the box](#what-it-does-out-of-the-box) ·
-[GTM skill suite](#gtm-skill-suite-79-skills--all-profile-driven) ·
-[Content craft](#content-craft--what-makes-the-output-land) ·
-[Profiles](#profiles-multi-company) ·
-[How it works](#how-it-works) · [Repo layout](#repo-layout) ·
-[Self-hosting](#self-hosting--publishing-advanced-mode) · [Development](#development)
-
----
-
-## Four ways to run and integrate
-
-One shared core engine (`gtm_core`), four integration surfaces. **Pick one — do not mix them.**
-Most people want mode 1 and can skip the rest of this table.
-
-| Mode | Who it's for | How you run it | What NOT to do |
-|---|---|---|---|
-| **1 · Chat mode** *(default, zero infrastructure)* | Founders, sales and marketers driving from chat. This is what most people want | Open this folder in the **Claude Desktop app**, **Google Antigravity**, **Cursor** or **Codex** → say `"set me up"`. Every skill runs locally, against your profile, in your voice → [Getting started](#getting-started-chat-mode) | **Do not** start Docker, run `./scripts/stack.sh`, or deploy a VPS. Chat mode needs no background server at all |
-| **2 · Self-hosted agent** | Teams wanting 24/7 unattended graph execution | The **Claude Agent SDK** runtime, local or on your own VPS, running any pack you have activated and pausing at the human gates in Telegram. A run starts from a clock, a signal, or a message you send. Needs Docker and a secret manager → [`docs/DEPLOY.md`](docs/DEPLOY.md) | **Do not** expect ad hoc chat here; it runs unattended behind Telegram gates |
-| **3 · Client REST API** | Engineers building a custom frontend, dashboard or mobile client | Local FastAPI backend with Postgres + Redis on `:8000` (`./scripts/stack.sh start`), against OpenAPI routes `/v1/runs`, `/v1/packs`, `/v1/gates` → [Local Backend Stack](#local-backend-stack-fastapi--postgres--redis--mcp) | **Do not** run this just to use the skills in chat — mode 1 is serverless |
-| **4 · Inbound MCP server** | Connecting third-party external agents (external Claude instances, LangChain, AutoGen, CrewAI) to GTM tools | Curated GTM Engine tools over streamable-HTTP FastMCP (`deploy/Dockerfile.mcp` on `:8001`) with `sk-...` API-key auth. Hosting it on your own VPS or private cloud: [`docs/DEPLOY-BACKEND.md`](docs/DEPLOY-BACKEND.md). | **Do not** expose this publicly without API-key auth, budget caps, and edge rate-limiting |
+| Mode | Who it's for | How you run it | Guide & time | What NOT to do |
+|---|---|---|---|---|
+| **1 · Chat mode** *(default, zero infrastructure)* | **Founders, sellers & marketers** driving from chat | Open this folder in **Claude Desktop**, **Google Antigravity**, **Cursor**, or **Codex** → say `"set me up"`. Every skill runs locally against your profile | **Non-technical:** [`END-USER-ONBOARDING.md`](END-USER-ONBOARDING.md) + [Sales FAQ](docs/onboarding/SALES-FAQ.md) *(30 min)*<br>**Technical:** [Getting started](#getting-started-chat-mode) *(10 min)* | **Do not** start Docker or deploy a VPS. Chat mode needs zero servers |
+| **2 · Self-hosted agent** | **Teams wanting 24/7 unattended runs** on a schedule or signal | The **Claude Agent SDK** runtime on your VPS, executing active packs and pausing at human gates in Telegram | [`docs/DEPLOY.md`](docs/DEPLOY.md) *(20 min)* | **Do not** expect ad hoc IDE chat here; it runs unattended behind Telegram gates |
 
 ### Workspace & harness support
 
@@ -162,11 +125,36 @@ Most people want mode 1 and can skip the rest of this table.
 | **Cursor / Codex** | Supported | `.agents/AGENTS.md` + `.cursor/` rules | Interactive chat mode; skills invoke via prompt conventions |
 | **Headless VPS (Agent SDK)** | Dedicated Runtime | Containerized agent loop | 24/7 autonomous graph execution behind Telegram human gates |
 
+<details>
+<summary><strong>The questions everyone asks first (cost, safety, infrastructure, data privacy)</strong></summary>
+
+| Question | Answer |
+|---|---|
+| **What do I need?** | An active AI workspace (Claude Desktop, Google Antigravity, Cursor, or Codex). Every external tool is optional and falls back to keyless web search |
+| **What will it cost me?** | Nothing beyond your existing workspace plan until *you* connect a metered data provider. You set a monthly and per-run cap during setup, and every paid call is checked against it **before** it runs |
+| **Can it email or post without me?** | No — and not as a setting you could flip. On the server, send tools are denied in code. In the desktop app, every outside action asks you first and send tools are denied in settings; a human approves the exact bytes. [Why it's built this way](#why-its-built-this-way) |
+| **Do I need Docker or background servers?** | No. In Chat mode (Mode 1), you need zero infrastructure — no Docker, no databases, no servers. Local services are only for developers building client apps against the REST API |
+| **Do I re-explain my company every time?** | No. You onboard once (`"set me up"`, pointed at your website) and every skill reads that profile from then on |
+| **What can it actually do?** | [What it does out of the box](#what-it-does-out-of-the-box) for the workflows, [`docs/SKILLS.md`](docs/SKILLS.md) for the generated, always-current list of every skill |
+| **Where does my data live?** | On your machine, in your profile. Runtime state is gitignored and never leaves except through a gate you approve |
+
+</details>
+
+**Contents** — [See it work](#see-it-work) · [Start here](#start-here) ·
+[Getting started](#getting-started-chat-mode) · [Workspace support](#workspace--harness-support) ·
+[What it does out of the box](#what-it-does-out-of-the-box) ·
+[GTM skill suite](#gtm-skill-suite-90-skills--all-profile-driven) ·
+[Content craft](#content-craft--what-makes-the-output-land) ·
+[Tools & keys](#tools--keys) ·
+[Profiles](#profiles-multi-company) ·
+[How it works](#how-it-works) · [Repo layout](#repo-layout) ·
+[Self-hosting](#self-hosting--publishing-advanced-mode) · [Development](#development)
+
 ---
 
 ## Getting started (Chat mode)
 
-**Prerequisites:** Python 3.11+ and [`uv`](https://docs.astral.sh/uv/). In Chat mode the agent installs
+**Prerequisites:** Python 3.12+ and [`uv`](https://docs.astral.sh/uv/). In Chat mode the agent installs
 these for you in Step 1 — you don't run anything by hand.
 
 **See onboarding work first** — the `"set me up"` run itself takes about two minutes, mostly the
@@ -247,53 +235,9 @@ connectors before we spend anything"*, which tests each provider live before a r
 
 ---
 
-## Tools & keys
-
-Every external tool is optional and falls back to keyless web search — but connecting the ones your
-work depends on is what makes the output strong. Setup handles the connection; nothing is hardcoded.
-
-| Tool | Powers | What it needs | Needed in | If you skip it |
-|---|---|---|---|---|
-| **Workspace AI plan** (Claude, Antigravity, Cursor, Codex) | the brain — orchestration, judgement, review, all skills | your workspace subscription / native model (workspace auth) | Chat mode | required for Mode 1 |
-| `ANTHROPIC_API_KEY` | the self-hosted agent's headless pipeline runs | API key in `.env` | Self-hosted only | not needed for Chat mode |
-| **Vibe Prospecting** | cold ICP company discovery, firmographics, company-level buyer-intent + events (`prospect`, `market-scan`, `events-tracker`) | OAuth connector (credit packs) — no key stored | Chat and self-hosted | web search discovers instead |
-| **RocketReach** | verified contact email/phone, news & hiring triggers, job-change timing, company intent (`prospect`, `call-prep`, `draft-outreach`) | `ROCKETREACH_API_KEY` (Doppler-injected; never in a file) | Chat and self-hosted | Vibe enrichment → Apollo → public web (unverified) |
-| **Apollo** | last-resort contact backstop (verified email, never phone), company buying-intent, job-posting signals (`prospect`) | OAuth connector (or `APOLLO_API_KEY` for the local tool). **Needs a PAID Apollo plan** — you can connect on free, but Apollo returns `API_INACCESSIBLE` for every data endpoint until you upgrade (verified 2026-07-27) | Chat and self-hosted | falls back to public web (unverified) |
-| **Firecrawl** | structured, JS-rendered web scraping (`content-radar`, `deck-research`, `events-tracker`) | `FIRECRAWL_API_KEY` | Chat and self-hosted | built-in web tools |
-| **DeepSeek** | cheap bulk first drafts (Claude always reviews) | `DEEPSEEK_API_KEY` | Self-hosted only | a Claude worker drafts instead |
-| **Media connectors** (Higgsfield · HeyGen) | carousel and infographic visuals, short-form video renders, the synthetic presenter (`carousel-visuals`, `video-render`, `video-avatar`) | OAuth connector in Claude — no key stored. **HeyGen is connector-only**: there is no headless HeyGen path, so the presenter lane needs Mode 1 | Chat and self-hosted (HeyGen: Chat only) | nothing is generated — the run routes to the live-action lane, which writes a phone-readable shoot list you film yourself |
-| **Media API keys** (Gemini · Higgsfield · ElevenLabs) | the same renders on the *headless* path, plus podcast/voice TTS | keys in `.env` | Self-hosted only | Mode 1 uses the connectors above instead |
-| **Saleshandy** | the email sequencer (Apollo or GMass can stand in — your profile's `email_tool` picks) — where `email-sequence` stages a multi-step sequence **paused**, and where the prospecting pack's `sequence-enroll` node pushes leads after you approve. Also the Do-Not-Contact list an opt-out is mirrored to | `SALESHANDY_API_KEY`, `SALESHANDY_DNC_LIST_ID` | Chat and self-hosted | sequences are drafted as files; nothing is staged in a sender |
-| **Syften** | community and social listening (`community-signal-analysis`, the Engagement pack, inbound signals) | `SYFTEN_API_KEY` | Chat and self-hosted | keyless web search covers far less of the long tail |
-| **TheirStack** *(optional)* | enterprise job posting and hiring intent acceleration (`prospect`, `gtm_core.signal_events`) | `THEIRSTACK_API_KEY` (Doppler-injected) | Chat and self-hosted | falls back to zero-cost ATS search across Greenhouse, Lever, and Ashby |
-| **Telegram** | **where you approve the gates in Mode 2.** Effectively required for the self-hosted agent — an unattended run with nowhere to ask simply stops at its gate | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_ID` | Self-hosted only | not needed for Chat mode — you are the gate |
-| **Google Workspace** | reading and writing Docs/Drive deliverables | `GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` / `_REFRESH_TOKEN` | Self-hosted only | files stay on local disk |
-| **Composable Visual Engine (CVE)** | deterministic, brand-locked visual cards, battlecards, scorecards, and data infographics (`gtm_core.visuals`, `battlecard`, `infographic-data`) | built-in offline Playwright rasterizer — zero external API keys or diffusion model credits needed | Chat and self-hosted | — (built-in default) |
-| **Your own deck renderer** *(optional)* | automatic PDF/PNG export for `build-deck` / `carousel-pdf` / `carousel-auto`. The skills always write the deck as **[Slidev](https://sli.dev) markdown** — an open format you own. Pointing `DECK_RENDERER_URL` at a renderer you run lets the agent export it without you leaving the chat | `DECK_RENDERER_URL` → a small HTTP service you host that accepts `POST /export` and shells out to Slidev's CLI. The host must be on the SSRF allowlist (localhost and a `deck-renderer` service name are allowed by default) | Chat and self-hosted | **you still get the whole deck** — just export it yourself with `npx slidev export` (add `--format png` for images). Nothing about the deck's content depends on this |
-
-**Two notes on the Claude key.** `ANTHROPIC_API_KEY` also powers the **email judge**, which scores
-every staged outreach row before enrollment. It is **key-first with an OAuth fallback**, chosen
-automatically: with a key it calls the Messages API once per row; without one it runs through the
-Agent SDK on your workspace auth and batches rows. Both stay on Claude — the judge reads rendered
-bodies carrying prospect names and companies, so that binding is a privacy rule, not a cost one —
-but the two paths are **not interchangeable for measurement**. The same key powers the **vision
-worker**, a cheap image→text step so the brain never spends vision tokens.
-
-**Budget caps** (`PER_RUN_CAP_USD`, `GTM_ONBOARDING_CAP_USD`, plus the monthly cap `setup` records
-in your profile) are what Step 2 means by "set your budget caps" — every paid call is checked
-against them *before* it runs.
-
-Metered skills **estimate cost and check your cap before every paid call** — see
-[`plugin/skills/prospect/references/discovery-and-budget.md`](plugin/skills/prospect/references/discovery-and-budget.md)
-for the prospecting budget model.
-
-**Zero-Cost ATS Sweeping & Signal Stacking:** `python -m gtm_core.signal_events.cli` probes and sweeps target hiring intent directly via cached ATS queries (`boards.greenhouse.io`, `jobs.lever.co`, `jobs.ashbyhq.com`), stacking multiple job openings into `cluster_expansion` Tier 1 signals and writing to monthly rolling ledgers (`events-YYYY-MM.jsonl`). When `THEIRSTACK_API_KEY` is not present, it gracefully defaults to zero-cost ATS search without blocking pipeline execution.
-
----
-
 ## What it does out of the box
 
-**11 packs ship in-repo, spanning 25 workflow variants** — each a wired **workflow graph** on the
+**13 packs ship in-repo, spanning 39 workflow variants** — each a wired **workflow graph** on the
 same unmodified engine. A pack is just which skills run, in what order, under which gates. All
 skills are shared, so a pack composes existing skills rather than owning them.
 
@@ -307,14 +251,16 @@ pause that guards something.
 
 | Pack | For | Variants | External gate |
 |---|---|---|---|
-| **[Planning](#planning)** | Set your GTM direction before you execute | 1 | — documents only |
+| **[Planning](#planning)** | Set your GTM direction before you execute | 4 | — documents only |
 | **[Marketing](#marketing)** | Turn a real "why now" signal into on-brand written content | 3 | Gate 1 + Gate 2 |
-| **[Video](#video)** | The same signal, as short-form **video** | 7 | Gate 1 + Gate 2 |
-| **[Prospecting](#prospecting)** | Reach the right prospect, at the right time, with the right message | 1 | staged paused — you activate |
+| **[Video](#video)** | The same signal, as short-form **video** | 8 | Gate 1 + Gate 2 (+ storyboard / capture / test-section gate) |
+| **[Prospecting](#prospecting)** | Reach the right prospect, at the right time, with the right message | 3 | staged paused — you activate (research variant docs only; `source-capture` is operator-only) |
 | **[Solution architecture](#solution-architecture)** | Use case → technical solution (pre-sales / SA) | 1 | — documents only |
 | **Engagement** | Show up where buyers already are: `call-prep`, LinkedIn + Reddit replies (gated), community listening | 4 | reply variants gated |
 | **Inbound** | A reply landed — `inbound-triage` classifies it and drafts a response behind the same human gate. A second variant handles the other kind of reply: someone asking to be left alone | 2 | gated draft, never auto-sends |
-| **Knowledge refresh** | Re-reads your corpus and flags what has gone stale before a run leans on it | 1 | — writes to your profile only |
+| **Knowledge refresh** | Re-reads your corpus and flags stale topics | 1 | — stages diffs for approval |
+| **Product intake** | Builds a new product's knowledge files from a page or pasted text — staged for you to approve, never made live by the run | 1 | — stages files only |
+| **Profile deepen** | Deepens one product's starter profile with outside-in research | 1 | — stages candidates for approval |
 | **Market intelligence** | Continuous competitor/regulatory signals and weekly internal positioning read | 1 | — documents only |
 | **Outcomes loop** | Feeds real results (replies, engagement) back so the next run is scored against what actually worked | 2 | — reads and records only |
 | **Headless content** | Autonomous end-to-end content production across scan, plan, studio, and publish behind async signal queues | 1 | Gate 2 publish |
@@ -327,7 +273,7 @@ pause that guards something.
 
 | **Planning** | Set your GTM direction before you execute |
 |---|---|
-| **Deliverables** | **Quarterly GTM plan** (market focus, ICP weighting, targets) · **strategic account plan** (buying-committee map, entry strategy, matched proof stories, a 5-step action plan with owners + dates) · **event planning** (weekly scan of conferences/meetups in your category, filtered by geography, per-event cost checked against your **travel policy**) |
+| **Deliverables** | **Quarterly GTM plan** (market focus, ICP weighting, targets) · **annual territory, capacity & quota plan** (`annual-territory-plan`, backed by `gtm_core.gtm_capacity`) · **strategic account plan** (buying-committee map, entry strategy, matched proof stories, a 5-step action plan with owners + dates) · **event planning** (weekly scan of conferences/meetups in your category, filtered by geography, per-event cost checked against your **travel policy**) · **product launch** (`launch-plan`) · **B2B offer design** (`offer`) |
 | **Shape** | Batch — three independent nodes run side by side, no forced order between them |
 | **Output & gates** | Documents / spreadsheets only. No external gate; nothing is published or sent. Travel policy is optional: event planning runs fine without one, it just skips the cost check |
 
@@ -335,17 +281,17 @@ pause that guards something.
 
 | **Marketing** | Turn a real "why now" signal into on-brand content |
 |---|---|
-| **Channels** | LinkedIn post · long-form blog · X thread · podcast · builder-in-public update · customer case study |
+| **Channels** | LinkedIn post · long-form blog · X thread · podcast · builder-in-public update · customer case study · SEO & AI visibility audit · conversion web copy & CRO · competitor comparison page · B2B creator & newsletter partnerships |
 | **Formats** | The studio step picks the asset per run: plain text, carousel, data infographic, or handwritten-style infographic. One workflow covers many formats |
-| **Flow** | radar → plan → research → studio → publish (sequential; the blog variant fans research out into evidence + competitive, then rejoins) |
+| **Flow** | Content pipeline: radar → plan → research → studio → publish (sequential; the blog variant fans research out into evidence + competitive, then rejoins). Inbound & growth variants (document-only, `gate = false`): `seo-aeo-audit` (`crawl-seo` + `crawl-aeo` → `synthesize`), `web-copy-sprint` (`draft` → `cro-review`), `comparison-page` (`draft`), and `creator-partnerships` (`plan`) |
 | **Output & gates** | The finished post or article. **Both gates apply**: you approve the plan (Gate 1), then the exact bytes before anything publishes (Gate 2) |
 
 ### Video
 
 | **Video** | The same "why now" signal, rendered as short-form video |
 |---|---|
-| **Variants** | `short-form-video` (fully generated) · `presenter-video` (a disclosed synthetic presenter) · `live-action-video` (your own footage) · `repurpose-clips` and `restyle-shorts` (from existing video) · `demo-clips` (screen capture of your product) · `cross-modal-campaign` (one signal → text + image + video in a single fan-out) |
-| **Flow** | Generated lanes: radar → plan → **brief** → **script** → **storyboard** → render → finish → score → publish. Render fans out (vertical + feed cuts, or presenter + inserts) and rejoins at `finish`. The **brief** settles the pre-spend decisions under the plan approval and adds no gate of its own: the cover, the structure, what stays constant across shots, whether a carousel would say it cheaper. Footage lanes skip the render half — `live-action-video` runs radar → plan → brief → script → **capture** → score → publish. `cross-modal-campaign` is the widest fan-out: radar → plan → **format-plan** → **text-studio** + **image-studio** + video-script in parallel → publish, so one signal becomes a post, an image and a video from a single approval rather than three runs |
+| **Variants** | `short-form-video` (fully generated) · `presenter-video` (a disclosed synthetic presenter) · `live-action-video` (your own footage) · `repurpose-clips` and `restyle-shorts` (from existing video) · `demo-clips` (screen capture of your product) · `cross-modal-campaign` (one signal → text + image + video in a single fan-out) · `remix-video` (owned/licensed reference remix with exact beat cuts) |
+| **Flow** | Generated lanes: radar → plan → **brief** → **script** → **storyboard** → render → finish → score → publish. Render fans out (vertical + feed cuts, or presenter + inserts) and rejoins at `finish` (where `screen_ui` beats can also build deterministic HTML/HyperFrames motion scenes directly from `BRAND.toml` tokens at zero diffusion cost, validated by `gtm_core.video_craft`). The **brief** settles the pre-spend decisions under the plan approval and adds no gate of its own: the cover, the structure, what stays constant across shots, whether a carousel would say it cheaper. Footage lanes skip the render half — `live-action-video` runs radar → plan → brief → script → **capture** → score → publish. `cross-modal-campaign` is the widest fan-out: radar → plan → **format-plan** → **text-studio** + **image-studio** + video-script in parallel → publish, so one signal becomes a post, an image and a video from a single approval rather than three runs. Remix lane (`remix-video`): **decompile** (exact cuts & beats) → plan → script → **cast-assets** → **test-section** (15s vertical slice gate) → render → finish → publish |
 | **Extra gates** | Beyond the two permanent gates, a generated lane adds a **storyboard** approval — you sign off the frames before anything renders, because rendering is the expensive part, and the gate ships a free **animatic**, those same frames held for each shot's real duration with the voice-over over the top, so you judge pacing rather than pictures. A footage lane has no storyboard at all: its extra approval is the **capture** gate, where you approve the exact source file before anything is uploaded |
 | **Disclosure** | Any render using a trained likeness or cloned voice must carry your configured disclosure line, checked at staging **and** re-checked independently at the publish gate. A tenant that never configured one fails closed — this is EU AI Act Article 50, not house style |
 | **Output & gates** | A finished, captioned, scored cut. **Both gates apply**, plus the lane's extra gate — storyboard on a generated lane, capture on a footage lane |
@@ -355,7 +301,7 @@ pause that guards something.
 | **Prospecting** | Reach the right prospect, at the right time, with the right message |
 |---|---|
 | **Operator guide** | [`PROSPECTING.md`](PROSPECTING.md) — a sample email, what the status report says, which decisions are yours, and what is not live yet |
-| **What it does** | Sources, enriches, and scores leads so your outreach lands where it should. Every account scored against **your** ideal customer profile, not a generic list |
+| **What it does** | Sources, enriches, and scores leads so your outreach lands where it should. Every account scored against **your** ideal customer profile, not a generic list — combining 3D signal quality scoring (`gtm_core.signal_quality`: authority × recency × specificity) with hard CxO gating (`gtm_core.prospecting.account_integrity`) so only verified decision-makers with deliverable emails and cited public URLs reach `kept.csv` |
 | **Flow** | prospect → dossier → outreach → email-quality → **sequence (gated)** → **sequence-enroll** — one approval: you review the finished emails and the lead list together before anything reaches your sender. `sequence` drafts the enrolment plan and stops; `sequence-enroll` is the node that actually pushes the leads, and the agent never runs it — a Python-only dispatcher does, after you approve, because enrolling leads sends prospect details to a third-party processor. One more variant, `source-capture`, is operator-only: a single `capture` node that fetches the source pages a pre-written manifest lists and nothing else. It is absent from the pack catalog and refused by the backend, and is run with `python -m agent.source_capture` |
 | **Data sources** | **Vibe Prospecting** — discovery, firmographics, company-level buyer-intent. **RocketReach** — verified contact email/phone, news & hiring triggers, job-change timing. **Apollo** — last-resort contact backstop (email only), company buying-intent, job-posting signals. Fused into a "why now" heat signal. Free web search is the fallback when none are connected |
 | **Output** | Scored brief · contact-ready outreach packs · HubSpot-ready CSV. Email drafts follow best-practice sequence structure (a real signal as the hook, a matched case study, one clear ask) and cite only public signals — intent times the touch, it never appears in the copy |
@@ -377,9 +323,10 @@ pause that guards something.
 
 
 </details>
+
 ---
 
-## GTM skill suite (79 skills — all profile-driven)
+## GTM skill suite (90 skills — all profile-driven)
 
 Every skill is **company and product agnostic** — brand, voice, ICP, markets, and product all load
 from the active profile bundle. Zero hardcoded company strings (CI-gated by `debrand_check.sh`).
@@ -404,7 +351,9 @@ Start with your immediate task rather than memorizing the catalog:
 | **Audit SEO & research keywords** | `"audit our SEO for [domain]"` | `seo-audit`, `seo-keyword-research` | Technical SEO audit, keyword clusters, competitor analysis |
 | **Govern sales pipeline & hygiene** | `"check CRM hygiene"` / `"review team pipeline"` | `crm-hygiene-check`, `team-pipeline` | **Needs a CRM connector, which this repo does not ship** — the skills preflight the category and refuse by name rather than reporting over nothing (`python -m gtm_core.connector_categories crm`) |
 | **Build a strategic account plan** | `"build an account plan for [company]"` | `account-plan` | Buying influence map, MEDDPICC scorecard, 5-step action plan |
-| **Check environment health** | `"run environment check"` | `check_env` CLI | Which keys are set, and what each one unlocks |
+| **Deepen & upgrade a starter profile** | `"deepen my profile"` | `profile-deepen`, `learn` | Readiness audit (`profile_readiness`), Wave 1–5 outside-in research, staged diffs (`promote --all`) |
+| **Intake new company/product material** | `"learn from my new material"` | `learn` (`--product <slug>`) | Diff-gated knowledge updates + recompiled `claims.toml` / `proof.toml` / `angles.toml` |
+| **Check status, capabilities & spend** | `"where do I stand"` · `"what can you help me with"` · `"what's my budget"` | `status`, `capabilities`, `budget`, `check_env` | Plain-English list status, connected tools, and current-month spend vs. cap |
 
 > The full, always-current inventory is generated at [`docs/SKILLS.md`](docs/SKILLS.md) (one row per skill; CI fails if it drifts).
 
@@ -417,17 +366,17 @@ Start with your immediate task rather than memorizing the catalog:
 | **Account & call prep** | `call-prep`, `account-plan`, `account-dossier`, `deck-research`, `build-deck` |
 | **Proof & partners** | `case-study`, `consulting-partner-brief`, `product-partner-brief`, `commercial-proposal` |
 | **Content pipeline** | `content-radar`, `content-plan`, `content-research`, `content-studio`, `content-publish`, `format-router` |
-| **Short-form video** | `video-router`, `creator-brief`, `video-script`, `video-storyboard`, `video-render`, `video-avatar`, `video-finish`, `video-score`, `video-clip`, `video-restyle`, `demo-capture` |
+| **Short-form video** | `video-router`, `creator-brief`, `video-script`, `video-storyboard`, `video-render`, `video-avatar`, `video-finish`, `video-score`, `video-clip`, `video-restyle`, `video-remix`, `demo-capture` |
 | **Engagement** | `linkedin-engagers`, `linkedin-reply`, `reddit-reply`, `community-signal-analysis` |
 | **Carousels & infographics** | `carousel-pdf`, `carousel-visuals`, `carousel-auto`, `infographic-data`, `infographic-handwritten` |
-| **GTM planning & solution design** | `gtm-planning`, `campaign-plan`, `solution-discovery`, `solution-design`, `solution-scope-check`, `gateway-runbook`, `diagram-design` |
+| **GTM planning & solution design** | `gtm-planning`, `campaign-plan`, `solution-discovery`, `solution-design`, `solution-scope-check`, `implementation-runbook`, `diagram-design` |
 | **Pre-sales: prove, price, compete** | `security-review`, `value-case`, `poc-plan`, `demo-narrative`, `battlecard` |
 | **SEO & organic growth** | `seo-audit`, `seo-competitor-analysis`, `seo-keyword-clustering`, `seo-keyword-research` |
 | **Pipeline governance & CRO** | `crm-hygiene-check`, `deal-slip-scenario`, `metrics-review`, `team-pipeline` |
 | **Market intelligence & research** | `market-harvest`, `market-intelligence`, `synthesize-research` |
 | **Risk assessment** | `airq-scan` |
 | **Founder journey** | `builder-radar`, `builder-evidence`, `builder-studio` |
-| **Operations** | `setup`, `profile-onboard`, `identity-kit`, `knowledge-refresh`, `outcomes-sync`, `content-outcomes-sync` |
+| **Operations** | `setup`, `profile-onboard`, `profile-deepen`, `learn`, `capabilities`, `status`, `budget`, `identity-kit`, `knowledge-refresh`, `outcomes-sync`, `content-outcomes-sync` |
 
 </details>
 
@@ -468,6 +417,62 @@ before you see it. So "looks fine" is a floor, not a hope.
 
 ---
 
+## Tools & keys
+
+Every external tool is optional and falls back to keyless web search — so you can start at **Rung 0** with zero API keys and connect Rung 1/2 providers only when a motion needs them. Setup handles the connection; nothing is hardcoded.
+
+### Rung 0 — Included out of the box (\$0 external spend, zero API keys)
+
+| Capability | Powers | What it needs |
+|---|---|---|
+| **Workspace AI plan** (Claude, Antigravity, Cursor, Codex) | the brain — orchestration, judgement, review, and all 90 skills | your existing workspace subscription (Mode 1 Chat auth) |
+| **Composable Visual Engine (CVE) + HTML Motion Scenes** | deterministic, brand-locked visual cards, battlecards, scorecards, data infographics (`gtm_core.visuals`, `battlecard`, `infographic-data`), and `screen_ui` HTML/HyperFrames video beats (`video-finish`) | built-in offline Playwright rasterizer + `BRAND.toml` tokens — zero external API keys or diffusion model credits needed |
+| **Zero-cost ATS job sweeps** | target hiring intent directly via cached ATS queries (`boards.greenhouse.io`, `jobs.lever.co`, `jobs.ashbyhq.com`), stacking openings into `cluster_expansion` Tier 1 signals in `events-YYYY-MM.jsonl` (`python -m gtm_core.signal_events.cli`) | built-in keyless HTTP sweep |
+| **Keyless web research & strategy docs** | account dossiers, call prep, battlecards, solution architecture SADs, POC plans, value cases, content radar & drafts | built-in workspace web search |
+
+### Rung 1 — Sendable outbound, community listening & rich media (connect what you use)
+
+| Tool | Powers | What it needs | If you skip it |
+|---|---|---|---|
+| **Vibe Prospecting** | cold ICP company discovery, firmographics, company-level buyer-intent + events (`prospect`, `market-scan`, `events-tracker`) | OAuth connector (credit packs) — no key stored | web search discovers instead |
+| **RocketReach** | verified contact email/phone, news & hiring triggers, job-change timing, company intent (`prospect`, `call-prep`, `draft-outreach`) | `ROCKETREACH_API_KEY` (Doppler-injected; never in a file) | Vibe enrichment → Apollo → public web (unverified; held back from `kept.csv`) |
+| **Apollo** | last-resort contact backstop (verified email, never phone), company buying-intent, job-posting signals (`prospect`) | OAuth connector (or `APOLLO_API_KEY`). **Needs a PAID Apollo plan** — free tier returns `API_INACCESSIBLE` for data endpoints (verified 2026-07-27) | falls back to public web (unverified) |
+| **Email Sequencer** (Saleshandy · Instantly · Smartlead · lemlist) | the email sequencer (your profile's `email_tool` picks via `python -m agent.onboard_cli set-email-tool`) — where `email-sequence` stages a multi-step sequence **paused**, and where `sequence-enroll` pushes leads after you approve. Also mirrors opt-outs to Do-Not-Contact | `SALESHANDY_API_KEY` (or `INSTANTLY_API_KEY`, `SMARTLEAD_API_KEY`, `LEMLIST_API_KEY`). Saleshandy admitted today; new vendors admitted after live-contract verification | sequences are drafted as files; nothing is staged in a sender |
+| **Firecrawl** | structured, JS-rendered web scraping (`content-radar`, `deck-research`, `events-tracker`) | `FIRECRAWL_API_KEY` | built-in web tools |
+| **Syften** | community and social listening (`community-signal-analysis`, the Engagement pack, inbound signals) | `SYFTEN_API_KEY` | keyless web search covers far less of the long tail |
+| **TheirStack** *(optional)* | enterprise job posting and hiring intent acceleration (`prospect`, `gtm_core.signal_events`) | `THEIRSTACK_API_KEY` (Doppler-injected) | gracefully defaults to Rung 0 zero-cost ATS search across Greenhouse, Lever, and Ashby |
+| **Media connectors** (Higgsfield · HeyGen) | AI carousel/infographic visuals, short-form video b-roll renders, and the synthetic presenter (`carousel-visuals`, `video-render`, `video-avatar`) | OAuth connector in Claude — no key stored (**HeyGen is connector-only**, Mode 1) | routes to CVE/HTML motion scenes or the live-action lane (phone shoot list) |
+
+<details>
+<summary><strong>Rung 2 — Self-hosted / Headless VPS runtime & custom renderers (Mode 2 only)</strong></summary>
+
+| Tool | Powers | What it needs | If you skip it |
+|---|---|---|---|
+| `ANTHROPIC_API_KEY` | the self-hosted agent's headless pipeline runs, the key-first email judge, and the vision worker | API key in `.env` | not needed for Chat mode (workspace auth runs instead) |
+| **DeepSeek** | cheap bulk first drafts in headless mode (Claude always reviews) | `DEEPSEEK_API_KEY` | a Claude worker drafts instead |
+| **Media API keys** (Gemini · Higgsfield · ElevenLabs) | headless video/image renders plus podcast/voice TTS | keys in `.env` | Mode 1 uses the OAuth connectors above instead |
+| **Telegram** | **where you approve the gates in Mode 2.** Effectively required for the self-hosted agent — an unattended run with nowhere to ask simply stops at its gate | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_CHAT_ID` | not needed for Chat mode — you are the gate |
+| **Google Workspace** | reading and writing Docs/Drive deliverables in headless runs | `GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` / `_REFRESH_TOKEN` | files stay on local disk |
+| **Your own deck renderer** *(optional)* | automatic PDF/PNG export for `build-deck` / `carousel-pdf` / `carousel-auto`. Skills always write **[Slidev](https://sli.dev) markdown** first | `DECK_RENDERER_URL` → a small HTTP service on the SSRF allowlist accepting `POST /export` | **you still get the whole deck** — export locally with `npx slidev export` |
+
+</details>
+
+**Two notes on the Claude key.** `ANTHROPIC_API_KEY` also powers the **email judge**, which scores
+every staged outreach row before enrollment. It is **key-first with an OAuth fallback**, chosen
+automatically: with a key it calls the Messages API once per row; without one it runs through the
+Agent SDK on your workspace auth and batches rows. Both stay on Claude — the judge reads rendered
+bodies carrying prospect names and companies, so that binding is a privacy rule, not a cost one —
+but the two paths are **not interchangeable for measurement**. The same key powers the **vision
+worker**, a cheap image→text step so the brain never spends vision tokens.
+
+**Budget caps** (`PER_RUN_CAP_USD`, `GTM_ONBOARDING_CAP_USD`, plus the monthly cap `setup` records
+in your profile) are what Step 2 means by "set your budget caps" — every paid call is checked
+against them *before* it runs. Metered skills **estimate cost and check your cap before every paid call** — see
+[`plugin/skills/prospect/references/discovery-and-budget.md`](plugin/skills/prospect/references/discovery-and-budget.md)
+for the prospecting budget model.
+
+---
+
 ## Profiles (multi-company)
 
 Each company is a **profile bundle** under `profiles/<slug>/` — the *tenant* layer, pure data:
@@ -477,22 +482,23 @@ profiles/
   _template/       starting point — copied to create a new company
   <your-company>/  your bundle:
     PROFILE.md     settings — markets, budget caps, cadence, voice toggle, output
+    BRAND.toml     palette, typography, and [design_system] policy (verified by gtm_core.brandkit)
     knowledge/     the "second brain" corpus — company · product · icp-personas · voice · case-studies
-    products/      per-product knowledge overrides (resolved product-first)
+    products/      per-product knowledge overrides + MESSAGING-INTAKE.md (resolved product-first)
 ```
 
 The active profile is whatever the agent resolves at runtime. Switch with `"switch to <profile>"` /
 `"use my <company> profile"`. Every skill reads brand, product, markets, and voice from the active
 profile — never from `plugin/`. Create your own with `"set me up"`.
 
-Outbound messaging, capability claims, and hooks are authored via a human-facing `knowledge/MESSAGING-INTAKE.md` template and compiled into machine-checked fact registries (`claims.toml`, `proof.toml`, `angles.toml`, `role-vocabulary.toml`) with automated backup snapshots and diff-gated review.
+Outbound messaging, capability claims, and hooks are authored via a human-facing `knowledge/MESSAGING-INTAKE.md` (or per-product `products/<slug>/MESSAGING-INTAKE.md`) template and compiled into machine-checked fact registries (`claims.toml`, `proof.toml`, `angles.toml`, `role-vocabulary.toml`) with automated backup snapshots and diff-gated review. Multi-product companies can intake and check readiness per product (`uv run python -m gtm_core.messaging_intake readiness --profile <you> --product <slug>` or `"learn from this doc for <product>"`).
 
-To confirm which tenant is currently active (useful before running anything that writes state,
-especially when running several companies locally for demos):
+To confirm which tenant is currently active and validate its design-system contract:
 
 ```
-uv run python -m gtm_core.profile status   # active profile + resolved content root
-uv run python -m gtm_core.profile list     # every profile bundle found, active one marked
+uv run python -m gtm_core.profile status                 # active profile + resolved content root
+uv run python -m gtm_core.profile list                   # every profile bundle found, active one marked
+uv run python -m gtm_core.brandkit check --profile <you> # verify BRAND.toml tokens + WCAG AA contrast
 ```
 
 This is a read-only status check — it never switches a profile itself; that stays the operator's
@@ -507,13 +513,13 @@ your *profile* feeds it. That three-layer split is the whole design — a shared
 engine, declarative domain workflows on top, and your company data underneath.
 
 > **Reading the code?** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) is the technical companion to
-> this README — the layering, the four runtimes, the data contracts, and the invariants the system
+> this README — the layering, the two runtimes, the data contracts, and the invariants the system
 > is built to hold.
 
 Every pack variant is its own graph with its own starting point — a news signal, an ICP query, an
 account, a reply that landed, a clock. See [Three workflows, one rule](#see-it-work) above for three
 of them side by side, and note what that picture is really arguing: **a gate appears exactly where
-something would otherwise leave the system, and nowhere else.** Five of the eleven packs produce
+something would otherwise leave the system, and nowhere else.** Six of the twelve packs produce
 documents only and have no external gate at all.
 
 **A run can also be started by a signal, not only by a clock or a person.** A recorded opt-out or
@@ -589,9 +595,8 @@ bad generation produces a bad draft, not a bad run state.
 Every tool call is adjudicated by a policy callback before it executes — fail-closed, with a
 declarative deny floor beneath it. Publish and send are not in the model's tool schema at all. To
 publish, the model emits bytes into a gate block; a human approves those exact bytes and Python makes
-the call, to a destination pinned server-side. Email sequences are staged paused, and the sequencer
-connector exposes no resume tool. A prompt injection cannot reach a capability the schema does not
-contain.
+the call, to a destination pinned server-side. Outbound side-effects write a durable **dispatch intent** (`gtm_core/dispatch_intents.py`) before the wire call and refuse any repeat if the prior outcome is unknown until a human settles the doubt. Email sequences are staged paused, and the sequencer
+connector exposes no resume tool. A prompt injection cannot reach a capability the schema does not contain.
 
 The worst case for a bad model turn is a draft you reject. Every path to an external effect ends at a
 human approving exact bytes, with one deliberate exception that no model is on: a clear typed
@@ -610,15 +615,12 @@ mechanical, no-PII nodes route to a non-US/EU inference endpoint.
 plugin/        gtm-engine plugin — the GTM skills, loaded by the Agent SDK
   skills/      one folder per skill; each has SKILL.md + references/
   .claude-plugin/plugin.json
-.agents/       multi-agent configuration (AGENTS.md symlink, mcp_config.json, hooks.json for Antigravity & Codex)
+.agents/       multi-agent configuration (AGENTS.md, mcp_config.json, hooks.json for Antigravity & Codex)
 profiles/      per-company bundles (the tenant layer — data only)
 packs/         declarative workflow graphs — one folder per pack, graphs/<variant>.toml inside
 gtm_core/      shared engine library (skills, graph runner, packs, profiles, ledgers, check_env)
 agent/         Agent SDK app — brain, graph runner, session store, ledgers, publish, radar
 cockpit/       Telegram bot + human-gate handlers (self-hosting only)
-backend/       FastAPI multi-tenant backend (auth, runs, gate, entitlement enforcement) + schema/ migrations
-mcp_server/    MCP server runtime — curated gtm_core tools, API-key auth, metering
-deploy/        multi-tenant backend API stack — Docker Compose + tunnel config
 scripts/       ops + dashboard scripts (incl. bootstrap.sh / bootstrap.ps1)
 schemas/       JSON Schemas for the data contracts
 tests/         content linter + contract tests + fixtures
@@ -648,28 +650,13 @@ lifecycle, ledgers, and the staging→promotion pattern: [`docs/gtm-data-infra.m
 ## Development
 
 Working in the repo — dev setup, the CI gates your change must pass, and the invariants you must
-not break: **[`CONTRIBUTING.md`](CONTRIBUTING.md)**. The enforced Python rules (§R1–§R19, most
+not break: **[`CONTRIBUTING.md`](CONTRIBUTING.md)**. The enforced Python rules (§R1–§R21, most
 CI-gated) live in [`docs/RULES.md`](docs/RULES.md).
 
 CI runs the shell lint gates and `pytest tests/` on pull requests; use `uv run …` for everything
 (`uv run pytest tests/ -q`, `uv run ruff check .`) — never bare `python`. Contributions are accepted
 under the project's Apache-2.0 license (below).
 
-### Local Backend Stack (FastAPI + Postgres + Redis + MCP)
-
-> [!NOTE]
-> **Who is this for?**
-> You only need this stack if you are developing or testing your own client application against the FastAPI REST API. If you are interacting with GTM Engine through **Claude Desktop, Google Antigravity, Cursor, or Codex** (Chat mode), you do **not** need Docker or this stack — all skills run directly in your workspace with zero infrastructure.
-
-To run the local backend server for client application development:
-```bash
-./scripts/stack.sh start       # on Windows: .\scripts\stack.ps1 start
-./scripts/stack.sh status      # inspect container health & ports
-./scripts/stack.sh seed        # create dev workspace & test tokens
-./scripts/stack.sh stop        # shutdown cleanly (data preserved)
-```
-Zero external credentials needed (runs hermetically with fake run execution and local dev secrets).
-To host the same stack on a VPS or private cloud, see [`docs/DEPLOY-BACKEND.md`](docs/DEPLOY-BACKEND.md).
 
 ---
 

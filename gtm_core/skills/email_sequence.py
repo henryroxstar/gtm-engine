@@ -26,12 +26,12 @@ SKILL = GTMSkill(
     version="0.20.0",
     phase="1",
     description=(
-        'Build structured multi-step email sequences staged in sequencer platforms in a paused state for human activation. Trigger when the user says "build email sequence for [persona]", "create cold outreach sequence", "stage sequence in sequencer", or "draft drip campaign".'
+        'Build multi-step email sequences staged PAUSED in sequencers for human activation. Not for one-off emails. Trigger when the user says "build email sequence for [persona]", "draft drip campaign".'
     ),
     fallback_note="Without a connected sequencer (no `email_tool` set in PROFILE, or the provider's "
     "MCP is not connected), run the manual path: compose the full touch-by-touch plan — subjects, "
     "bodies, send-day offsets, and any A/B variants — grounded in the active profile's voice and "
-    "docs/email-optimization.md, write it to the sequence spec on disk, and hand the operator a "
+    "docs/playbooks/email-optimization.md, write it to the sequence spec on disk, and hand the operator a "
     "paste-ready plan to load into their tool by hand. This path needs no connector and is never a "
     "send path.",
 )

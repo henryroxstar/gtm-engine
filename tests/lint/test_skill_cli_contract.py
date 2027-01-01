@@ -25,6 +25,7 @@ command missing a required argument: a check that cannot discriminate is not a c
 
 from __future__ import annotations
 
+import fnmatch
 import re
 import subprocess
 import sys
@@ -32,6 +33,8 @@ from functools import cache
 from pathlib import Path
 
 import pytest
+
+from gtm_core import gating
 
 REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "plugin" / "skills"
@@ -99,7 +102,8 @@ def _drop_substitutions(rest: str) -> str:
     return "".join(out)
 
 
-def _citations() -> list[tuple[str, tuple[str, ...], tuple[str, ...], bool, str]]:
+@cache
+def _citations() -> tuple[tuple[str, tuple[str, ...], tuple[str, ...], bool, str], ...]:
     found = []
     for doc in DOCS:
         in_fence = False
@@ -126,7 +130,7 @@ def _citations() -> list[tuple[str, tuple[str, ...], tuple[str, ...], bool, str]
                 found.append(
                     (m.group(1), subs, tuple(sorted(set(_FLAG.findall(rest)))), in_fence, where)
                 )
-    return found
+    return tuple(found)
 
 
 #: `gtm_core.prospects adjudication write-verdicts` is a TWO-level dispatcher. Reading only the
@@ -179,14 +183,26 @@ def _deepest_real(module: str, subs: tuple[str, ...]) -> tuple[tuple[str, ...], 
         subs = subs[:-1]
 
 
-def _required_flags(help_text: str) -> set[str]:
+#: argparse prints a required mutually exclusive group as ``(--a A | --b B)``: one of them, not all.
+_ONE_OF = re.compile(r"\(([^()]*\|[^()]*)\)")
+
+
+def _required_usage(help_text: str) -> str:
     usage = help_text.split("\n\n", 1)[0]
     while True:
         stripped = re.sub(r"\[[^\[\]]*\]", " ", usage)
         if stripped == usage:
-            break
+            return usage
         usage = stripped
-    return set(_FLAG.findall(usage))
+
+
+def _required_flags(help_text: str) -> set[str]:
+    return set(_FLAG.findall(_ONE_OF.sub(" ", _required_usage(help_text))))
+
+
+def _one_of_flags(help_text: str) -> list[set[str]]:
+    """Each required one-of group's flags; a citation must carry at least one from each."""
+    return [set(_FLAG.findall(g)) for g in _ONE_OF.findall(_required_usage(help_text))]
 
 
 def _problems(
@@ -209,7 +225,28 @@ def _problems(
     ]
     if fenced:
         out += [f"missing-required:{f}" for f in sorted(_required_flags(text) - set(flags))]
+        out += [
+            f"missing-one-of:{'|'.join(sorted(g))}"
+            for g in _one_of_flags(text)
+            if not g & set(flags)
+        ]
     return out
+
+
+@cache
+def _withheld(module: str) -> bool:
+    """True when the public cut withholds this CLI by declaration.
+
+    The list is ``[carve].exclude_mechanics`` in ``gtm_core/gating.toml``, the same one the
+    export's rsync reads. A module that is merely absent is NOT withheld: that is a broken
+    citation, in either tree."""
+    path = module.replace(".", "/")
+    return any(
+        fnmatch.fnmatchcase(path, pat)
+        or fnmatch.fnmatchcase(path + ".py", pat)
+        or path.startswith(pat + "/")
+        for pat in gating.load_policy().carve_exclude_mechanics
+    )
 
 
 def _cases():
@@ -220,9 +257,27 @@ def _cases():
         seen.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2])
     ):
         name = " ".join((module.removeprefix("gtm_core."), *subs))
+        # A skill the cut ships may cite a CLI the cut withholds (format-router names the video
+        # presets, and says what to do without them). The private tree still parses it.
         yield pytest.param(
-            module, subs, flags, fenced, id=f"{doc}::{name}{'[fenced]' if fenced else ''}"
+            module,
+            subs,
+            flags,
+            fenced,
+            id=f"{doc}::{name}{'[fenced]' if fenced else ''}",
+            marks=[pytest.mark.private_tree] if _withheld(module) else [],
         )
+
+
+def test_only_a_declared_withheld_cli_is_excused_in_the_public_cut() -> None:
+    """Control on the excuse: it follows the declared list, never mere absence."""
+    assert _withheld("gtm_core.video_presets")  # gtm_core/video_*
+    assert _withheld("gtm_core.voc.registry")  # inside the withheld gtm_core/voc package
+    assert _withheld("gtm_core.creator_brief")  # gtm_core/creator_brief.py
+    assert not _withheld("gtm_core.paths")  # ships
+    assert not _withheld("gtm_core.vocabulary_that_does_not_exist")  # absent is not withheld
+    marked = {p.values[0] for p in _cases() if any(m.name == "private_tree" for m in p.marks)}
+    assert marked == {p.values[0] for p in _cases() if _withheld(str(p.values[0]))}
 
 
 def test_the_extractor_finds_the_skill_commands() -> None:
@@ -294,6 +349,12 @@ def test_the_required_flag_parser_discriminates() -> None:
     assert _required_flags(usage) == {"--company", "--hits"}
 
 
+def test_a_required_one_of_group_needs_one_member_not_every_member() -> None:
+    usage = "usage: x verify [-h] (--profile PROFILE | --ledger LEDGER)\n       [--content-root R] --target T [T ...]\n\noptions:"
+    assert _required_flags(usage) == {"--target"}
+    assert _one_of_flags(usage) == [{"--profile", "--ledger"}]
+
+
 @pytest.mark.parametrize(("module", "subs", "flags", "fenced"), list(_cases()))
 def test_cited_command_parses(
     module: str, subs: tuple[str, ...], flags: tuple[str, ...], fenced: bool
@@ -308,8 +369,12 @@ def test_cited_command_parses(
 
 def test_known_defects_are_still_defects() -> None:
     """A KNOWN_DEFECTS entry that no longer reproduces must be deleted, not left to rot."""
-    live = set()
-    for module, subs, flags, fenced, _doc in _citations():
-        live.update((module, subs, p) for p in _problems(module, subs, flags, fenced))
+    defective_modules = {m for m, _subs, _p in KNOWN_DEFECTS}
+    live = {
+        (module, subs, p)
+        for module, subs, flags, fenced, _doc in _citations()
+        if module in defective_modules
+        for p in _problems(module, subs, flags, fenced)
+    }
     stale = [k for k in KNOWN_DEFECTS if k not in live]
     assert not stale, f"fixed — remove from KNOWN_DEFECTS: {stale}"

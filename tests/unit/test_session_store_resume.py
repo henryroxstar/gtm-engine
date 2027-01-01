@@ -73,7 +73,7 @@ class FakeSession:
 def _fake(monkeypatch):
     FakeSession.instances = []
     FakeSession.fail_resume_with = None
-    monkeypatch.setattr(session_mod, "AgentSession", FakeSession)
+    monkeypatch.setattr("agent.session.store.AgentSession", FakeSession)
 
 
 def _cfg(tmp_path):

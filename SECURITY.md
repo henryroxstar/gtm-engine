@@ -26,8 +26,8 @@ wish to be named.
 
 ## Scope
 
-In scope: the engine code in this repository (`agent/`, `backend/`, `gtm_core/`,
-`mcp_server/`, `cockpit/`, `plugin/`, `schemas/`).
+In scope: the engine code in this repository (`agent/`, `gtm_core/`,
+`cockpit/`, `plugin/`, `schemas/`).
 
 Out of scope: third-party dependencies (report upstream), any operator-specific
 deployment (VPS, secrets, tenant profiles) that is **not** part of this repo, and

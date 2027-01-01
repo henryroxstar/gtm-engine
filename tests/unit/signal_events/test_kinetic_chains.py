@@ -243,6 +243,13 @@ def test_tenant_kinetic_chains_config_resolves_and_parses():
     assert rule.max_duration_days == 90
 
 
+def _days_ago(n: int) -> str:
+    """The ledger is read over a lookback from today, so fixture dates are relative to it."""
+    from datetime import date, timedelta
+
+    return (date.today() - timedelta(days=n)).isoformat()
+
+
 def test_detect_chains_for_profile_synthesizes_clusters_for_mvp_chain(tmp_path: Path):
     """Critical 1: Verify detect_chains_for_profile synthesizes cluster_expansion from raw hiring events."""
     from gtm_core.signal_events.kinetic import detect_chains_for_profile
@@ -265,14 +272,14 @@ max_duration_days = 90
     # Create rolling ledger with 1 regulatory event + 2 distinct AI hiring events
     signals_dir = content_root / "sample_tenant" / "signals"
     signals_dir.mkdir(parents=True, exist_ok=True)
-    events_file = signals_dir / "events-2026-10.jsonl"
+    events_file = signals_dir / f"events-{_days_ago(0)[:7]}.jsonl"
 
     raw_events = [
         {
             "company_name": "Acme Corp",
             "company_domain": "acme.example",
             "event_type": "regulatory",
-            "event_date": "2026-08-01",
+            "event_date": _days_ago(40),
             "headline": "Regulatory Inquiry Opened",
             "snippet": "Compliance audit initiated.",
             "source_url": "https://example.com/reg",
@@ -282,7 +289,7 @@ max_duration_days = 90
             "company_name": "Acme Corp",
             "company_domain": "acme.example",
             "event_type": "hiring",
-            "event_date": "2026-08-15",
+            "event_date": _days_ago(26),
             "headline": "Senior AI Agent Security Architect",
             "snippet": "Hiring LangChain and CrewAI engineer",
             "source_url": "https://example.com/job1",
@@ -293,7 +300,7 @@ max_duration_days = 90
             "company_name": "Acme",
             "company_domain": None,
             "event_type": "hiring",
-            "event_date": "2026-08-20",
+            "event_date": _days_ago(21),
             "headline": "AI Governance Lead",
             "snippet": "Hiring agent governance lead",
             "source_url": "https://example.com/job2",

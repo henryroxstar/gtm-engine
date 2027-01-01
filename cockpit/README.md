@@ -1,43 +1,26 @@
-# cockpit/ — the Telegram cockpit
+# `cockpit/` — Telegram Operator Cockpit
 
-The Telegram bot: your interface to the agent (`../agent/`) and the home of the three
-approval gates.
+Long-lived Telegram bot (`uv run python -m cockpit.bot`) providing the human-in-the-loop operator interface, restart-safe session continuity, and inline approval buttons for Gate 1 (plan), Gate 2 (publish/enroll/DNC), and inbound replies.
 
 > **Why `cockpit/` and not `telegram/`?**
-> The runtime depends on **python-telegram-bot**, whose import name is literally `telegram`
-> (`from telegram import Update`, `from telegram.ext import Application`, …). A package named
-> `telegram/` in this repo would **shadow** that library — `import telegram` would resolve to
-> our empty package instead of the installed dependency, breaking the bot at import time.
-> The bot package is therefore `cockpit/`. The legacy `../telegram/` directory holds docs only;
-> see its README, which points here.
+> The runtime depends on `python-telegram-bot`, whose import name is `telegram`. Naming a local package `telegram/` would shadow the dependency at import time.
 
-## What lives here
+## Module Map
 
-- `__init__.py` — package marker.
-- `bot.py` — the Telegram application: command/handler wiring, the per-chat whitelist, and the
-  three inline-button approval gates. Talks to the brain through `agent.session.SessionStore`
-  (one Agent SDK session per `chat_id`).
+| Module | Role |
+|---|---|
+| `bot.py` | Telegram `Application` entrypoint, command/handler registration, per-chat whitelist (`TELEGRAM_ALLOWED_CHAT_ID`), `init_sentry(service="cockpit")`, and error handling (transient Telegram transport errors `NetworkError` / `TimedOut` / `RetryAfter` log at `WARNING` instead of paging Sentry at `ERROR`). |
+| `commands.py` + `ingress.py` + `chatqueue.py` | Slash command handlers (`/profile`, `/stop`, `/onboard`, `/onboard_confirm`, etc.), per-chat update queuing so button presses reach waiting handlers and rapid messages batch cleanly. |
+| `gates.py` + `cron_gate1.py` | Gate 1 (plan), Gate 2 (`publish` / `email_enroll` / `dnc_add`), and reply-gate inline approval buttons; refuses to stage truncated previews. |
+| `guard.py` + `epoch.py` + `represent.py` + `restart.py` | Restart-safe state recovery: validates inline buttons against boot epoch, batches pre-restart pending items into a single digest, and resumes SDK conversations cleanly. |
+| `health.py` + `limits.py` | Real process heartbeat, in-process watchdog (never kills a mid-flight external send), and crash-loop safe mode. |
+| `delivery.py` + `copy.py` + `base.py` | Safe Telegram HTML escaping, `⟦FILE:...⟧` attachment delivery, and message-length splitting (`<= 4,096` chars). |
+| `onboarding.py` | Conversational `/onboard` staging & `/onboard_confirm` promotion (`/wizard` is permanently refused; profile setup lives in Claude Code `setup`). |
+| `hooks.py` + `voice_mode.py` | Strike-based denial escalation alerts and voice-mode interaction support. |
 
-## Gates (inline Approve / Edit / Reject buttons — spec §9)
+## Security Invariants
 
-- **Gate 1 — Plan:** approve/steer the weekly calendar before production.
-- **Gate P — Podcast script/voice:** approve transcript (+ optional voice sample) before
-  TTS/render spend.
-- **Gate 2 — Publish:** approve exactly what posts where/when; the gate **restates the active
-  company (profile)** to prevent cross-posting.
-
-## Rules
-
-- Only chat ids in `TELEGRAM_ALLOWED_CHAT_ID` (the `Config.telegram_allowed_chat_ids` whitelist)
-  may talk to or approve — reject all others.
-- `Edit` → user replies with changes → agent revises → re-posts for approval.
-- The **active profile is always shown** in the chat header. Profile is bound **per `chat_id`**
-  in the `SessionStore` — there is no global mutable active profile. `/profile <name>` rebinds
-  the session for that chat only.
-
-## Run
-
-The bot reads its token and whitelist from the environment (Doppler-injected on the VPS) via
-`agent.config.Config.from_env()`. Launch it as the long-running cockpit process; it owns the
-Telegram long-poll / webhook loop and dispatches each authorized message into the per-chat
-Agent SDK session.
+- **Strict chat whitelist:** Only chat IDs listed in `TELEGRAM_ALLOWED_CHAT_ID` may interact or press approval buttons.
+- **Per-chat profile binding:** Profile is bound per `chat_id` in `SessionStore` and persisted across restarts (`agent/cockpit_state.py`); the active company is restated on every Gate 2 prompt.
+- **No direct ledger writes or permission bypass:** All ledger writes and external dispatches delegate to `agent/` (`agent/publish.py`, `agent/ledgers.py`, `agent/permissions.py`).
+- **Read-only profiles mount on VPS:** The `gtm-agent` container mounts `./profiles` read-only so cockpit sessions cannot mutate live profile files directly.

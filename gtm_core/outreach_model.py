@@ -199,9 +199,21 @@ class View:
 
 
 class SuppressionMap:
-    def __init__(self, entries):
-        from .suppression import COMPANY_REASONS, _norm_domain, email_key
+    def __init__(self, entries, content_root=None):
+        from .keyed_hash import SINGLE_TENANT_SCOPE
+        from .suppression import COMPANY_REASONS, LedgerIndex, _hash_scope, _norm_domain, email_key
 
+        entries = list(entries)
+        # An erased person's kept rows hold only keyed digests (PRD-081 GE-R13): the gate reader
+        # matches them, so the log shows that person as suppressed, never as contactable.
+        hashed = [e for e in entries if e.email_hash or e.person_hash]
+        self._hashed = (
+            LedgerIndex(
+                hashed, scope=_hash_scope(content_root) if content_root else SINGLE_TENANT_SCOPE
+            )
+            if hashed
+            else None
+        )
         self._norm = _norm_domain
         self._by_email: dict[str, list] = defaultdict(list)
         self._by_person: dict[str, list] = defaultdict(list)
@@ -231,6 +243,10 @@ class SuppressionMap:
             for i in range(1, len(parts) - 1):
                 hits += self._by_domain.get(".".join(parts[i:]), [])
         hits += self._by_email.get(self._email_key(email), [])
+        if not hits and self._hashed is not None:
+            row = {"email": email, "name": name, "company_domain": domain}
+            if (kept := self._hashed.match(row)) is not None:
+                return True, kept.reason
         if not hits:
             return False, ""
         for h in hits:

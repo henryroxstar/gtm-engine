@@ -111,8 +111,9 @@ def test_promote_resumes_without_original_draft_file(tmp_path):
     assert promoted["status"] == "promoted"
     assert promoted["slug"] == "acme-inc"
     assert (tmp_path / "acme-inc" / "PROFILE.md").exists()
-    # The persisted draft copy is cleaned up, not left dangling in the live profile.
-    assert not (tmp_path / "acme-inc" / ".draft.json").exists()
+    # .draft.json and .rendered_manifest.json are retained in the live profile (R6).
+    assert (tmp_path / "acme-inc" / ".draft.json").exists()
+    assert (tmp_path / "acme-inc" / ".rendered_manifest.json").exists()
 
 
 def test_status_lists_staged_drafts(tmp_path):

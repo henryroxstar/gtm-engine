@@ -32,6 +32,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .. import eval_calibration
 from ..adjudication import REPAIR_ATTEMPT_CAP, Adjudication, worst_verdict
@@ -49,6 +50,9 @@ from .model import (
     Routed,
 )
 from .triggers import first_exclude, first_hold
+
+if TYPE_CHECKING:
+    from ..role_vocabulary import RoleVocabulary
 
 
 def _is_calibrated(profile: str) -> bool:
@@ -249,7 +253,6 @@ def route_row(
         row, judge, ctx, cap, calibrated=calibrated
     )
     _apply_stickiness(routed, previous or {})
-
     if unattended and routed.lane in UNATTENDED_TRIGGERS:
         routed.trigger = UNATTENDED_TRIGGERS[routed.lane]
         routed.detail = f"unattended mode fail-closed for {routed.lane} lane candidate"
@@ -277,7 +280,7 @@ def _apply_stickiness(routed: Routed, previous: dict) -> None:
             routed.reason_code = "contested-judge"
 
 
-def _find_champion_accounts(routed: list, vocab: object, profile: str) -> set[str]:
+def _find_champion_accounts(routed: list, vocab: RoleVocabulary | None, profile: str) -> set[str]:
     from ..hook_coverage.config import seat_of
     from ..role_vocabulary.level import level_of
 
@@ -301,7 +304,6 @@ def _second_pass(result: RoutingResult, decisions: dict, ctx: RouterContext) -> 
         vocab = load_vocab(ctx.profile)
     except Exception:
         vocab = None
-
     seen_accounts: dict[str, str] = {}
     colleagues: dict[str, list[dict]] = {}
     has_champion = (
@@ -309,13 +311,11 @@ def _second_pass(result: RoutingResult, decisions: dict, ctx: RouterContext) -> 
         if vocab and getattr(vocab, "wedge_seats", None)
         else set()
     )
-
     for r in result.routed:
         if r.lane not in ("hold", "excluded") and r.trigger in PROTECTIVE_HOLD_TRIGGERS:
             tok = account_key(r.row) or r.email
             seen_accounts.setdefault(tok, r.lane)
             colleagues.setdefault(tok, []).append(r.row)
-
     for r in result.routed:
         tok = account_key(r.row) or r.email
         seg = (r.row.get("segment") or "").strip().lower()
@@ -365,8 +365,8 @@ def _second_pass(result: RoutingResult, decisions: dict, ctx: RouterContext) -> 
 def _seat_clash(row: dict, colleagues: list[dict], profile: str) -> str:
     """Why this contact may NOT be emailed beside its colleagues, or ``""`` when its seat and
     every colleague's seat resolve and it differs from all of them (PH18)."""
-    # Late import, as in ``messaging.resolve``: ``hook_coverage.config`` puts ``tests/linter``
-    # on ``sys.path`` at import time, and this package must import without a ``tests/`` tree.
+    # Late import, as in ``messaging.resolve``: ``hook_coverage.config`` pulls in the whole
+    # copy-gate package (``gtm_core.linters.outreach``) at import time.
     from ..hook_coverage.config import seat_of
 
     mine = seat_of(str(row.get("title") or ""), profile) or ""

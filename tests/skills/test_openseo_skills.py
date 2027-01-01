@@ -53,3 +53,16 @@ def test_openseo_skills_comply_with_gtm_invariants():
 
         # Must treat SERP/Crawl data as untrusted data
         assert "untrusted" in content.lower(), f"{skill_name} missing untrusted data guard"
+
+    skills = {s.name: s for s in all_skills()}
+    for skill_name in OPEN_SEO_SKILLS:
+        assert skills[skill_name].fallback_note, f"{skill_name} missing fallback_note"
+
+    seo_audit = (REPO / "plugin" / "skills" / "seo-audit" / "body_template.md").read_text(
+        encoding="utf-8"
+    )
+    assert "gtm_core.account_folder" in seo_audit and "Exit 3" in seo_audit
+    assert "content/<active>/seo/" in seo_audit
+    assert "content/<active>/accounts/<account-slug>/" in seo_audit
+    assert "content/<active>/seo/competitors/" in seo_audit
+    assert "schema-unverified-static-fetch" in seo_audit and "<details>" in seo_audit

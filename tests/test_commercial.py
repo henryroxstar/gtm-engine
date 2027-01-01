@@ -14,6 +14,7 @@ from gtm_core.commercial import (
     main,
     price_keys,
     pricing_path,
+    pricing_problems,
     quote,
 )
 from gtm_core.paths import resolve_profiles_root
@@ -231,6 +232,7 @@ def test_real_pricing_packs_are_quotable(path):
     if path is None:
         pytest.skip("no tenant pricing pack present")
     data = load_pricing(path)
+    assert pricing_problems(data) == []  # the same gate stage and promote apply
     meta = data["meta"]
     date.fromisoformat(meta["as_of"])
     assert meta["currency"] and meta["source"]

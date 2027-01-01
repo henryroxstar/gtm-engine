@@ -18,6 +18,8 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from gtm_core import capture_cost, signal_sources
 
 REPO = Path(__file__).resolve().parents[2]
@@ -145,6 +147,7 @@ def test_a_cost_row_that_is_not_a_capture_never_hides_a_capture_row(tmp_path):
 # --- the two real hooks on one call ---------------------------------------------------------
 
 
+@pytest.mark.private_tree
 def test_the_run_hook_and_the_editor_hook_on_one_scrape_file_and_bill_it_once(tmp_path):
     from agent.capture_hook import make_capture_hook
 

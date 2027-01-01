@@ -8,7 +8,9 @@ if TYPE_CHECKING:
 
 # ── Slug constants ────────────────────────────────────────────────────────────
 
-_RESERVED_SLUGS: frozenset[str] = frozenset({".staging", "_system"})
+#: ``_workspace`` holds a hosted workspace's shared opt-out ledger (PRD-075 A1-R13.4); a company named so
+#: would read and write it as its own folder.
+_RESERVED_SLUGS: frozenset[str] = frozenset({".staging", "_system", "_workspace"})
 _MAX_SLUG_LEN: int = 40
 _STAGING_DIR: str = ".staging"
 

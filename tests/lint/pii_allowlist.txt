@@ -115,6 +115,7 @@ register.henry@gmail.com
 noreply@
 @anthropic.com
 @apollo.io
+@privaterelay.appleid.com
 # Sentry DSNs are host-shaped ("public@<org>.ingest.sentry.io"), not addressed to anyone.
 sentry.io
 bcc.hubspot.com
@@ -145,8 +146,20 @@ a@gmail.com
 # namespace STRINGS an .xlsx sheet is parsed with (tests/unit/test_scorecard_live_migration.py
 # reads one column out of a workbook with stdlib zipfile + defusedxml, adding no dependency).
 openxmlformats.org
+# GitHub Container Registry host used in BD-R16 digest-promotion contract tests (public infrastructure, no person attached).
+ghcr.io
+# Cloud metadata endpoints, named only as SSRF NEGATIVE fixtures (the CIMD fetcher must refuse
+# them, tests/backend/test_oauth_cimd.py): public infrastructure, no person attached.
+169.254.169.254
+metadata.google.internal
+# Special-use TLD hosts (.internal, .local), named only as SSRF NEGATIVE fixtures: the outbound
+# guard refuses them by suffix before DNS (gtm_core/ssrf_guard.py, tests/unit/test_ssrf_guard.py).
+# Generic service labels, no organisation or person attached.
+db.internal
+service.local
 # Vendor APIs the code under test actually calls (mocked in tests, never fetched):
 anthropic.com
+appleid.com
 apollo.io
 calendly.com
 deepseek.com
@@ -155,6 +168,25 @@ vibeprospecting.ai
 explorium.ai
 s3.amazonaws.com
 googleapis.com
+# 2026-12-01 PRD-109 FS-R2: Cloudflare AI Gateway's endpoint, gateway.ai.cloudflare.com, is named by
+# the relay that routes model turns through it (agent/model_relay_upstream.py's AIG_HOST, matched
+# exactly) and by the tests that pin that exact match against lookalike hosts. Cloudflare is already
+# a listed sub-processor (R2 storage, the tunnel, the MCP gateway Worker), so this is a vendor API
+# endpoint with no person attached — the same class as anthropic.com above. Listed at the
+# registered-domain granularity the neighbouring entries use.
+cloudflare.com
+# 2026-12-01 PRD-109 FS-R8: Cloudflare R2's S3 endpoint — a SEPARATE registrable domain from
+# cloudflare.com above, so that entry does not cover it. gtm_core/r2_client.py builds
+# https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com in shipped code, and docs/runbooks/
+# backup-and-restore.md documents RESTIC_REPOSITORY as
+# s3:https://<account-id>.r2.cloudflarestorage.com/<bucket>. tests/contracts/
+# test_backup_retention_table.py has to exercise deploy/postgres/archive-wal.sh's bucket-collision
+# refusal against THAT production URL shape — the refusal is what stops wal-g and restic pruning
+# each other's objects out of one bucket — and tests/backend/test_walg_pitr_docker.py uses the same
+# shape for its non-colliding control. Vendor storage API, no person attached (the account id in
+# every fixture is `exampleacctid`), the same class as amazonaws.com below; listed at the
+# registered-domain granularity the neighbouring entries use.
+cloudflarestorage.com
 # Higgsfield's result CDN — vendor infrastructure, no person attached (gtm_core/media_fetch.py's
 # host allowlist; fixtures use it in tests/test_media_fetch.py).
 cloudfront.net
@@ -171,6 +203,10 @@ heygen.ai
 higgsfield.ai
 elevenlabs.io
 saleshandy.com
+# Sequencers the engine drives (multi-sequencer PRD 2026-10-29): vendor endpoints and docs, companies not people.
+instantly.ai
+smartlead.ai
+lemlist.com
 gmass.co
 syften.com
 theirstack.com
@@ -180,6 +216,11 @@ sentry.io
 hubspot.com
 telegram.org
 claude.ai
+claude.com
+# AI client platform / marketplace hosts for OAuth redirect and schema validation (RFC 7591 / RFC 8414):
+chatgpt.com
+openai.com
+antigravity.google
 # Public infrastructure, package indexes, standards bodies, documentation sites, internal platform:
 github.com
 githubusercontent.com

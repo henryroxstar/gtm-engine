@@ -13,14 +13,16 @@
 <p align="center">
   <a href="https://github.com/henryroxstar/gtm-engine/stargazers"><img src="https://img.shields.io/github/stars/henryroxstar/gtm-engine?style=flat&label=Stars" alt="Stars" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="License: Apache 2.0" /></a>
-  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11+-3776AB.svg" alt="Python 3.11+" /></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.12+-3776AB.svg" alt="Python 3.12+" /></a>
   <a href="https://docs.anthropic.com/en/api/agent-sdk/overview"><img src="https://img.shields.io/badge/built%20with-Claude%20Agent%20SDK-d97757.svg" alt="Built with Claude Agent SDK" /></a>
   <a href="https://modelcontextprotocol.io/"><img src="https://img.shields.io/badge/connectivity-MCP--first-6E56CF.svg" alt="MCP-first" /></a>
   <a href="#アーキテクチャの特徴と安全設計"><img src="https://img.shields.io/badge/human%20gates-%E5%9B%9E%E9%81%BF%E4%B8%8D%E5%8F%AF%E3%81%AA%E6%89%BF%E8%AA%8D%E3%82%B2%E3%83%BC%E3%83%88-2ea44f.svg" alt="Human Gates" /></a>
   <a href="#ワークスペースと実行環境のサポート"><img src="https://img.shields.io/badge/workspaces-Claude%20%7C%20Antigravity%20%7C%20Cursor%20%7C%20Codex-orange.svg" alt="Harness Support" /></a>
 </p>
 
-![GTM Content OS & アウトバウンド・パイプライン](docs/assets/gtm-pipeline-flow.png)
+![GTM エンジン アーキテクチャ パイプライン](docs/assets/gtm-hero-architecture.svg)
+
+> 📖 **運用・統合ガイド**: 非エンジニアの方は [エンドユーザー導入ガイド](END-USER-ONBOARDING.md) および [セールスFAQ](docs/onboarding/SALES-FAQ.md) · アウトバウンド営業は [プロスペクティングガイド](PROSPECTING.md) · プリセールス・POCは [プリセールスガイド](PRESALES.md) · 本番VPS・自動化は [デプロイガイド](docs/DEPLOY.md) をご覧ください。
 
 *B2BソフトウェアスタートアップのためのオープンソースGo-To-Market (GTM) AIエージェント基盤。営業開拓・プリセールス・フィールドマーケティング活動を10倍に加速します。*
 
@@ -59,8 +61,12 @@
 | **導入コスト** | 席数または連絡先数に応じたサブスクリプション | 月額 $20（ただし手動コピペの嵐） | Token従量課金 ＋ サーバーホスティング費用 | **既存の AI プラン**＋任意で接続するデータプロバイダー（従量課金の呼び出しは実行前に上限を確認） |
 | **外部発信の安全性** | コールドメールの自動送信（ドメイン失墜リスク） | 手作業によるコピー＆レビュー | ツール実行権限が広範に委譲される | **回避不能な人間承認ゲート**（プログラム上自動送信不可） |
 | **自社コンテキスト理解**| 画一的なWebスクレイピング | 毎回チャットに会社概要を再貼り付け | ベクトルDBやパイプラインの独自構築が必要 | **Profile セカンドブレイン**（1度のオンボーディングで全スキルへ自動継承） |
-| **対応ワークフロー** | コールドメールに限定 | テキスト生成に限定 | 複雑なコードやノードグラフの自作が必要 | **78種類のスキル ＆ 11大ワークフローパック**（動画・スライド・記事・SDR） |
+| **対応ワークフロー** | コールドメールに限定 | テキスト生成に限定 | 複雑なコードやノードグラフの自作が必要 | **90種類のスキル ＆ 12大ワークフローパック**（全37グラフ構成） |
 | **データ主権とプライバシー**| ベンダーのクラウドに保管 | 毎回チャットに貼り付け | 構築環境のセキュリティ依存 | **ローカルファイル・Gitignore 済み**（データは接続したツール経由でのみ外に出ます） |
+
+- **企業の真実知識と「セカンドブレイン」**: `knowledge/MESSAGING-INTAKE.md` から抽出され、`claims.toml` / `proof.toml` / `angles.toml` 事実レジストリへコンパイル。`learn` コマンドおよび複数製品 (`--product <slug>`) に対応。
+- **確定的ビジュアルと BrandKit 準拠**: CVE オフラインレンダラー、`BRAND.toml` (`[design_system]`) デザイン規約、HTML/HyperFrames モーションシーン、`gtm_core.brandkit check` コントラスト検証。
+- **厳格な品質ゲートと送信意図保護**: 3D シグナル品質スコア (`gtm_core.signal_quality`)、経営幹部ハードゲート (`kept.csv`)、安全な再送防止ディスパッチ意図 (`gtm_core/dispatch_intents.py`)。
 
 ---
 
@@ -101,22 +107,20 @@ git clone https://github.com/henryroxstar/gtm-engine.git && cd gtm-engine
 
 ---
 
-## 4つの実行・統合モード
+## 実行・統合モード
 
-共通のコアエンジン（`gtm_core`）は1つ、統合サーフェスは4つ。**いずれか1つを選び、混在させないでください。**
+共通のコアエンジン（`gtm_core`）は1つ、統合サーフェスは2つ。**いずれか1つを選び、混在させないでください。**
 
 | モード | 対象ユーザー | 実行方法 | してはいけないこと |
 |---|---|---|---|
-| **1 · Chat モード**（デフォルト・インフラ不要） | チャットから操作する創業者・営業・マーケター。ほとんどの方はこれで十分です | **Claude Desktop**、**Google Antigravity**、**Cursor**、**Codex** のいずれかでこのフォルダを開き、`"set me up"` と入力。すべてのスキルがローカルで、あなたのプロファイルとトーンで動作します → [はじめに](#はじめにchat-モード) | **Docker の起動、`./scripts/stack.sh` の実行、VPS のデプロイは不要です。**Chat モードにバックグラウンドサーバーは一切要りません |
+| **1 · Chat モード**（デフォルト・インフラ不要） | チャットから操作する創業者・営業・マーケター。ほとんどの方はこれで十分です | **Claude Desktop**、**Google Antigravity**、**Cursor**、**Codex** のいずれかでこのフォルダを開き、`"set me up"` と入力。すべてのスキルがローカルで、あなたのプロファイルとトーンで動作します → [はじめに](#はじめにchat-モード) | **Docker の起動や VPS のデプロイは不要です。**Chat モードにバックグラウンドサーバーは一切要りません |
 | **2 · 自己ホスト型エージェント** | 24時間365日の無人グラフ実行を求めるチーム | **Claude Agent SDK** ランタイムをローカルまたは自身の VPS で稼働させ、有効化した任意の pack を実行し、Telegram の人間承認ゲートで停止します。実行はタイマー・シグナル・あなたのメッセージから開始。Docker とシークレット管理が必要 → [`docs/DEPLOY.md`](docs/DEPLOY.md) | このモードでのアドホックな対話は**期待しないでください**。Telegram のゲート越しに無人で動作します |
-| **3 · クライアント REST API** | 独自フロントエンド・ダッシュボード・モバイルクライアントを開発するエンジニア | Postgres + Redis 付きのローカル FastAPI バックエンドをポート `:8000` で起動（`./scripts/stack.sh start`）。OpenAPI ルート `/v1/runs`、`/v1/packs`、`/v1/gates` を利用 | チャットでスキルを使いたいだけなら**起動不要**です。モード1はサーバーレスです |
-| **4 · インバウンド MCP サーバー** | 第三者の外部エージェント（他の Claude インスタンス、LangChain、AutoGen、CrewAI）を GTM ツールに接続する場合 | 厳選した GTM Engine ツールを streamable-HTTP FastMCP（`deploy/Dockerfile.mcp`、ポート `:8001`）で公開し、`sk-...` API キーで認証。公開デプロイでは Cloudflare Workers 上のエッジ MCP ゲートウェイ（`deploy/mcp-gateway/`）をサブスクリプション検証と KV キャッシュ付きで前段に配置 | API キー認証・予算上限・エッジのレート制限なしに**公開しないでください** |
 
 ### ワークスペースと実行環境のサポート
 
 | ワークスペース / ランタイム | サポート状況 | スキルの読み込み方式 | 備考 |
 |---|---|---|---|
-| **Claude Desktop / Code** | ネイティブ対応 | プラグイン形式 (`plugin/`) | 全78スキル、MCP連携、インタラクティブ承認を完全サポート |
+| **Claude Desktop / Code** | ネイティブ対応 | プラグイン形式 (`plugin/`) | 全90スキル、MCP連携、インタラクティブ承認を完全サポート |
 | **Google Antigravity** | ネイティブ対応 | `.agents/` による自動検出 | マルチエージェント協調、ネイティブコマンド・ファイル操作 |
 | **Cursor / Codex** | 完全互換 | `.agents/AGENTS.md` + 設定ルール | チャット対話形式で各スキルを自然言語呼び出し |
 | **Headless VPS (Agent SDK)** | 専用ランタイム | コンテナ化エージェントループ | Telegram承認ボットと連携した24/7自律巡航 |
@@ -125,7 +129,7 @@ git clone https://github.com/henryroxstar/gtm-engine.git && cd gtm-engine
 
 ## はじめに（Chat モード）
 
-**事前準備：** Python 3.11+ および [`uv`](https://docs.astral.sh/uv/)。Chatモードでは、エージェントがステップ1の対話の中でセットアップを案内します。
+**事前準備：** Python 3.12+ および [`uv`](https://docs.astral.sh/uv/)。Chatモードでは、エージェントがステップ1の対話の中でセットアップを案内します。
 
 **Step 1 — エンジンと自社プロファイル（Profile）の初期化**
 チャットで `"set me up"` と入力します。環境チェックが走り、自社WebサイトのURLをもとに、ブランド、ターゲット購買層（ICP）、トーン、競合、プロダクト情報を自動抽出して初期Profileを構成します。
@@ -151,12 +155,15 @@ uv run python -m gtm_core.check_env
 | **見込み顧客と購買関与者の発掘** | `"find prospects in [業界/市場]"` | `prospect`, `draft-outreach` | 顧客評価リスト、HubSpot用CSV、検証済み連絡先 |
 | **重要な商談・プレゼンの準備** | `"prep me for my call with [企業名]"` | `call-prep`, `account-dossier` | 5分要約ブリーフ、SPIN質問集、対抗事例集 |
 | **高品質なSNS・専門記事の執筆** | `"draft my LinkedIn post about [話題]"` | `content-radar`, `content-studio` | 3パターンのフック案 (Gate 1) $\rightarrow$ 規約チェック済み原稿 (Gate 2) |
+| **短尺動画・製品デモ動画の作成** | `"make a video about [話題]"` / `"clip my video"` | `video-router`, `creator-brief`, `video-storyboard` | 8つの動画制作レーン（絵コンテ・フレーム事前審査付き） |
+| **カルーセル・図解インフォグラフィック制作** | `"make a carousel about [話題]"` / `"make a data infographic"` | `carousel-pdf`, `infographic-data` | 縦型PDF/PNGスライドおよびCVE確定的データ図解カード |
 | **専門コミュニティでの価値提供コメント** | `"reply to this post: [URL]"` | `linkedin-reply`, `reddit-reply` | 売り込み感のない有益な返信ドラフト（要確認） |
 | **エンタープライズ提案設計書の作成** | `"design the solution for [企業名]"` | `solution-discovery`, `solution-design`| システム構成案・現状分析を含む技術提案書 (SAD) |
 | **アカウント攻略プランの策定** | `"build an account plan for [企業名]"` | `account-plan` | MEDDPICC評価表、ステークホルダー相関図、実行計画 |
-| **環境状態と予算の確認** | `"run environment check"` | `check_env` CLI | プロファイル健全性、接続状況、予算保護レポート |
+| **新資料・複数製品ナレッジのインテーク** | `"learn from my new material"` | `learn` (`--product <slug>`) | 差分確認付きナレッジ更新と `claims.toml` / `proof.toml` 反映 |
+| **進捗状況・機能・予算の確認** | `"where do I stand"` · `"what can you help me with"` · `"what's my budget"` | `status`, `capabilities`, `budget`, `check_env` | 自然言語によるリスト状況、接続ツール、当月支出上限の確認 |
 
-> 全63種類のスキル一覧は [`docs/SKILLS.md`](docs/SKILLS.md) をご覧ください。
+> 全90種類のスキル一覧は [`docs/SKILLS.md`](docs/SKILLS.md) をご覧ください。
 
 ---
 

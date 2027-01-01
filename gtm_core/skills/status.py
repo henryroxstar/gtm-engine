@@ -16,4 +16,6 @@ SKILL = GTMSkill(
     description=(
         'Answer "where do I stand?" for the current prospecting list in plain words: whose move it is, what is held back and why, what is already in the sending tool. Trigger when the user says "where do I stand", "status", "what\'s waiting on me", or "how is my list doing".'
     ),
+    local_visibility="manual",
+    latency_class="instant",
 )

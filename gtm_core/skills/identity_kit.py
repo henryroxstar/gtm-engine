@@ -18,6 +18,6 @@ SKILL = GTMSkill(
     version="0.4.0",
     phase="8",
     description=(
-        'Manage brand visual identities, avatar handles, cloned voice IDs, and compliance disclosure configurations. Trigger when the user says "set up brand identity", "enroll reference elements", "register voice clone ID", "configure avatar handles", or "update disclosure line".'
+        'Manage brand visual identities, avatar handles, cloned voice IDs, and disclosure config. Trigger when the user says "set up brand identity", "register voice clone ID", "configure avatar handles".'
     ),
 )

@@ -30,4 +30,5 @@ SKILL = GTMSkill(
     description=(
         'Stage reviewed posts and hosted media for human-approved publishing to pre-authorized social channels behind Telegram publish gates. Trigger when the user says "publish it", "post this to LinkedIn", "ship the post", "send it", or after studio produces a publishable asset.'
     ),
+    local_visibility="pack_stage",
 )

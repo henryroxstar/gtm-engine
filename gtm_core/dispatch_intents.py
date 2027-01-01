@@ -10,7 +10,7 @@ Two stores, ONE decision:
 
 * :class:`FileIntentStore` — the single-operator VPS: ``content/<profile>/dispatch-intents.jsonl``, written
   through :class:`gtm_core.ledgers.Ledgers` with the existing ``flock`` held across check-and-append.
-* ``backend.services.dispatch_intents.PgIntentStore`` — the hosted backend: a table under FORCE RLS.
+* Hosted database intent store — the hosted backend: a table under FORCE RLS.
 
 Both call :func:`decide`, and are held to the same scenarios (``tests/unit/dispatch_intent_scenarios.py``).
 
@@ -44,6 +44,20 @@ RESOLUTIONS = frozenset({"sent", "not_sent", "sent_recipients"})
 
 #: The scope every publish intent lives under (one per platform; LinkedIn is the only pinned destination).
 PUBLISH_SCOPE = "publish:linkedin"
+
+#: A stored row's ``kind`` to the recipient state :func:`decide` reasons about. One home: the file
+#: store, ``backend/services/dispatch_intents.py`` and the PRD-107 single-store adapter
+#: (``gtm_core/runtime_state_pg.py``) all read this, so a kind added tomorrow cannot be mapped one
+#: way by the JSONL store and another by Postgres.
+KIND_TO_STATE: dict[str, str] = {
+    "claim": INTENT,
+    "dispatched": DISPATCHED,
+    "sent": DISPATCHED,
+    "unknown": UNKNOWN,
+    "failed": RELEASED,
+    "not_sent": RELEASED,
+    "removed": RELEASED,
+}
 
 
 class IntentLedgerUnreadable(RuntimeError):
@@ -89,6 +103,45 @@ def recipient_key(email: str | None = None, lead_id: Any = None) -> str:
     if lid:
         return f"id:{lid}"
     raise ValueError("a recipient needs an email or a lead id")
+
+
+class UnknownRecipients(ValueError):
+    """A resolve named recipients that are not in the batch. The whole answer is refused before any state
+    changes: a typo in "these went out" would otherwise release the recipient who DID get the send."""
+
+    def __init__(self, unknown: Iterable[str]) -> None:
+        self.unknown = tuple(unknown)
+        super().__init__(f"not in this batch: {', '.join(self.unknown)}")
+
+
+def listed_key(entry: str) -> str:
+    """A resolve's listed recipient as the ledger keys it: ``id:<n>`` as given, else the email form."""
+    text = str(entry).strip()
+    return text if text.startswith("id:") else recipient_key(text)
+
+
+def check_listed(listed: Iterable[str], members: Iterable[str]) -> list[str]:
+    """``listed`` keyed like the ledger; raises :class:`UnknownRecipients` naming every entry (as given)
+    that is not one of the batch's ``members``. Membership is fixed when the batch is claimed."""
+    entries = list(listed)
+    known = set(members)
+    unknown = [e for e in entries if listed_key(e) not in known]
+    if unknown:
+        raise UnknownRecipients(dict.fromkeys(unknown))
+    return [listed_key(e) for e in entries]
+
+
+def qualified_scope(provider: str | None, scope: str) -> str:
+    """The ledger scope for ``scope`` under ``provider``.
+
+    Saleshandy keeps the bare scope, so every row it ever wrote — and every row it writes now — is
+    byte-identical. Any other vendor is namespaced (``instantly:<campaign>``), so two vendors that mint
+    the same campaign id can never block each other's recipients or be read as one another's.
+    """
+    name = (provider or "saleshandy").strip().casefold()
+    if name == "saleshandy" or scope.startswith(f"{name}:"):
+        return scope
+    return f"{name}:{scope}"
 
 
 def new_batch_id() -> str:
@@ -259,8 +312,12 @@ class FileIntentStore:
 
     # reads ---------------------------------------------------------------------------------------
     def _replay(self) -> Replay:
+        from .runtime_state_sql import normalize_dispatch_rows_for_replay
+
         try:
-            return Replay(self._led.read_dispatch_rows())
+            return Replay(
+                normalize_dispatch_rows_for_replay(self._led.read_dispatch_rows(), OUTCOMES)
+            )
         except IntentLedgerUnreadable:
             raise
         except Exception as exc:  # noqa: BLE001 — any read problem means we cannot authorise a send
@@ -281,9 +338,11 @@ class FileIntentStore:
         tool: str,
         label: str | None = None,
         ignore_hold: bool = False,
+        provider: str = "saleshandy",
     ) -> ClaimResult:
         """Claim ``recipients`` for one outbound call, or refuse. ``ignore_hold`` is for the reconcile step
         ONLY — the step whose job is to lift the hold must be able to write through it."""
+        scope = qualified_scope(provider, scope)
         wanted = list(dict.fromkeys(recipients))
         if not wanted:
             return ClaimResult(
@@ -301,6 +360,7 @@ class FileIntentStore:
             "tool": tool,
             "recipients": wanted,
             "label": label,
+            "provider": (provider or "saleshandy").strip().casefold(),
         }
 
         def guard(rows: list[dict]) -> ClaimResult | None:
@@ -327,14 +387,21 @@ class FileIntentStore:
             return ClaimResult(False, None, d.code, d.overlap, msg, owners)
 
         try:
-            refused, _row = self._led.claim_dispatch(guard, record)
+            refused, row = self._led.claim_dispatch(guard, record)
         except IntentLedgerUnreadable:
             raise
         except ValueError as exc:  # a corrupt line surfaced by the strict reader
             raise IntentLedgerUnreadable(str(exc)) from exc
         if refused is not None:
-            return refused
-        return ClaimResult(True, batch_id, None, (), "")
+            if isinstance(refused, ClaimResult):
+                return refused
+            return ClaimResult(
+                False, None, refused.code, tuple(refused.overlap), refused.message, ()
+            )
+        actual_id = (
+            str(row["batch_id"]) if isinstance(row, Mapping) and row.get("batch_id") else batch_id
+        )
+        return ClaimResult(True, actual_id, None, (), "")
 
     async def record_outcome(self, batch_id: str, state: str, detail: str | None = None) -> None:
         if state not in OUTCOMES:
@@ -358,13 +425,16 @@ class FileIntentStore:
         replay = self._replay()
         if batch_id not in replay.batches:
             raise KeyError(batch_id)
+        # Refused before anything is appended. No lock is needed: a batch's members are written once,
+        # at claim, so nothing can change them between this check and the append.
+        listed = check_listed(sent_recipients or (), replay.batches[batch_id].recipients)
         before = {k: v for k, v in replay.state.items() if replay.owner.get(k) == batch_id}
         self._led.append_dispatch(
             {
                 "kind": "resolve",
                 "batch_id": batch_id,
                 "resolution": resolution,
-                "sent": list(sent_recipients or ()),
+                "sent": listed,
                 "by": actor,
             }
         )
@@ -377,16 +447,23 @@ class FileIntentStore:
                     "by": actor,
                 }
             )
-        except Exception:  # noqa: BLE001  # nosec B110 — the audit line must never undo the resolution
-            pass
+        except Exception as exc:  # noqa: BLE001 — the audit line must never undo the resolution, but report loudly (PRD-113 M-R6)
+            from gtm_core.observability import audit_write_failed
+
+            audit_write_failed(exc, "dispatch_intents.FileIntentStore.resolve")
         after = self._replay().state
         sent = sum(1 for k in before if after.get(k) == DISPATCHED and before[k] != DISPATCHED)
         released = sum(1 for k in before if after.get(k) == RELEASED and before[k] != RELEASED)
         return {"sent": sent, "released": released}
 
     async def mark_removed(
-        self, scope: str, recipients: Sequence[str], actor: str | None = None
+        self,
+        scope: str,
+        recipients: Sequence[str],
+        actor: str | None = None,
+        provider: str = "saleshandy",
     ) -> None:
+        scope = qualified_scope(provider, scope)
         self._led.append_dispatch(
             {"kind": "removed", "scope": scope, "recipients": list(recipients), "by": actor}
         )
@@ -397,5 +474,8 @@ class FileIntentStore:
     async def clear_hold(self) -> None:
         self._led.append_dispatch({"kind": "hold_cleared"})
 
-    async def states(self, scope: str, recipients: Sequence[str]) -> dict[str, str]:
+    async def states(
+        self, scope: str, recipients: Sequence[str], provider: str = "saleshandy"
+    ) -> dict[str, str]:
+        scope = qualified_scope(provider, scope)
         return self._replay().states_for(scope, recipients)

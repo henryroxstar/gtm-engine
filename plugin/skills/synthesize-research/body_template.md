@@ -41,9 +41,10 @@ interviews, never "what customers say" — the connector is what would have made
 Extract raw qualitative feedback from connected sources:
 - Query the active `~~user_feedback` connector for recent customer tickets, surveys, or tagged feedback.
 - If raw interview transcripts or notes are provided in `content/<active>/research/inbox/`, load them sequentially.
+- **Empty-Inbox Guidance:** If no feedback connector is active AND `content/<active>/research/inbox/` is empty, stop cleanly and guide the user in plain English to drop interview transcripts, call notes, or support CSV exports into `content/<active>/research/inbox/` (or paste them into chat) — never fabricate themes.
 
-### Step 2: Extract & Cluster Themes
-Cluster observations by product domain and user journey stage:
+### Step 2: Extract, Weight & Cluster Themes
+Weight observations by **VoC Source Tier** (Tier 1: live buyer/customer interviews & recorded calls; Tier 2: support tickets & win/loss notes; Tier 3: public reviews/forum comments) and cluster by product domain and user journey stage:
 1. **Friction Points:** Recurring blockers, UX confusions, error workarounds.
 2. **Value Drivers:** Capabilities customers repeatedly praise or identify as primary retention reasons.
 3. **Unmet Needs:** Feature gaps causing churn or preventing account expansion.
@@ -53,12 +54,13 @@ Score each identified theme on a standard 2x2:
 - **Frequency:** Percentage or count of accounts mentioning the theme.
 - **Severity / Revenue Impact:** Associated ARR or deal blockers (cross-referenced with `content/<active>/prospects/`).
 
-### Step 4: Deliverable Report
+### Step 4: Deliverable Report & Handoffs
 Draft the structured synthesis brief and save to:
 `content/<active>/research/synthesis-<topic>-<YYYY-MM-DD>.md`
 
 The brief must include:
 - Executive Summary & Key Takeaways
-- Top 3 Critical Pain Points (with anonymized verbatim quotes)
+- Top 3 Critical Pain Points (with anonymized verbatim quotes + VoC source tier)
 - Feature Request Backlog recommendations
 - Actionable recommendations for the Product Roadmap
+- **Downstream Handoff:** Exact verbatim buyer phrases ready to promote (via human-approved `learn`) into `icp-personas.md` or feed directly into `web-copywriting` (`"Write homepage copy using these research quotes"`).

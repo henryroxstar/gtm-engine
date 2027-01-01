@@ -5,16 +5,27 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # annotations only — no runtime import
     from ..config import Config
 
+import hashlib
 import json
 import shutil
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .card_save import (  # noqa: F401 — the card save lives in card_save; this is its public home
+    _DRAFT_FILE,
+    CardKeyNotEditableError,
+    CardSaveResult,
+    ProductsNotEditableHereError,
+    ProfileFileChangedSinceViewError,
+    ProfileManifestUnreadableError,
+    ProfileUpdateUnverifiedError,
+    ReplaceFilesInvalidError,
+    read_structured_profile,
+    update_structured_profile,
+)
+from .card_view import describe_structured_profile  # noqa: F401
 from .slug import _STAGING_DIR
-
-# The ProfileDraft a staged tree was rendered from — see stage(draft=...).
-_DRAFT_FILE = ".draft.json"
 
 
 class ProfileAlreadyExistsError(ValueError):
@@ -35,6 +46,7 @@ def stage(
     company_name: str = "",
     *,
     draft: dict | None = None,
+    wipe_staging: bool = False,
 ) -> tuple[str, Path]:
     """Write rendered files to profiles/.staging/<slug>/ and return (draft_id, staged_root).
 
@@ -55,6 +67,8 @@ def stage(
 
     _safe_segment(slug, "staging slug")
     staging_root = cfg.profiles_root / _STAGING_DIR / slug
+    if wipe_staging and staging_root.exists():
+        shutil.rmtree(staging_root)
     staging_root.mkdir(parents=True, exist_ok=True)
 
     for rel_path, content in files.items():
@@ -88,6 +102,40 @@ def stage(
     return draft_id, staging_root
 
 
+def apply_company_override(
+    staged_root: Path, draft: dict, raw_name: str, cfg: Config
+) -> tuple[str, str, dict]:
+    """Apply an operator's corrected company_name, re-slugify, and re-render staged files in place."""
+    from gtm_core.confine import confined_output_path
+    from gtm_core.paths import template_knowledge_dir
+
+    from .errors import OnboardingInputError
+    from .render import render
+    from .slug import slugify
+
+    name = raw_name.strip()
+    try:
+        if not name:
+            raise ValueError("company_name must not be blank")
+        slug = slugify(name)
+    except ValueError as exc:
+        raise OnboardingInputError(f"invalid company_name: {exc}") from exc
+    updated = {**draft, "company": {**draft["company"], "name": name, "slug": slug}}
+    files = render(
+        updated,
+        template_knowledge_dir=template_knowledge_dir(cfg.repo_root),
+        workspace_mode=("workspaces" in staged_root.parts or getattr(cfg, "is_workspace", False)),
+    )
+    for rel_path, content in files.items():
+        dest = confined_output_path(staged_root / rel_path, content_root=staged_root)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+    confined_output_path(staged_root / _DRAFT_FILE, content_root=staged_root).write_text(
+        json.dumps(updated), encoding="utf-8"
+    )
+    return slug, name, updated
+
+
 def diff(slug: str, staged_root: Path, cfg: Config) -> dict[str, dict]:
     """Return per-file diffs between staged files and the live profile (if any).
 
@@ -99,7 +147,11 @@ def diff(slug: str, staged_root: Path, cfg: Config) -> dict[str, dict]:
     result: dict[str, dict] = {}
 
     for staged_file in staged_root.rglob("*"):
-        if staged_file.is_dir() or staged_file.name in (".onboard-meta.json", ".draft.json"):
+        if staged_file.is_dir() or staged_file.name in (
+            ".onboard-meta.json",
+            ".draft.json",
+            ".rendered_manifest.json",
+        ):
             continue
         rel = staged_file.relative_to(staged_root).as_posix()
         new_content = staged_file.read_text(encoding="utf-8")
@@ -140,15 +192,14 @@ def promote(slug: str, draft_id: str, staged_root: Path, draft: dict, cfg: Confi
             "Pick a new slug or manually remove the existing profile directory."
         )
 
-    # Remove the meta file (and the resume-support draft copy, if present) so the live
-    # profile directory is clean — see onboard_cli.py cmd_render_stage's ".draft.json".
+    # Remove the meta file so the live profile directory does not carry staging state.
+    # Note: .draft.json is intentionally RETAINED (R6) so the live profile directory
+    # holds the typed structured source of truth, and .rendered_manifest.json is written
+    # so out-of-band edits can be detected on PATCH.
     meta_file.unlink(missing_ok=True)
-    (staged_root / ".draft.json").unlink(missing_ok=True)
 
-    # Atomic rename — staging and profiles/ are siblings under the same profiles_root,
-    # so they share the same filesystem. rename() is a single syscall (POSIX rename(2))
-    # — either succeeds or fails, no partial state. Matches PRD §7 step 4.
-    staged_root.rename(live_root)
+    if draft and not (staged_root / _DRAFT_FILE).exists():
+        (staged_root / _DRAFT_FILE).write_text(json.dumps(draft, indent=2), encoding="utf-8")
 
     # Default pack activation (A1 reachability bootstrap): a profile without a
     # packs.toml activates NOTHING (fail-closed), which would leave a freshly
@@ -157,18 +208,39 @@ def promote(slug: str, draft_id: str, staged_root: Path, draft: dict, cfg: Confi
     # narrowing scope (only pack-declared skills are reachable; the long tail of
     # other skills is denied), and the tenant can narrow further by editing the
     # file. Never overwrites an activation the staging tree already carried.
-    packs_toml = live_root / "packs.toml"
+    packs_toml = staged_root / "packs.toml"
     if not packs_toml.exists():
         packs_dir = cfg.repo_root / "packs"
-        shipped = sorted(p.name for p in packs_dir.iterdir() if (p / "graphs").is_dir())
-        if shipped:
-            active_line = ", ".join(f'"{name}"' for name in shipped)
-            packs_toml.write_text(
-                "# Default activation written by onboarding (A1): full shipped roster.\n"
-                "# Narrow by removing packs; overrides are monotone-stricter only.\n"
-                f"active = [{active_line}]\n",
-                encoding="utf-8",
-            )
+        if packs_dir.is_dir():
+            shipped = sorted(p.name for p in packs_dir.iterdir() if (p / "graphs").is_dir())
+            if shipped:
+                active_line = ", ".join(f'"{name}"' for name in shipped)
+                packs_toml.write_text(
+                    "# Default activation written by onboarding (A1): full shipped roster.\n"
+                    "# Narrow by removing packs; overrides are monotone-stricter only.\n"
+                    f"active = [{active_line}]\n",
+                    encoding="utf-8",
+                )
+
+    manifest: dict[str, str] = {}
+    for p in staged_root.rglob("*"):
+        if p.is_dir() or p.name in (
+            ".onboard-meta.json",
+            ".draft.json",
+            ".rendered_manifest.json",
+            "packs.toml",
+        ):
+            continue
+        rel = p.relative_to(staged_root).as_posix()
+        manifest[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    (staged_root / ".rendered_manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
+    )
+
+    # Atomic rename — staging and profiles/ are siblings under the same profiles_root,
+    # so they share the same filesystem. rename() is a single syscall (POSIX rename(2))
+    # — either succeeds or fails, no partial state. Matches PRD §7 step 4.
+    staged_root.rename(live_root)
 
     # Audit record — §R2 / NIST AU-12
     system_ledger = Ledgers(cfg, "_system")
@@ -185,6 +257,32 @@ def promote(slug: str, draft_id: str, staged_root: Path, draft: dict, cfg: Confi
     )
 
     return live_root
+
+
+def promote_meta(staged_root: Path) -> bytes | None:
+    """The staged draft's ``.onboard-meta.json``, read before :func:`promote` removes it, so a caller
+    whose transaction then fails to COMMIT can restore it with :func:`unpromote`."""
+    try:
+        return (Path(staged_root) / ".onboard-meta.json").read_bytes()
+    except OSError:
+        return None
+
+
+def unpromote(live_root: Path, staged_root: Path, meta: bytes, cfg: Config) -> None:
+    """Undo :func:`promote` after the caller's transaction failed to COMMIT (PRD-075 A1-R16).
+
+    Renames ``profiles/<slug>`` back to ``.staging/<slug>`` (same filesystem, one syscall) and restores
+    the ``.onboard-meta.json`` that promote removed, so the draft is staged again and a retry promotes
+    it. The row rolled back with the transaction, so no live folder is left without one. Raises when the
+    rename fails; the startup reconcile then reports the folder with no row.
+    """
+    from agent.ledgers import Ledgers
+
+    live_root.rename(staged_root)
+    (staged_root / ".onboard-meta.json").write_bytes(meta)
+    Ledgers(cfg, "_system").append_history(
+        {"event": "onboard.promote_rolled_back", "slug": staged_root.name}
+    )
 
 
 def cancel(staged_root: Path) -> None:

@@ -7,7 +7,7 @@
     "firecrawl": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "firecrawl-mcp@3.21.0"],
+      "args": ["-y", "firecrawl-mcp@3.41.0"],
       "env": {
         "FIRECRAWL_API_KEY": "${FIRECRAWL_API_KEY}"
       }

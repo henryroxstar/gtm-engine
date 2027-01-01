@@ -426,7 +426,7 @@ def _declared_angles(specs: Path, defects: list[str]) -> set[str]:
     # The ONE reader of the `angle:` field, imported rather than copied: this module carried its
     # own `_ANGLE_RE` until FR2 Task 2.6, and two readers of one field drift while both keep
     # answering. Imported inside the function for the reason `matrix_view._canonical` gives —
-    # `hook_coverage.config` puts `tests/linter` on `sys.path` at import time.
+    # `hook_coverage.config` pulls in the whole copy-gate package at import time.
     #
     # What this census does NOT reuse is `declared.declared_angle`, which reads over
     # `declaration_surface` and so ignores an `angle:` line in an email body. `unused` asks a

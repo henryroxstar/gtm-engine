@@ -209,9 +209,22 @@ def test_an_append_onto_a_torn_tail_is_refused_and_writes_nothing(tmp_path):
     shard = _write(tmp_path, _rec())
     shard.write_bytes(shard.read_bytes() + b'{"schema": 1, "ki')
     before = shard.read_bytes()
-    with pytest.raises(obs.ObservationError, match="repair"):
+    with pytest.raises(
+        obs.ObservationError, match=r"ends mid-line.*Run `signal_obs repair` on it first"
+    ):
         obs.append(d, shard.name, [_rec(account_key="blueharbour.example.test")])
     assert shard.read_bytes() == before
+
+    outside = tmp_path / "outside.jsonl"
+    outside.write_bytes(b"keep\n")
+    link_shard = d / "link-2026-10.jsonl"
+    link_shard.symlink_to(outside)
+    with pytest.raises(
+        obs.ObservationError,
+        match=r"cannot be opened for appending \(.+\); a link is never followed",
+    ):
+        obs.append(d, link_shard.name, [_rec(account_key="blueharbour.example.test")])
+    assert outside.read_bytes() == b"keep\n"
 
 
 # --- extraction rows (a, b, d-g): driven through extract.run_extract ---------------------------

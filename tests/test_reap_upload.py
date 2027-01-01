@@ -427,7 +427,12 @@ def test_only_the_documented_gtm_core_modules_import_urllib_request():
     from pathlib import Path
 
     repo = Path(__file__).resolve().parents[1]
-    expected = {"dataset_fetch.py", "reap_upload.py", "media_fetch.py"}
+    expected = {
+        "dataset_fetch.py",
+        "reap_upload.py",
+        "media_fetch.py",
+        "runtime_state_relay_client.py",
+    }
     found = set()
     for path in sorted((repo / "gtm_core").glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))

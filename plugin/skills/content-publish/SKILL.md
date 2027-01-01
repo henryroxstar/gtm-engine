@@ -8,6 +8,7 @@ metadata:
   version: "0.5.0"
   phase: "1"
   capability_tier: pipeline
+  local_visibility: pack_stage
 ---
 
 # Content Publish (LinkedIn, human-gated)

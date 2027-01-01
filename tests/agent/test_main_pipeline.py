@@ -106,12 +106,12 @@ def harness(monkeypatch):
         yield content_root  # dirs are created by Ledgers, not by the lock
 
     monkeypatch.setattr("agent.pipeline.profile_lock", _counting_lock)
-    monkeypatch.setattr("agent.__main__.profile_lock", _counting_lock)
+    monkeypatch.setattr("agent.main_cli.runner.profile_lock", _counting_lock)
     return ran, lock_calls, _set_fail
 
 
 def _today(monkeypatch, when: _dt.datetime) -> None:
-    monkeypatch.setattr("agent.__main__.datetime", _FixedClock(when))
+    monkeypatch.setattr("agent.main_cli.pipeline.datetime", _FixedClock(when))
 
 
 # ── source-aware cron-day guard ───────────────────────────────────────────────

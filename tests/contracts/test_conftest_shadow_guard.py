@@ -24,6 +24,7 @@ REPO = Path(__file__).resolve().parents[2]
 def _load_root_conftest():
     path = REPO / "tests" / "conftest.py"
     spec = importlib.util.spec_from_file_location("tests_root_conftest_under_test", path)
+    assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -39,15 +40,15 @@ def test_the_guard_is_currently_a_no_op():
 
 
 def test_the_checker_detects_a_synthetic_shadow(tmp_path):
-    """A tests/backend/__init__.py — a real package name — must be flagged."""
+    """A tests/agent/__init__.py — a real package name — must be flagged."""
     fake_tests = tmp_path / "tests"
-    (fake_tests / "backend").mkdir(parents=True)
-    (fake_tests / "backend" / "__init__.py").touch()
+    (fake_tests / "agent").mkdir(parents=True)
+    (fake_tests / "agent" / "__init__.py").touch()
     (fake_tests / "journey").mkdir()
     (fake_tests / "journey" / "__init__.py").touch()  # harmless name, must NOT be flagged
 
     hits = CONFTEST._shadowing_init_files(fake_tests)
-    assert [p.parent.name for p in hits] == ["backend"]
+    assert [p.parent.name for p in hits] == ["agent"]
 
 
 def test_the_checker_ignores_non_shadowing_names(tmp_path):

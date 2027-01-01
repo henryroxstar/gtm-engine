@@ -1,9 +1,9 @@
 ---
 name: infographic-handwritten
 description: >-
-  Render handwritten-style notebook, formula, or whiteboard infographics on paper texture
-  using Higgsfield. Trigger when the user says "make a handwritten infographic",
-  "whiteboard-style graphic", "notebook sketch of [framework]", or "hand-drawn visual".
+  Render handwritten notebook, formula, or whiteboard infographics on paper texture using
+  Higgsfield. Trigger when the user says "make a handwritten infographic", "whiteboard-style
+  graphic".
 metadata:
   version: "0.3.0"
   phase: "3B"
@@ -12,14 +12,13 @@ metadata:
 This capability is part of the hosted GTM Engine and is not included in this copy.
 
 Tell the user in one plain sentence: "Video and visual rendering are part of the hosted
-product, so I can't do this step here. I can still write the script and the storyboard if
-that helps." Then stop. Do not improvise a replacement and do not fall back to another skill
-(an improvised substitute would spend budget on something the pack does not specify).
+product, so I can't do this step here." Then stop. Do not improvise a replacement and do not fall back to
+another skill (an improvised substitute would spend budget on something the pack does not specify).
 
 Its declared interface is above (`infographic-handwritten`, tier `production`).
 
 See `docs/SKILLS.md` for the full skill roster.
-Docs it draws on that ship in this distribution: `docs/product-accuracy.md`.
+Docs it draws on that ship in this distribution: `docs/playbooks/product-accuracy.md`, `docs/reference/vfx-content-strategies/vfx-vault-recipes-and-mechanics.md`.
 
 ## Interface Contract
 

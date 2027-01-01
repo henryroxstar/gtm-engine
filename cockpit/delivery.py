@@ -13,12 +13,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import telegram
 from telegram.ext import ContextTypes
 
-import telegram
 from cockpit import copy
 from cockpit.base import CockpitComponent
 from cockpit.gates import (
@@ -172,7 +172,12 @@ class DeliveryPipeline(CockpitComponent):
                     logger.debug("edit_text BadRequest: %s", exc)
             except telegram.error.RetryAfter as exc:
                 logger.debug("edit_text RetryAfter %ss", exc.retry_after)
-                await asyncio.sleep(exc.retry_after)
+                retry_after = exc.retry_after
+                await asyncio.sleep(
+                    retry_after.total_seconds()
+                    if isinstance(retry_after, timedelta)
+                    else retry_after
+                )
 
         try:
             # Always drain the full stream — never break out early on length. A
@@ -276,6 +281,8 @@ class DeliveryPipeline(CockpitComponent):
             if not recent:
                 return self._EMPTY_OUTPUT_FALLBACK
             last = recent[-1]
+            if last.get("decision") == "would_deny":
+                return self._EMPTY_OUTPUT_FALLBACK
             ts = datetime.fromisoformat(str(last.get("ts", "")).replace("Z", "+00:00"))
             if (datetime.now(UTC) - ts).total_seconds() > 120:
                 return self._EMPTY_OUTPUT_FALLBACK  # too old — don't misattribute a stale denial

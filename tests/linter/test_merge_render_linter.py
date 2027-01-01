@@ -12,7 +12,8 @@ Each defect class below is a value that was actually in ``ready-to-load.csv`` th
 from __future__ import annotations
 
 import pytest
-from outreach import (
+
+from gtm_core.linters.outreach import (
     DEFAULT_FIELD_LABELS,
     RULES_VERSION,
     Touch,

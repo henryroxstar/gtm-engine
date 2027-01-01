@@ -18,6 +18,7 @@ Shape (paths are relative to the folder holding ``film.json``)::
         "turns": [["narrator", "What is said, in its TRUE spelling."]],
         "caption": "optional; defaults to the spoken text; null = no caption",
         "pause_after_s": 0.0,
+        "voice_prep": {"phone": true},
         "source": "takes/s01.mp4", "offset_s": 0.0, "avail_s": 5.0, "conform": false,
         "graphic": {...one Mission Control scene...} | "graphic_doc": "path/to/x.mc.json",
         "split": {"left": "...", "right": "...", "left_x_frac": 0.5, "right_x_frac": 0.5},

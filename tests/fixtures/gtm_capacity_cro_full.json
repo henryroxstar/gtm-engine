@@ -1,0 +1,55 @@
+{
+  "label": "Harborline APAC Annual Territory & Quota Plan",
+  "plan_year": 2026,
+  "target_arr": 1200000,
+  "acv": 100000,
+  "sales_cycle_months": 6,
+  "win_rate": 0.25,
+  "yields": {
+    "meeting_to_sql": 0.4,
+    "touches_per_first_meeting": 20,
+    "source": "funnel-yields.toml (observed Q1-Q3)"
+  },
+  "cascade": {
+    "tam_accounts": 500,
+    "explicit_fit_sam_accounts": 120,
+    "priority_wedge_sam_accounts": 45,
+    "wedge_label": "Regulated Payment Processors Sub-SAM"
+  },
+  "pod": {
+    "closers": 2,
+    "deals_per_closer_year": 8,
+    "pov_required": true,
+    "pov_leads": 1,
+    "povs_per_lead_year": 16,
+    "pov_to_close_rate": 0.5
+  },
+  "pnl": {
+    "payroll_annual": 420000,
+    "tools_annual": 36000,
+    "events_annual": 24000,
+    "net_burn_annual": 600000
+  },
+  "tier1_cap_per_closer": 12,
+  "macro_weight": 0.5,
+  "markets": [
+    {
+      "name": "Singapore",
+      "macro_score": 88,
+      "micro_intent_score": 82,
+      "addressable_accounts": 18
+    },
+    {
+      "name": "Australia",
+      "macro_score": 76,
+      "micro_intent_score": 74,
+      "addressable_accounts": 22
+    },
+    {
+      "name": "Japan",
+      "macro_score": 60,
+      "micro_intent_score": 48,
+      "addressable_accounts": 30
+    }
+  ]
+}

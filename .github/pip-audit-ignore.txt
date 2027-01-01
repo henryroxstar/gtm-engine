@@ -1,0 +1,24 @@
+# pip-audit triage list (NIST RA-5 / OWASP ASI04)
+#
+# The pip-audit CI job (.github/workflows/static-analysis.yml) fails on ANY known CVE in the
+# packages `uv sync --frozen` installs: the base set every image is built from. No WARN-only
+# lane. It does NOT audit the `dev` and `lint` extras. Dependabot does, because it reads all of
+# uv.lock, so a Dependabot alert on a package only an extra installs is not a pip-audit finding:
+# a line for it here suppresses nothing and still fails the job on its expiry date (this
+# happened: CVE-2026-114603, added 2026-10-24, removed 2026-11-16). Settle that alert where it
+# was raised instead.
+#
+# To accept a *specific, understood* CVE that pip-audit itself reports (e.g. no fix
+# is available yet, or the vulnerable code path is never reached in this repo's usage), add one
+# line here instead of editing the workflow. Do not add a blanket/package-wide skip.
+#
+# Format (whitespace-separated, reason is free text to end of line):
+#   <CVE-or-GHSA-id>  <expires:YYYY-MM-DD>  <reason>
+#
+# `expires` is mandatory and enforced: once passed, the CI job fails loudly and re-triage is
+# required (bump the date after re-confirming, or drop the line once the dependency is fixed).
+# This is what keeps an accepted CVE from turning into a silent, permanent suppression.
+#
+# Every other CVE pip-audit has found so far was fixed in the lockfile instead (for example
+# 2026-07-25: pypdf, click). Add a line here only when a fix genuinely isn't available yet.
+CVE-2026-137940  2027-01-16  Pillow ImageMath int divide/modulo by -1 can crash the process; nothing here or in our dependencies uses ImageMath. Fixed upstream for 13.1.0 (due 2027-01-02): upgrade, then drop this line.

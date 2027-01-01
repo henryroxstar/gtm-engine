@@ -1,10 +1,8 @@
 ---
 name: crm-hygiene-check
 description: >-
-  Perform a read-only audit of CRM opportunities to flag missing MEDDPICC fields, stale close
-  dates, inactive stages, and output a clean rep nudge list. Trigger when the user says "check
-  CRM hygiene", "audit pipeline cleanliness", "find stale deals in CRM", or "CRM hygiene
-  check".
+  Audit CRM opportunities for missing MEDDPICC fields, stale close dates, and inactive stages.
+  Trigger when the user says "check CRM hygiene", "audit pipeline cleanliness".
 metadata:
   version: "0.1.0"
   phase: "3D"

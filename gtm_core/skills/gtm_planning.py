@@ -12,9 +12,9 @@ from .base import GTMSkill
 SKILL = GTMSkill(
     name="gtm-planning",
     capability_tier=Tier.CORE,
-    version="0.4.0",
+    version="0.5.0",
     phase="4",
     description=(
-        'Build or refresh a quarterly GTM plan with target segments, ICP weighting, and motion milestones for the active market. Trigger when the user says "build my quarterly plan", "refresh my GTM plan", "what\'s my focus this quarter", "plan my quarter", "write the plan for Q[N]", or "help me plan my GTM motion".'
+        'Build or refresh a quarterly GTM plan or annual territory, capacity, and quota plan. Not for campaigns. Trigger when the user says "plan my quarter", "annual territory plan".'
     ),
 )

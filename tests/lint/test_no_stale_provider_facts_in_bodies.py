@@ -99,7 +99,12 @@ def test_video_router_body_and_manifest_describe_the_same_lanes() -> None:
     # The ROUTABLE lanes, from the module that owns the lane matrix — not every graph file in the
     # pack. `cross-modal-campaign` is a CALLER of this skill, not a lane it offers, and counting
     # it would make the test fail for naming the caller correctly.
-    from gtm_core.video_preflight import LANE_REQUIREMENTS
+    try:
+        from gtm_core.video_preflight import LANE_REQUIREMENTS
+    except ImportError:
+        import pytest
+
+        pytest.skip("gtm_core.video_preflight is withheld from the OSS carve")
 
     lanes = set(LANE_REQUIREMENTS)
     in_body = {g for g in lanes if g in body}

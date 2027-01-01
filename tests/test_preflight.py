@@ -91,3 +91,39 @@ class TestApolloPaywall:
         )
         assert v["capabilities"]["contacts"]["via"] == "web"
         assert v["proceed"] is False
+
+
+class TestNotLoadedInThisStage:
+    """Client issue #415: a pack's prospect step loads rocketreach/apollo/firecrawl and the
+    sequencer only arrives in a later step, yet the preflight reported `sequencing` absent."""
+
+    PROSPECT_STEP = ["rocketreach", "apollo", "firecrawl"]
+
+    def test_a_capability_whose_providers_are_not_loaded_in_this_stage_is_reported_as_such(self):
+        v = adjudicate(
+            {"rocketreach": "ok", "saleshandy": "absent"},
+            ["contacts", "sequencing"],
+            stage_servers=self.PROSPECT_STEP,
+        )
+        assert v["capabilities"]["sequencing"]["status"] == "not_in_stage"
+        assert "sequencing" not in v["blocking"] and "sequencing" not in v["degraded"]
+        assert "later step" in v["capabilities"]["sequencing"]["note"]
+        assert v["capabilities"]["contacts"]["via"] == "rocketreach"
+        assert v["proceed"] is True
+
+    def test_a_capability_with_a_web_floor_is_always_in_the_stage(self):
+        """Web is always loaded, so tenant discovery (no Vibe, no RocketReach) stays a degraded web
+        run, never 'used in a later step'."""
+        v = adjudicate(
+            {"rocketreach": "absent"},
+            ["discovery"],
+            stage_servers=self.PROSPECT_STEP,
+            workspace_mode=True,
+        )
+        assert v["capabilities"]["discovery"].get("status") != "not_in_stage"
+        assert "discovery" in v["degraded"]
+
+    def test_without_stage_servers_behaviour_is_unchanged(self):
+        v = adjudicate({"rocketreach": "ok", "saleshandy": "absent"}, ["contacts", "sequencing"])
+        assert v["capabilities"]["sequencing"].get("status") != "not_in_stage"
+        assert "sequencing" in v["blocking"]

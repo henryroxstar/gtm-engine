@@ -17,6 +17,7 @@ SKILL = GTMSkill(
     version="0.8.0",
     phase="6",
     description=(
-        'Single front-door orchestrator for all video creation and clipping: analyzes requirements, existing footage, and engine readiness to route into the optimal production lane. Trigger when the user says "make a video", "create a video", "turn this into a short", "I want a reel", "make a demo clip", "clip my video", "repurpose this recording", "make a product film", or "which video lane should I use".'
+        'Route any video request to the right production lane based on footage and goals. Trigger when the user says "make a video", "I want a reel", "clip my video", "make a demo clip".'
     ),
+    latency_class="instant",
 )

@@ -248,8 +248,12 @@ def _rules(lines: list[str]) -> set[str]:
 #: and `verdict_refusals` findings are extended onto `a.errors`/`a.warnings` verbatim, so
 #: a rule emitted there is a rule this gate emits.
 _EMITTING_MODULES = (
-    "gtm_core/account_integrity.py",
-    "gtm_core/signal_record.py",
+    # PI-R4.1 Batch 6.5: account_integrity.py became a package; the directory stands for every
+    # submodule (expanded below), so the enumeration covers the same code, now split.
+    "gtm_core/account_integrity",
+    # PI-R4.1 Batch 6.10a: signal_record.py became a package; the directory stands for every
+    # submodule (expanded below), so the enumeration covers the same code, now split.
+    "gtm_core/signal_record",
     "gtm_core/verdict_refusals.py",
     "gtm_core/account_relation_gate.py",
 )
@@ -272,26 +276,29 @@ def _emittable_rules() -> set[str]:
     """
     found: set[str] = set()
     for rel in _EMITTING_MODULES:
-        tree = ast.parse((ROOT / rel).read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            head = None
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                head = node.value
-            elif isinstance(node, ast.JoinedStr) and node.values:
-                first = node.values[0]
-                if isinstance(first, ast.Constant) and isinstance(first.value, str):
-                    head = first.value
-            if head and (m := _RULE_HEAD.match(head)):
-                found.add(m.group(1))
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "Finding"
-                and len(node.args) >= 3
-                and isinstance(node.args[2], ast.Constant)
-                and isinstance(node.args[2].value, str)
-            ):
-                found.add(node.args[2].value)
+        base = ROOT / rel
+        files = sorted(base.glob("*.py")) if base.is_dir() else [base]
+        for path in files:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                head = None
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    head = node.value
+                elif isinstance(node, ast.JoinedStr) and node.values:
+                    first = node.values[0]
+                    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                        head = first.value
+                if head and (m := _RULE_HEAD.match(head)):
+                    found.add(m.group(1))
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "Finding"
+                    and len(node.args) >= 3
+                    and isinstance(node.args[2], ast.Constant)
+                    and isinstance(node.args[2].value, str)
+                ):
+                    found.add(node.args[2].value)
     return found
 
 

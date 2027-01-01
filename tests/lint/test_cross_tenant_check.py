@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location(
     "cross_tenant_check", ROOT / "tests/lint/cross_tenant_check.py"
 )
+assert _spec and _spec.loader
 ctc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ctc)
 

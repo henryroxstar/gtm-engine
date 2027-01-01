@@ -1,13 +1,13 @@
 ---
 name: community-signal-analysis
 description: >-
-  Analyze community social-listening feeds from Syften to track share-of-voice, signal
-  momentum, and render an HTML dashboard. Trigger when the user says "community signal",
-  "social listening", "run the Syften analysis", "what is the community saying", "check the
-  listening feed", or "tune my Syften filters".
+  Analyze Syften community-listening feeds for share-of-voice, momentum, and HTML dashboards.
+  Trigger when the user says "community signal", "social listening", "run the Syften
+  analysis".
 metadata:
   version: "0.2.0"
   capability_tier: core
+  recommended_effort: low
 ---
 # Community Signal Analysis
 

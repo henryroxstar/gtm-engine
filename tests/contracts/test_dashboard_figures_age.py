@@ -213,7 +213,7 @@ def test_every_undated_strip_names_one_command_that_parses(tmp_path, stats):
     from gtm_core.email_campaign_dashboard.cli import _cli
 
     with pytest.raises(SystemExit) as exc:
-        _cli(quoted.split()[3:] + ["--help"])
+        _cli([*quoted.split()[3:], "--help"])
     assert exc.value.code == 0
 
 

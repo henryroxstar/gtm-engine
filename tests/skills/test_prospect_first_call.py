@@ -93,3 +93,19 @@ def test_the_linter_pack_command_carries_the_product_wherever_it_is_cited():
         for m in re.finditer(r"outreach_linter\.py\s+pack\b", text):
             window = text[m.start() : m.start() + 400]
             assert "--product" in window, f"{skill}: `outreach_linter pack` cited without --product"
+
+
+def test_preflight_example_does_not_hardcode_rocketreach_absent():
+    """Step 2 preflight names the built-in ``rocketreach_account`` tool and does not bias the model
+    with a hardcoded ``"rocketreach":"absent"`` status string in its example command."""
+    assert "rocketreach_account" in TEXT
+    assert '{"vibe":"ok","rocketreach":"absent"' not in TEXT
+
+
+def test_skill_calls_the_exclude_set_cli():
+    """The 60-day exclude set is built by code (`gtm_core.exclude_set`), not by the model globbing
+    `prospects-*` files — which could never see a second product's exports or an archived one."""
+    assert "uv run python -m gtm_core.exclude_set --profile <active>" in TEXT
+    assert "from prior run files in that folder" not in TEXT
+    assert "`prospects-*.md`, `prospects-*-hubspot.csv`" not in TEXT
+    assert "disqualified|replied|do-not-contact|closed-lost" in TEXT  # the vocabulary pointer stays

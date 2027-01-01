@@ -22,16 +22,19 @@ variant = "planning"
 id = "gtm-plan"
 model_role = "brain_plan"
 skill = "gtm-planning"
+mcp_servers = ["firecrawl", "news", "web_extract"]
 prompt = "Run the gtm-planning skill to build or refresh the quarterly GTM plan for the active profile's market."
 
 [[nodes]]
 id = "account-plan"
 model_role = "brain_plan"
 skill = "account-plan"
+mcp_servers = ["firecrawl", "rocketreach", "apollo", "web_extract"]
 prompt = "Run the account-plan skill to build a strategic account plan for the target company under discussion."
 
 [[nodes]]
 id = "event-plan"
 model_role = "brain_plan"
 skill = "events-tracker"
+mcp_servers = ["firecrawl", "google", "web_extract"]
 prompt = "Run the events-tracker skill: scan conferences/meetups in the active profile's category and cost them against the profile's travel policy (skip the cost step if no travel policy is set)."

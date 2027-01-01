@@ -47,15 +47,17 @@ from __future__ import annotations
 
 import glob
 import os
+import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..page_inputs_guard import LINK_FIX
 from ..page_inputs_io import load_inventory, printable
-from ..paths import _safe_segment
-from .config import PAGE_NAME
-from .scope import MODES, resolve
+from ..paths import _safe_segment, resolve_content_root, resolve_profiles_root
+from ..prospects_consolidate import _prospects_dir
+from .config import PAGE_NAME, dashboard_path
+from .scope import MODES, Scope, resolve
 
 #: Pages beside the rollup that are NOT pages: the redirect stubs `render_dashboard` writes for
 #: the two retired filenames. They carry no numbers and no inventory by design, so convicting
@@ -334,3 +336,32 @@ def cannot_refresh(f: Found, profile: str) -> str:
         CORRUPT: f"{inv} could not be read ({f.why})",
     }.get(f.kind, f"{inv} {f.why}")
     return f"{why} — {rerender}, or delete it"
+
+
+def page_path(profile: str, content_root: Path | None, sc: Scope) -> Path:
+    """Where a scope's page lives. One place, so the renderer and ``--check-fresh``
+    cannot disagree about which file the check is checking."""
+    if sc.stem is None:
+        return dashboard_path(profile, content_root)
+    stem = safe_stem(sc.stem)  # a `/` or `..` in a slug would write above the profile
+    return _prospects_dir(profile, content_root).parent / f"campaign-{stem}.html"
+
+
+def _mode(scope: str | None, campaign: str | None, campaigns: list[dict]) -> str:
+    """The scope mode to resolve."""
+    mode = scope or ("campaign" if campaign else "all")
+    if mode == "open" and not any(c.get("slug") for c in campaigns):
+        print("no campaign manifest yet — showing everything (--scope all)", file=sys.stderr)
+        return "all"
+    return mode
+
+
+def _validate_profile(
+    profile: str,
+    profiles_root: Path | None = None,
+    content_root: Path | None = None,
+) -> None:
+    p_root = profiles_root if profiles_root is not None else resolve_profiles_root()
+    c_root = content_root if content_root is not None else resolve_content_root()
+    if not (p_root / profile).is_dir() and not (c_root / profile).is_dir():
+        raise FileNotFoundError(f"Profile {profile!r} does not exist in {p_root}")

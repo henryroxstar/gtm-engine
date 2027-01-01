@@ -9,18 +9,18 @@ metadata:
   version: "0.7.0"
   phase: "3B"
   capability_tier: production
+  local_visibility: pack_stage
 ---
 This capability is part of the hosted GTM Engine and is not included in this copy.
 
 Tell the user in one plain sentence: "Video and visual rendering are part of the hosted
-product, so I can't do this step here. I can still write the script and the storyboard if
-that helps." Then stop. Do not improvise a replacement and do not fall back to another skill
-(an improvised substitute would spend budget on something the pack does not specify).
+product, so I can't do this step here." Then stop. Do not improvise a replacement and do not fall back to
+another skill (an improvised substitute would spend budget on something the pack does not specify).
 
 Its declared interface is above (`carousel-visuals`, tier `production`).
 
 See `docs/SKILLS.md` for the full skill roster.
-Docs it draws on that ship in this distribution: `docs/product-accuracy.md`.
+Docs it draws on that ship in this distribution: `docs/playbooks/product-accuracy.md`, `docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md`.
 
 ## Interface Contract
 

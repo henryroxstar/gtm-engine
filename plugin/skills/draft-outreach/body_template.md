@@ -45,8 +45,8 @@ Write first-touch and follow-up messages that sound like the colleague wrote the
 > from PROFILE.md when the company has one product); a company with a second product refuses a read that
 > drops it, so there is no profile-wide reading.
 >
-> **The same helper takes `--overlay <slug>`, and since 2026-09-23 it reaches the messaging
-> files too** (`hook-matrix.md`, `hooks.toml`, `premise-vocab.toml`) — so an experiment can
+> **The same helper takes `--overlay <slug>`, and it reaches the messaging files as well**
+> (`hook-matrix.md`, `hooks.toml`, `premise-vocab.toml`) — so an experiment can
 > vary what you say and not only who you say it to. Pass it **only** when the operator named
 > an experiment for this run, and then to every file you resolve: half an overlay is worse
 > than none, because the copy and the grid it is validated against come from different runs.
@@ -75,7 +75,7 @@ draft comes from constraints surfacing *after* the draft exists. Settle these fi
 load-bearing choice is genuinely ambiguous.
 
 1. **Seat → lead pain.** Read the recipient's title, then take the lead pain and the gain from the
-   seat's own entry in `profiles/<active>/knowledge/role-vocabulary.toml` — `lead_pain`, `gain`,
+   seat's own entry in `role-vocabulary.toml` (`python -m gtm_core.resolve_knowledge role-vocabulary.toml --profile <active> [--product <slug>]`) — `lead_pain`, `gain`,
    `forbidden_pains`, `register`. That file is the **one home** for the seat→pain mapping; the
    tables that used to restate it in `voice.md`, `icp-personas.md` and `product.md` are gone. This
    is a lookup, not a judgement call. A seat's `forbidden_pains` are the pains that misfire into
@@ -208,7 +208,7 @@ load-bearing choice is genuinely ambiguous.
 
      **Mailbox signature rule:** When staging for sequencers (e.g. Saleshandy, Instantly, Smartlead) that inject native user/mailbox signatures, sequence specs and row bodies must end directly on the last sentence (the low-friction CTA question) — do not append trailing sign-off lines (like `Regards, Henry`) in sequence specs or CSV rows to prevent duplicate sign-offs. For standalone 1:1 manual drafts where no sequencer signature is active, conclude with `Regards` on its own line followed by the sender's bare first name.
      Plain text: no images, attachments or calendar links; ≤1 untracked link; never a time-ask.
-     **Retired 2026-09-04 and now failing:** "Happy to …", "I can / I could …", "Hi there,"
+     **Retired phrasings (the linter fails them):** "Happy to …", "I can / I could …", "Hi there,"
      (use `Hi team,` for a role inbox), "My hunch/read/bet:", "Tell me if this is already
      handled". The authoritative list is `voice-rules.toml` `[hedge].retired` and
      `[sign_off].banned`, plus the stem files those `[bans]` pointers name — read them there, not
@@ -220,6 +220,26 @@ load-bearing choice is genuinely ambiguous.
       - **Fit = 0 (Do Not Pitch / None):** soft reframe or close the loop, single-touch only.
       Touch 3 (+5 days, same thread) adds a different-angle insight on the same signal — a good place to answer, complementary-first, the one objection that persona's archetype is likeliest to raise (from `knowledge/adversary-testing/objection-digest.md`): credit the control they already run, then locate the boundary gap, never trash their stack; touch 4 (+7–10 days, **new thread** + new subject from the 4-type rotation) tries a different angle or persona, then park. Every touch adds something new — never "just checking in", never repeat the original. Once they reply, flip the CTA to a **specific** time proposal. Preserves the standard 4-touch cadence; do not expand into 45-day cadences.
 5. **Apply the persona adjustment** (voice.md): CEO → deal risk; CTO → build-vs-buy; CISO → audit/regulatory exposure (name the regulator; time to a trigger — they respond to insight, not demos); Head of AI Platform → architecture fit; platform/security engineer → lead with the technical gap and give the artifact early (the reachable buyer when execs go quiet).
+
+### Opener discipline — strip the throat-clearing
+
+Before presenting any email or DM, rewrite the first sentence with the weak-to-strong move from the
+VFX reference pack: [`viral-video-bootcamp-playbook.md`](../../../docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md)
+section 5.1 (Weak-to-Strong Hook Rewriter Patterns) and [`viral-hook-bank.md`](../../../docs/reference/vfx-content-strategies/viral-hook-bank.md)
+section 6 (the CTA formulas, where 6.1 formula 4 offers the free resource first and asks second).
+The pack was written for short video, so borrow the mechanic, not the wording.
+
+- **Cut** greetings-as-filler, self-introduction, "hope you're well", "I wanted to", "quick
+  question", and any compliment-then-pivot. The first sentence names the reader's situation (their
+  signal, in their words) or the specific cost of leaving it alone.
+- **Give first.** Sentence one or two hands over something usable (the observation, the one-page
+  crosswalk, the diagram) before any ask. One ask per message: never a resource offer and a meeting
+  request together.
+- **No stock antithesis in the opener.** "It's not X, it's Y" and "you're not X, you're just Y"
+  are banned in the opener (and everywhere else in the draft). The pack's section 5.1 first example
+  uses that shape, so take its move (name the reader's real situation, not yours) and leave the shape.
+  The shared detector is `gtm_core/antithesis.py`, and the publish-time linter enforces the same
+  patterns, so a draft that passes here is not refused later.
 
 ### The pack's front block (machine-read — six lines, at column 0)
 
@@ -319,7 +339,7 @@ being 48% shared boilerplate with unhedged claims dossiers contradicted. These g
    by shape then vertical (`case-studies.md` selection map) and phrase it as the seat's gain — and
    only with a `measured` figure behind any number in it.
 5. **Gift CTA offers one artifact the profile can actually produce** — the list lives in
-   `profiles/<active>/knowledge/gift-artifacts.txt`. The rule that read that file retired on
+   `gift-artifacts.txt` (`python -m gtm_core.resolve_knowledge gift-artifacts.txt --profile <active> [--product <slug>]`). The rule that read that file retired on
    2026-09-24 into the quality card's `claim_within_status` question, which the **operator's
    labeling sheet** asks and the **judge deliberately does not** (`gtm_core/messaging/card.py`
    keeps it off `JUDGE_QUESTIONS`: the judge reads a rendered body, never the registry, so it
@@ -339,7 +359,7 @@ being 48% shared boilerplate with unhedged claims dossiers contradicted. These g
    deterministic linter with **zero errors** before it is presented as sendable:
 
    ```bash
-   uv run python3 tests/linter/outreach_linter.py pack <pack.md> \
+   uv run python -m gtm_core.outreach_lint pack <pack.md> \
      --profile <active> [--product <slug>] \
      --ban-file profiles/<active>/knowledge/voice-bans.txt \
      --case-study-file profiles/<active>/knowledge/outreach-case-studies.txt \
@@ -356,7 +376,7 @@ being 48% shared boilerplate with unhedged claims dossiers contradicted. These g
    and 46 identical hedges once shipped past a per-file-clean gate:
 
    ```bash
-   uv run python3 tests/linter/outreach_linter.py pack --batch "content/<active>/accounts/*/email-*-<date>.md" \
+   uv run python -m gtm_core.outreach_lint pack --batch "content/<active>/accounts/*/email-*-<date>.md" \
      --profile <active> [--product <slug>] \
      --shared-phrase-file profiles/<active>/knowledge/shared-phrases.txt \
      --signoff "<the sending colleague's real first name>"
@@ -379,7 +399,7 @@ being 48% shared boilerplate with unhedged claims dossiers contradicted. These g
 
 - **Purpose scorecard (fill it, show it, before presenting).** The bullets below prove the draft is
   well-voiced and honest; they do **not** prove it earns a reply. Grade every draft against the six
-  social-selling goals in `docs/purpose-scorecard.md` §2 —
+  social-selling goals in `docs/playbooks/purpose-scorecard.md` §2 —
   relationship, further the conversation (here: does the one ask open one?), warm the lead, best
   practice, indirectly sell (here: the gift bundle carries the product — is the seam felt?), excite
   (lever only) — each with a one-line basis, shown above the draft. **Any ❌, or a weak load-bearing
@@ -387,7 +407,7 @@ being 48% shared boilerplate with unhedged claims dossiers contradicted. These g
 - Email greets the person by first name (`Hi <name>,`) — then sentence one is the signal, never throat-clearing.
 - Opens on their signal, not a compliment or generic market line. **The credit clause is optional and off by default** (voice.md → *Warmth comes from the research, not a compliment*); an opener that grades the reader fails.
 - A gap that guesses about their setup is hedged inside that sentence with a cue from `voice-rules.toml` `[hedge].cues` (one per email, no separate hedge line) — never asserted as fact about an environment you can't see, and **claims the CATEGORY, not their build** (voice.md → *Claim the category, not their build*): "platforms in that position often…", not "your approval record lives in X".
-- **Signal, problem, one ask is a complete email** (voice.md → *The five slots*): those three jobs are required, and for builder/founder seats the three-job email is usually the better one. Credit, stakes and the frontier point are earned additions — **take at most two of the three**, and only where this account's dossier supports them. An invented stake reads worse than an absent one, and piling arguments inside the tenant's word ceiling is what makes a draft read as a brochure. (Until 2026-09-04 all of them were mandatory; the correction is that mandatory ≠ good, not that the optional additions are wrong — they still earn the reply when they are real.)
+- **Signal, problem, one ask is a complete email** (voice.md → *The five slots*): those three jobs are required, and for builder/founder seats the three-job email is usually the better one. Credit, stakes and the frontier point are earned additions — **take at most two of the three**, and only where this account's dossier supports them. An invented stake reads worse than an absent one, and piling arguments inside the tenant's word ceiling is what makes a draft read as a brochure.
 - **Every slot points at its source.** Before presenting, walk the five slots and name the id each one came from — the angle, the claim, the seat, the hedge cue, the proof. A slot you cannot source is a slot you cut (`slot-attribution`).
 - **Nothing explains the reader's own field back to them.** Defining their vocabulary, or restating their own certification/product and then spelling out what it means, reads as teaching an expert their basics. The tell is the cadence *"here's what that really means: …"*. Cut the explanatory tail and trust them to hold the mechanism.
 - **Red-team the strongest claim from that exact seat**: could this CISO/CTO/CEO rebut it in one line? Kill or bound anything they could. Prefer the bounded claim ("very few can enforce this beyond their own trust boundary") to the absolute ("nobody has solved this") — bounded is harder to rebut and points at the seam.
@@ -397,7 +417,7 @@ being 48% shared boilerplate with unhedged claims dossiers contradicted. These g
 - Greeting is `Hi <first name>,` on its own line; sign-off is the bare first name on its own line. No em dashes anywhere in the body.
 - First-touch email is plain text: no images, screenshots, or attachments; ≤1 untracked link. A pack with no attachment says so (`Attach: none`) rather than omitting the field.
 - No product pitch or feature list in the first touch — the bundle carries the product.
-- No banned fluff words (excited/thrilled/reach out/touch base/synergy/leverage-verb/circle back/…) and no AI tells — passes `docs/prose-craft.md` (no em dash, no "not X, it's Y") — and no category labels ("AI", "platform") as pitch language — name the problem.
+- No banned fluff words (excited/thrilled/reach out/touch base/synergy/leverage-verb/circle back/…) and no AI tells — passes `docs/playbooks/prose-craft.md` (no em dash, no "not X, it's Y") — and no category labels ("AI", "platform") as pitch language — name the problem.
 - One technical term max in a first touch.
 - Case study named with a concrete outcome (cut first if over length).
 - Signed with the PROFILE signature.
@@ -408,7 +428,7 @@ being 48% shared boilerplate with unhedged claims dossiers contradicted. These g
 into a mail client by a human, so there is no sequencer appending anything: whatever the sender's
 client signature holds is the whole of the footer. When you hand the pack over, state in one line
 that before sending they must confirm their sending signature carries the **company legal name + a
-valid physical postal address**, and that the pack's one-line opt-out (`docs/email-optimization.md`
+valid physical postal address**, and that the pack's one-line opt-out (`docs/playbooks/email-optimization.md`
 §10 template E — e.g. *"If this isn't relevant, just reply 'stop' and I won't follow up."*) is present
 in the sent mail. Also check the recipient's country is inside the profile's `target_markets` — a
 hand-sent email is subject to the same rules as a sequenced one. Any "stop" reply goes to the DNC
@@ -423,7 +443,8 @@ python -m gtm_core.outreach_log build --profile <active>
 
 ## Guardrails
 
-- **Product-accuracy discipline** — a capability claim's status is the one recorded in the tenant's `knowledge/claims.toml` (`verified` / `conditional` / `design-target`), and only `verified` may be drafted from. Never imply a `design-target` capability as live, and verify cited external facts before they ship: `docs/product-accuracy.md`.
+- **Final Plain-English / Anti-AI-Tell Scrub:** Before presenting any draft pack, run a final editorial scrub against `docs/playbooks/prose-craft.md` and `voice-bans.txt` — remove AI tells, inflated verbs, and boilerplate openings without altering slot structure or compliance footers.
+- **Product-accuracy discipline** — a capability claim's status is the one recorded in the tenant's `knowledge/claims.toml` (`verified` / `conditional` / `design-target`), and only `verified` may be drafted from. Never imply a `design-target` capability as live, and verify cited external facts before they ship: `docs/playbooks/product-accuracy.md`.
 - **Never auto-send.** These are drafts for human review.
 - **Never invent a signal, quote, or metric.** If the real signal is thin, say so and offer to dig for a stronger one rather than fabricate.
 - **Voice first:** if a draft can't both fit the voice and stay honest, fix the message, don't bend the voice.

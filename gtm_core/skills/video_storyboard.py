@@ -17,6 +17,9 @@ SKILL = GTMSkill(
     version="0.9.0",
     phase="6",
     description=(
-        'Storyboard gate stage of the video pipeline (routed via video-router): generates operator-reviewable storyboard hero stills, composite preview cards, and reference frame compositions before video render spend. Trigger when the user says "storyboard this script", "show me video frames before render", "preview shot composition", or as the storyboard stage of the video pack.'
+        "Generate operator-reviewable storyboard hero stills and previews before video render "
+        'spend. Trigger when the user says "storyboard this script", "show me video frames '
+        'before render", or "preview shot composition".'
     ),
+    local_visibility="pack_stage",
 )

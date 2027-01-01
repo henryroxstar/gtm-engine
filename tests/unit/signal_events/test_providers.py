@@ -89,6 +89,7 @@ def test_build_ats_query():
 
 
 def test_parse_ats_serp_item_valid():
+    ref_today = datetime.date(2026, 10, 5)
     raw_hit = {
         "title": "Staff AI Architect at Acme Financial | Greenhouse",
         "url": "https://example.com/acme/jobs/101",
@@ -97,7 +98,9 @@ def test_parse_ats_serp_item_valid():
             "and solve tool-calling delegation security."
         ),
     }
-    event = parse_ats_serp_item(raw_hit, matched_token="LangGraph", event_date="2026-10-04")
+    event = parse_ats_serp_item(
+        raw_hit, matched_token="LangGraph", event_date="2026-10-04", today=ref_today
+    )
     assert event is not None
     assert isinstance(event, BusinessEvent)
     assert event.company_name == "Acme Financial"
@@ -110,14 +113,21 @@ def test_parse_ats_serp_item_valid():
         "url": "https://example.com/acme/jobs/102",
         "snippet": "Building production agent workflows.",
     }
-    event_fw = parse_ats_serp_item(hit_title_fw, matched_token="CrewAI", event_date="2026-10-04")
+    event_fw = parse_ats_serp_item(
+        hit_title_fw, matched_token="CrewAI", event_date="2026-10-04", today=ref_today
+    )
     assert event_fw is not None
     assert "LangGraph" in event_fw.meta["frameworks"]
 
 
 def test_parse_ats_serp_item_none_fields():
     hit = {"title": "AI Role at Acme Financial", "snippet": None, "url": None}
-    event = parse_ats_serp_item(hit, matched_token="LangGraph", event_date="2026-10-04")
+    event = parse_ats_serp_item(
+        hit,
+        matched_token="LangGraph",
+        event_date="2026-10-04",
+        today=datetime.date(2026, 10, 5),
+    )
     assert event is not None
     assert event.company_name == "Acme Financial"
     assert event.snippet == ""
@@ -130,7 +140,15 @@ def test_parse_ats_serp_item_drops_agency():
         "url": "https://example.com/apex/jobs/102",
         "snippet": "Our client is an enterprise bank hiring through our staffing agency.",
     }
-    assert parse_ats_serp_item(raw_hit, matched_token="LangGraph", event_date="2026-10-04") is None
+    assert (
+        parse_ats_serp_item(
+            raw_hit,
+            matched_token="LangGraph",
+            event_date="2026-10-04",
+            today=datetime.date(2026, 10, 5),
+        )
+        is None
+    )
 
 
 def test_fallback_dispatcher(monkeypatch):

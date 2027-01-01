@@ -1,0 +1,8 @@
+# The security seat. Its own language is in role-vocabulary.toml, seat "security".
+[lens]
+seat        = "security"
+outcome     = "One agent is switched off without stopping the others, and the record names which agent acted."
+# DRAFT: the problem line is not in the design; confirm it with the account team.
+problem     = "DRAFT: the dispatch agents share one service account into the carrier portal, so one misbehaving agent can only be stopped by revoking the account all of them use."
+beats       = ["sub-agent-deny", "booked", "stranger-deny", "direct-path"]
+lead_claims = ["least-privilege", "identity", "direct-path"]

@@ -327,11 +327,11 @@ def test_a_removal_lifted_from_the_ledger_is_lifted_from_the_list(tmp_path: Path
     nobody. A row the ledger no longer covers must come back.
     """
     from gtm_core import prospect_paths
-    from gtm_core.suppression import Suppression, append
+    from gtm_core.suppression import Suppression, record
 
     _export(tmp_path, [ROWAN])
     ledger = prospect_paths.suppression_ledger(PROFILE, tmp_path)
-    append(ledger, [Suppression(email="", reason="eval-disqualified",
+    record(ledger, [Suppression(email="", reason="eval-disqualified",
                                 company_domain="contosofreight.example")])  # fmt: skip
     pc.consolidate(PROFILE, content_root=tmp_path)
     assert _ready(tmp_path) == []

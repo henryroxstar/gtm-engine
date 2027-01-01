@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import re
 
-from ..account_folder import _squash, _strip_suffix
-from ..lane_verdicts import LANE_VERDICTS
-from ..slugify import slug
+from .account_groups import (
+    _group_of,
+    _provider_enrolled,
+    _staged_candidates,
+)
 from .aggregate import _scope_figures
 from .filters import bar_html, sub_counts
 from .forecast import drafted_to
@@ -72,98 +74,6 @@ GROUPS: tuple[tuple[str, str, str], ...] = (
         "here: these go on no sending list, and loading refuses them on every one.",
     ),
 )
-
-#: Verdicts that may enrol anywhere. A row outside this set is excluded on the ACCOUNT,
-#: which is a different fact from having no contact — one is answered by more research and
-#: the other by more spend, so the two must not merge.
-_SENDABLE = LANE_VERDICTS["generic"]
-
-
-def _staged_candidates(m: dict) -> dict[str, dict]:
-    """``email -> {sequences, admissible}`` for every row on a sequence's recipient list.
-
-    A recipient CSV is a CANDIDATE list, not an enrolment record: on the 2026-09-04
-    SG-builders sequence the CSV held 10 rows and the provider reported 4 enrolled, and
-    reading the file as enrolment put five `drop` accounts under "staged". So the file is
-    read for membership only, and a row the enrollment gate refuses is never staged.
-
-    Membership is a SET, sorted: one label per file let the last list overwrite the rest
-    (2026-09-21: a sequence read 41 admissible of 45 enrolled forwards, 0 of 45 reversed).
-    Rows are each message's ``list_rows`` (PS20 P1.6), so a campaign page sees its lists only.
-    """
-    found: dict[str, set[str]] = {}
-    for msg in m.get("messages") or []:
-        label = msg.get("sequence_id") or "a sequence"
-        for row in msg.get("list_rows") or []:
-            email = (row.get("email") or "").strip().lower()
-            if not email:
-                continue
-            entry = found.setdefault(email, set())
-            if (row.get("verdict") or "").strip() in _SENDABLE:
-                entry.add(label)
-    return {
-        email: {"sequences": tuple(sorted(seqs)), "admissible": bool(seqs)}
-        for email, seqs in found.items()
-    }
-
-
-def _provider_enrolled(m: dict) -> dict[str, int]:
-    """``sequence_id -> enrolled``, as the PROVIDER reported it — the only authority."""
-    return {
-        sq["sequence_id"]: int(sq.get("enrolled") or 0)
-        for c in (m.get("campaigns") or {}).get("campaigns") or []
-        for sq in c.get("sequences") or []
-        if sq.get("sequence_id")
-    }
-
-
-def _pack_match(company: str, packs: set[str]) -> bool:
-    """Does ``company`` own one of the folders in ``packs`` (each a real ``path.parent.name``
-    from ``sources.packs_model``)?
-
-    CLAUDE.md: "the account folder is the resolver's ... slug(company) only when it has
-    none" — an existing folder need not equal a fresh ``slug(company)``. A bare
-    ``slug(company) in packs`` check missed a pack under a folder that differs only by
-    punctuation (``quorum-io`` vs ``quorumio``) or a trailing legal suffix (``brindlecove``
-    vs ``brindlecove-limited``) — exactly the two cheap, disk-free rungs
-    ``gtm_core.account_folder`` itself resolves through before it ever has to read the
-    ledger. Reuses its own ``_squash``/``_strip_suffix`` normalisers rather than a second
-    copy of that matching rule. The ledger rung (a name unrelated by shape, tied to the
-    same account only through ``latest.json``) is NOT checked here — resolving every
-    company's folder that way means re-reading the account ledger once per account on
-    every page render, which this view cannot afford; a pack filed only under a
-    ledger-resolved alias still misses and reads as "held" rather than "pack".
-    """
-    s = slug(company)
-    if s in packs:
-        return True
-    squashed, stemmed = _squash(s), _strip_suffix(s)
-    return any(_squash(p) == squashed or _strip_suffix(p) == stemmed for p in packs)
-
-
-def _group_of(row: dict, packs: set[str], candidates: dict[str, dict]) -> str:
-    """Which group this account belongs to. First match wins, and the order is the claim.
-
-    * Enrolment outranks a pack file: on 2026-09-09 the Tier-A pack contacts were folded
-      onto the generic arc, and checking `pack` first filed them "sent by hand" while the
-      provider had them enrolled.
-    * Staged needs BOTH verdicts to admit — the recipient file's and the roster's. A file
-      written before the research pass carries a blank verdict, which the generic lane
-      admits by design; on 2026-09-21 that rendered 70 of a tenant's 107 already-dropped
-      enterprise accounts as staged. AND, not OR: a disagreement refuses.
-    """
-    cand = candidates.get(row["email"].lower())
-    if cand and cand["admissible"] and (row.get("verdict") or "") in _SENDABLE:
-        return "staged"
-    if _pack_match(row["company"], packs):
-        return "pack"
-    if row["verdict"] and row["verdict"] not in _SENDABLE:
-        return "excluded"
-    if not row["email"]:
-        return "nocontact"
-    if not row["named"]:
-        return "handsend"
-    return "held"
 
 
 def _seq_titles(m: dict) -> dict[str, str]:

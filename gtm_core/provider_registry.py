@@ -35,7 +35,7 @@ from types import SimpleNamespace
 
 _DEFAULT_REGISTRY = Path(__file__).resolve().parent / "provider_costs.toml"
 
-#: ``data`` providers may be pooled on a house account; ``identity`` providers are BYOK-mandatory
+#: ``data`` providers may be pooled on a shared account; ``identity`` providers are BYOK-mandatory
 #: (a shared sending identity shares a reputation). Absent ⇒ ``identity``: the restrictive side.
 CLASSES = ("data", "identity")
 DEFAULT_CLASS = "identity"
@@ -57,6 +57,8 @@ UNPRICED_SERVER_CLASSES = {
     "tts": "data",
     "deck": "data",
     "firecrawl": "data",
+    # keyless and unmetered (PRD-073): the platform's own read-only page extractor
+    "web_extract": "data",
     "saleshandy": "identity",
     "syften": "identity",
     "google": "identity",
@@ -89,7 +91,7 @@ class UnpricedProviderError(ProviderRegistryError):
 
 
 class PoolingRefused(ProviderRegistryError):
-    """A pooling switch for a provider that may not, or cannot, be pooled on the house account."""
+    """A pooling switch for a provider that may not, or cannot, be pooled on a shared account."""
 
     code = "provider_pooling_refused"
 
@@ -337,7 +339,10 @@ def _record_refusal(provider: str, tool: str, reason: str) -> None:
                 "source": "provider-worker",
             }
         )
-    except Exception:  # noqa: BLE001 — a ledger failure must not turn a refusal into a crash
+    except Exception as exc:  # noqa: BLE001 — a ledger failure must not turn a refusal into a crash
+        from gtm_core.observability import audit_write_failed
+
+        audit_write_failed(exc, f"provider_registry._record_refusal({provider}.{tool})")
         return
 
 

@@ -10,6 +10,8 @@ manifest's hypotheses, which are the campaign's own words and make no before/aft
 
 from __future__ import annotations
 
+from typing import TypeGuard
+
 from ..campaigns_dashboard import _hypotheses_html, _int
 from ..power import detectable_lift
 from .aggregate import (
@@ -192,7 +194,7 @@ def _outcome_tiles(m: dict, fig: dict) -> str:
     )
 
 
-def _started(own: dict | None) -> bool:
+def _started(own: dict | None) -> TypeGuard[dict]:
     """Past first contact: this campaign's own current people contacted is above 0."""
     return bool(own and own["current"] > 0)
 
@@ -459,7 +461,6 @@ def _bottom_line_banner(m: dict, fig: dict) -> str:
     """A PMF-centric bottom line banner synthesizing the strongest signal from the data."""
     if fig["contacted"][0] is None or fig["contacted"][0]["current"] == 0:
         return ""
-
     meetings = fig["meetings"][0] if fig["meetings"][0] is not None else 0
     labels = fig["labels"][0] if fig["labels"][0] is not None else {}
     interested = labels.get("interested", 0)
@@ -485,7 +486,6 @@ def _pmf_funnel(m: dict, fig: dict) -> str:
     """A visual PMF funnel mapping sales actions to learning milestones."""
     if fig["contacted"][0] is None or fig["contacted"][0]["current"] == 0:
         return ""
-
     split = fig["contacted"][0]
     contacted = split["current"] if split else 0
     replied = fig["replied"][0] if fig["replied"][0] is not None else 0

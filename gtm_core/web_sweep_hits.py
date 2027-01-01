@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import sys
 import tomllib
 from typing import Any
 
@@ -87,6 +88,65 @@ def _within_why_now_window(segment: str, hit_type: str, age_days: int) -> bool:
 
 _regex_cache: dict[tuple[str, str, str, float, float], re.Pattern] = {}
 
+#: Matches nothing. ``"|".join([])`` is ``""``, which matches EVERY string and would label every
+#: hit "ai" — and "ai" raises a hit's strength to H (:func:`_resolve_strength`).
+_MATCH_NOTHING = r"(?!)"
+
+_REGEX_SPECIALS = re.compile(r"([.^$*+?{}\[\]\\|()])")
+
+
+def _bounded(term: str) -> str:
+    r"""``\bterm\b`` where the term's edge is a word character (the shape the one-product golden
+    pins), and a not-a-word-character lookaround where it is punctuation, so "chief a.i." still
+    matches before a space."""
+    left = r"\b" if re.match(r"\w", term) else r"(?<!\w)"
+    right = r"\b" if re.search(r"\w$", term) else r"(?!\w)"
+    return f"{left}{term}{right}"
+
+
+def _read_toml(path) -> dict:
+    with open(path, "rb") as f:
+        try:
+            return tomllib.load(f)
+        except Exception as e:
+            raise ValueError(f"Failed to read {path}: {e}") from e
+
+
+# Issue #1079: either file may be absent. The template documents `web-sweep.toml` as optional (the
+# query step already falls back without it), a `[queries]`-only file passes readiness, and
+# onboarding never writes `role-vocabulary.toml` (`TEMPLATE_KNOWLEDGE_EXCLUDED`). Raising mid-run
+# cost a real run its budget. An absent file contributes NO terms rather than a built-in list:
+# "ai" grants strength H, and an absence is never permission (tests/unit/
+# test_absence_is_never_permissive.py). The tenant that writes `ai_vocabulary` gets H back.
+
+
+def _ai_terms(ws_path) -> list[str]:
+    """``ai_vocabulary`` as written (regex tokens, validated by ``ApprovalGateway``); none when
+    the file or the key is absent. A key that is present but not a list of strings raises."""
+    data = _read_toml(ws_path) if ws_path.is_file() else {}
+    if "ai_vocabulary" not in data:
+        print(
+            f"Note: no ai_vocabulary in {ws_path.name}; no hit is classified as AI-agent content "
+            "(strength stays M) until the profile defines one",
+            file=sys.stderr,
+        )
+        return []
+    terms = data["ai_vocabulary"]
+    if not isinstance(terms, list) or not all(isinstance(t, str) for t in terms):
+        raise ValueError(f"{ws_path}: ai_vocabulary must be a list of strings")
+    return [t for t in terms if t.strip()]
+
+
+def _ai_platform_cues(rv_path) -> list[str]:
+    """The ``ai-platform`` persona's cues from the profile's own file, as literal text (the
+    role vocabulary matches cues as plain substrings, so "chief a.i." means dots). None when the
+    file is absent: the built-in seat vocabulary is for seat routing, not for granting H."""
+    if not rv_path.is_file():
+        return []
+    personas = _read_toml(rv_path).get("persona", [])
+    cues = [c for p in personas if p.get("name") == "ai-platform" for c in p.get("cues", [])]
+    return [_REGEX_SPECIALS.sub(r"\\\1", c) for c in cues if c.strip()]
+
 
 def get_ai_vocab_regex(profile: str, product: str | None = None) -> re.Pattern:
     """The profile's AI-vocabulary regex, for the product the run is bound to.
@@ -95,7 +155,7 @@ def get_ai_vocab_regex(profile: str, product: str | None = None) -> re.Pattern:
     product a dropped product raises rather than returning the default product's vocabulary. The
     cache key carries the **resolved paths** as well as their mtimes: two products' files can
     share an mtime (a fresh checkout), and a key of ``(profile, mtime, mtime)`` would hand the
-    second product the first one's regex.
+    second product the first one's regex. Either file may be absent (-1.0 in the key).
     """
     scope = run_scope.require(profile, product)
     config = PathConfig.from_env()
@@ -106,41 +166,15 @@ def get_ai_vocab_regex(profile: str, product: str | None = None) -> re.Pattern:
         config.profiles_root, profile, "role-vocabulary.toml", product=scope.product
     )
 
-    if not ws_path.is_file():
-        raise FileNotFoundError(f"Missing required config file: {ws_path}")
-    if not rv_path.is_file():
-        raise FileNotFoundError(f"Missing required config file: {rv_path}")
-
-    ws_mtime = ws_path.stat().st_mtime
-    rv_mtime = rv_path.stat().st_mtime
+    ws_mtime = ws_path.stat().st_mtime if ws_path.is_file() else -1.0
+    rv_mtime = rv_path.stat().st_mtime if rv_path.is_file() else -1.0
 
     cache_key = (profile, str(ws_path), str(rv_path), ws_mtime, rv_mtime)
     if cache_key in _regex_cache:
         return _regex_cache[cache_key]
 
-    with open(ws_path, "rb") as f:
-        try:
-            ws_data = tomllib.load(f)
-        except Exception as e:
-            raise ValueError(f"Failed to read {ws_path}: {e}") from e
-
-    with open(rv_path, "rb") as f:
-        try:
-            rv_data = tomllib.load(f)
-        except Exception as e:
-            raise ValueError(f"Failed to read {rv_path}: {e}") from e
-
-    if "ai_vocabulary" not in ws_data:
-        raise ValueError("web-sweep.toml missing 'ai_vocabulary' key")
-
-    terms = list(ws_data["ai_vocabulary"])
-
-    if "persona" in rv_data:
-        for persona in rv_data["persona"]:
-            if persona.get("name") == "ai-platform":
-                terms.extend(persona.get("cues", []))
-
-    pattern = "|".join(rf"\b{t}\b" for t in terms)
+    terms = _ai_terms(ws_path) + _ai_platform_cues(rv_path)
+    pattern = "|".join(_bounded(t) for t in terms) or _MATCH_NOTHING
     regex = re.compile(pattern, re.IGNORECASE)
 
     _regex_cache[cache_key] = regex

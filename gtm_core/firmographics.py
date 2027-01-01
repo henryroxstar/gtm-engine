@@ -41,7 +41,7 @@ def canonicalise_country(row: dict) -> dict:
     return row
 
 
-def _queue_accounts(profile: str, limit: int = None, content_root: Path = None):
+def _queue_accounts(profile: str, limit: int | None = None, content_root: Path | None = None):
     data = load_latest(profile, content_root)
     queued = []
     fields = {"industry", "country", "city", "employees_range", "description"}
@@ -53,7 +53,7 @@ def _queue_accounts(profile: str, limit: int = None, content_root: Path = None):
     return queued
 
 
-def queue_cmd(profile: str, limit: int = None, content_root: Path = None):
+def queue_cmd(profile: str, limit: int | None = None, content_root: Path | None = None):
     queued = _queue_accounts(profile, limit, content_root)
     # R4.1: "queue lists accounts"
     for item in queued:
@@ -61,7 +61,9 @@ def queue_cmd(profile: str, limit: int = None, content_root: Path = None):
     return 0
 
 
-def apply_cmd(profile: str, json_payload: str, dry_run: bool = False, content_root: Path = None):
+def apply_cmd(
+    profile: str, json_payload: str, dry_run: bool = False, content_root: Path | None = None
+):
     raw = json_payload
     if raw.startswith("@"):
         raw_path = Path(raw[1:])
@@ -172,7 +174,7 @@ def apply_cmd(profile: str, json_payload: str, dry_run: bool = False, content_ro
     return 0
 
 
-def accept_cmd(profile: str, review_csv: str, content_root: Path = None):
+def accept_cmd(profile: str, review_csv: str, content_root: Path | None = None):
     # R4.4: accept overwrites only rows the operator marked accept=yes, through the same batch writer, and records each change.
     review_path = Path(review_csv)
     if not review_path.exists():

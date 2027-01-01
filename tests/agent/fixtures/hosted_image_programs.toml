@@ -1,0 +1,13 @@
+# PRD-086 HS-T32 (HS-R8 item 6): which programs the backend image (deploy/Dockerfile.backend) contains, as
+# `command -v` answers inside it. The `scan` job of .github/workflows/image-scan.yml prints the same list from
+# the built image and fails on a difference, so a base-image bump that adds or drops a program the hosted
+# shell corpus models is reviewed rather than assumed.
+#
+# UNVERIFIED until that job's first run: written 2026-11-17 by reading the Dockerfile (python:3.13-slim, plus
+# libcap2-bin and bubblewrap) and Debian's priority-required set, not by running the image (the build needs
+# the network). If the first run differs, correct this file from its output in the same PR, with the date.
+# `gh` is listed because the project settings pre-allow Bash(gh:*) (cross-PRD row from the PRD-088 review).
+# 2026-11-28 (PRD-104): `node` moved to `present` when Node 20 LTS + `firecrawl-mcp` joined Dockerfile.backend.
+
+present = ["getent", "bash", "tar", "split", "sort", "date", "install", "iconv", "sdiff", "diff3", "awk", "openssl", "node"]
+absent = ["ps", "git", "gh", "less", "unzip", "jq", "pdftoppm", "soffice"]

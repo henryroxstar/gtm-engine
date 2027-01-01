@@ -128,6 +128,7 @@ def _axis_points(axis: Axis, row: Mapping[str, Any]) -> tuple[float, str]:
 
 
 def _weighted(axis: Axis, row: Mapping[str, Any]) -> tuple[float, str]:
+    assert axis.input is not None  # a weights axis names its input (see Axis)
     value = row.get(axis.input)
     if not isinstance(value, str) or value not in axis.weights:
         # Unreachable via score_row (the gate ran first) but not unreachable via a direct call,
@@ -149,6 +150,7 @@ def _modulate(axis: Axis, row: Mapping[str, Any], base: float) -> tuple[float, s
     Adding them would double-count the same judgement and let a weak member of a strong bucket
     outrank a strong member of a weaker one.
     """
+    assert axis.modulated_by is not None  # the caller gates on a truthy modulated_by
     mod = row.get(axis.modulated_by)
     if not isinstance(mod, Mapping):
         raise ScoreCardError(

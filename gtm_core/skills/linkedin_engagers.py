@@ -15,7 +15,7 @@ SKILL = GTMSkill(
     version="0.2.0",
     phase="3C",
     description=(
-        'Convert LinkedIn post reactions and comments into qualified prospects in the people ledger and exportable CSVs. Trigger when the user says "add the people who liked this post", "who engaged with this post", "build a prospect list from this post\'s reactions / comments", or "capture the engagers".'
+        'Convert LinkedIn post reactions and comments into qualified prospects and CSVs. Trigger when the user says "who engaged with this post", "capture the engagers".'
     ),
     fallback_note="Without browser automation or paid enrichment, run the manual-assisted path (the "
     "default): ask the colleague to open the post, click the reaction count to expand the reactions "

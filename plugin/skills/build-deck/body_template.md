@@ -5,24 +5,43 @@ Produce a tailored, on-brand deck the colleague can present, share, or export as
 Content is grounded in the active company's knowledge pack and personalised to the named account and persona.
 
 **Two output modes:**
-- **Mode A** — `.pptx` via the `pptx` skill. Default. Works anywhere, no extra tooling.
+- **Mode A** — `.pptx` via `plugin/skills/build-deck/scripts/render_deck_pptx.py` (or `python-pptx` using `DeckCanvas`). Default. Works anywhere, no external sidecar required.
 - **Mode B** — Slidev, on-brand, cinematic, polished. The brain authors `slides.md`; the
   **deck-renderer sidecar** renders it via the `mcp__deck__export_deck` tool (no local toolchain).
 
 ---
 
-## Step 1 — Load context
+## Step 1 — Load context & bind active profile
 
-> Resolve the **active profile** (the agent provides it; everything loads from `profiles/<active>/`, never `plugin/`).
-> Read the company brand from `PROFILE.md` (`brand_name`, `deck_byline`, `deck_speaker`) — never hardcode a company name.
+> Resolve the **active profile** first (if not already in the system prompt, run `uv run python -m gtm_core.active_profile show`). Everything loads from `profiles/<active>/`, never `plugin/`.
+> Resolve the canonical **account folder** via `uv run python -m gtm_core.account_folder "<company name>" --profile <active> [--domain <domain>]` so all research, outlines, prep notes, and deck outputs are saved as durable evidence under `content/<active>/accounts/<account-slug>/`.
+> Read the company brand and deck preferences from `PROFILE.md` (`brand_name`, `deck_byline`, `deck_speaker`, `deck_named_people`, `deck_proof_policy`, `deck_release_labels_on_slides`, `deck_cta_default`, `deck_appendix_pptx`, `deck_appendix_slidev`) — never hardcode a company name.
+> Read the per-product files (`claims.toml`, `proof.toml`, `product.md`, `icp-personas.md`, `case-studies.md`) only through the `python -m gtm_core.resolve_knowledge <file> --profile <active> [--product <slug>]` calls below and read the path each prints; pass `--product` when the run is bound to one product, never open `knowledge/<file>` directly.
 
-1. **PROFILE** — `profiles/<active>/PROFILE.md`. Pull: `name`, `title`, `email_signature`, `language`, `brand_name`, `deck_byline`, `deck_speaker`.
-   - **Byline default = brand.** Unless `deck_byline: name` is set (or the user explicitly says "put my name on it"), decks are attributed to the **company brand (`brand_name`), not the colleague's personal name**. Use `deck_speaker` (the PROFILE's brand presenter line) for the presenter line; do **not** print the personal `name` on the cover or in `config.yml speaker.name`. This affects decks only — outreach still uses `email_signature`.
-2. **`profiles/<active>/knowledge/product.md`** — product suite, solution themes, competitive positioning.
-3. **`profiles/<active>/knowledge/icp-personas.md`** — ICP segments, persona cards, value props ranked by role.
-4. **`profiles/<active>/knowledge/case-studies.md`** — case-study selection map; pick the closest proof story.
-5. **`profiles/<active>/knowledge/company.md`** — the company story, mission, team, investors.
-6. **Prior call-prep or prospect file** (if referenced) — pull account-specific signals.
+1. **PROFILE & Deck Preferences** — `profiles/<active>/PROFILE.md`. Pull: `name`, `title`, `email_signature`, `language`, `brand_name`, `deck_byline`, `deck_speaker`, and all `## Deck defaults` keys:
+   - **Byline default = brand (`deck_byline: brand`).** Unless `deck_byline: name` is set (or the user explicitly says "put my name on it"), decks are attributed to the **company brand (`brand_name`), not the colleague's personal name or the CEO's name**. Use `deck_speaker` for the presenter line; do **not** print personal names on the cover or in `config.yml speaker.name`. This affects decks only — outreach still uses `email_signature`.
+   - **Named people (`deck_named_people`).** When `none` (default), never print our CEO's name or individual buyer/attendee first names inside slide cards — keep attendee names in `deck-prep-notes-[company]-[date].md` so the deck remains forwardable across the customer's organisation.
+   - **Proof policy (`deck_proof_policy`).** When `verified_only`, never add unapproved "tested in pilots" lines or named customer logos without permission; use verified architectural proof from `proof.toml` (`python -m gtm_core.resolve_knowledge proof.toml --profile <active> [--product <slug>]`) or anonymised cohort outcomes from `case-studies.md` (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`).
+   - **Release labels (`deck_release_labels_on_slides`).** When `off`, use clean product names on slide titles, badges, and cards — never group core slides by "Shipped vs Beta vs Roadmap" and never print `Public Beta`, `Closed Beta`, `Early Access`, or version tags on core slide headers (carry maturity context in speaker/prep notes or on a dedicated Product Appendix card's bottom status pill).
+   - **Default CTA (`deck_cta_default`) & Appendix mode (`deck_appendix_pptx` / `deck_appendix_slidev`).** Apply the profile's default CTA (e.g., scoped technical whiteboard session + self-serve sandbox link, never an unapproved "free trial") and default appendix policy unless the user asks otherwise.
+2. **Primary-source product & claim registries (mandatory before drafting any slide)** —
+   - **`claims.toml`** (`python -m gtm_core.resolve_knowledge claims.toml --profile <active> [--product <slug>]`) and **`proof.toml`** (resolved above) — the machine-readable source of truth for what each capability does, its verification status (`enforced` / `conditional` / `roadmap`), its `say_instead` phrasing, and its `do_not_say` bans.
+   - **`profiles/<active>/products/<product>/PRODUCT.md`** and **`profiles/<active>/products/<product>/references/`** — load the `PRODUCT.md` and code-level reference notes for the lead product and every sibling product under `profiles/<active>/products/` that may be in scope. `product.md` (resolved below) is a condensed narrative summary; how-it-works claims, token formats, protocol versions, and cryptographic primitives **must** be verified against `claims.toml` and `products/<product>/PRODUCT.md`.
+3. **`product.md`** (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) — high-level product suite, solution themes, competitive positioning.
+4. **`icp-personas.md`** (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`) — ICP segments, persona cards, value props ranked by role.
+5. **`case-studies.md`** (resolved above) — case-study selection map; pick the closest proof story.
+6. **`profiles/<active>/knowledge/company.md`** — the company story, mission, standards contributions, verified URLs.
+7. **Account dossier, market-harvest, or prior call-prep / prospect files** in `content/<active>/accounts/<account-slug>/`.
+
+---
+
+## Step 1.3 — Pre-outline account & regulatory fact-check gate
+
+Never wait until after the first build to verify customer facts or regulatory scope:
+
+1. **Account facts verified from primary public sources.** If no fresh `deck-research` file exists, verify every customer fact you plan to cite (firmographics, customer counts, launch dates, named partner integrations, internal platform names, and whether their agents are advisory vs. action-taking) against the customer's own public website, docs, or filings, and save the findings in the account folder. Tag each fact **confirmed** or **assumed**. Anything unconfirmed must be framed on the slide as *"our read"* or asked as a discovery question — never stated as flat fact.
+2. **Deck central premise must cite evidence.** The deck's core thesis about the customer's transition (e.g., moving from copilot advice to automated filing) must rest on a dated public source or dossier citation, never `"our own framing"`.
+3. **Regulatory & framework applicability check.** Before citing any regulation or standard (e.g., EU AI Act, MAS TRM, FINRA, CBP 19 CFR Part 111) on a slide, verify not only that the instrument is real, but that **this specific buyer's jurisdiction, entity type, and business activity are actually covered by it**. Drop any framework that does not apply to the buyer's actual operations.
 
 ---
 
@@ -89,35 +108,42 @@ Step 1.6's capability-coverage re-tagging like any other source.
 
 ---
 
-## Step 1.6 — Product capability claims: claim only what's enforced
+## Step 1.6 — Product capability claims: verify against `claims.toml` & code-level notes
 
 If this deck makes **product capability claims** (any slide that asserts identity, credentials,
-policy, tool-gating, federation, or audit), the capability-coverage matrix is the source
-of truth for what a slide may state as live. **Pull the reference demo's `CapabilityCoverage` matrix**
-(resolved from the active product's references) — it tags each flagship
-capability **Enforced / Simulated / Design-target**, driven by live runtime signals — and tag every
-product claim on the deck to its row. **Never present a Design-target as live or product-native.**
+policy, tool-gating, prompt redaction, federation, or audit), `claims.toml` (resolved above),
+`profiles/<active>/products/<product>/PRODUCT.md`, and the product's code-level `references/` notes are
+the source of truth — **not** the sales narrative alone.
 
 This is the deck-specific application of the shared **product-accuracy discipline**
-(`docs/product-accuracy.md`) — the same three-state (SHIPPED/CONDITIONAL/ROADMAP ≙
-Enforced/Simulated/Design-target) tag-and-carry-into-copy rule, plus: re-verify a load-bearing claim
-against current docs/code/UI (tags drift either way), and verify any cited external fact.
+(`docs/playbooks/product-accuracy.md`):
 
-- **Lead with the genuinely-real differentiators (Enforced):** pick them from the product's
-  reference pack (its deck/design-claims section names the flagship, real differentiators and the
-  capabilities **Enforced** on the current build).
-- **Honest nuance (do NOT overclaim):** where the reference pack notes an enforcement caveat (a
-  check that runs somewhere other than the product, or a capability Enforced only under a specific
-  demo configuration), carry that caveat onto the slide — never round it up to product-native.
+- **Trace every how-it-works claim to `claims.toml` and `products/<product>/PRODUCT.md`.** Use exact,
+  code-verified mechanics (e.g., exact protocol versions like OpenAPI 3.0, exact redaction token
+  formats, exact key derivation paths and curves, exact audit endpoints). Never invent capabilities
+  such as "sub-millisecond latency", "air-gapped deployment", or "immutable cryptographic audit log"
+  when `claims.toml` bans them in `do_not_say`.
+- **State architectural conditions in plain buyer language on the slide.** Where `claims.toml` or
+  the code-level notes state that a behaviour depends on configuration or caller token structure
+  (e.g., policy evaluation reading caller identity from a signed JWT, or audit payload logging
+  depending on policy settings), state that condition cleanly on the slide (*"Evaluates attached
+  OPA policies and reads the principal identity from your signed token"*). **Never** print raw YAML
+  config keys (`default_effect: deny`, `input.source_auth`), internal repository comparisons, or
+  internal file paths (`profiles/...`, `PRODUCT.md:117`) on customer-facing slides.
 <!-- lint-ok SD11: three pairs, all restatement rather than contradiction. This bullet forbids
      showing a Design-target as live; the bullet above it requires leading with what the same
      reference pack tags Enforced, and Step 4.5 requires keeping Design-target capabilities on a
      labelled roadmap band — the same rule from three sides. The third pair reads narrative
      evidence ("a deck put a generated image on six argument slides, deleted them") as a
      requirement to do it. Adjudicated 2026-09-22. -->
-- **Never show as live/green:** everything the reference pack tags **Design-target** on the current
-  build. These are the roadmap, not the proof — frame them as "where the platform is going",
-  never as a shipped control.
+- **Never show Design-target / roadmap items as live controls.** Frame roadmap items only if the
+  buyer specifically asks where the platform is going, never as a shipped control.
+- **One Box = One Product by architectural boundary (never group by release stage).** When a deck
+  covers multiple products from `profiles/<active>/products/`, capability overview slides must
+  allocate **one distinct card/column per product**, anchored to the **architectural boundary**
+  each product governs (e.g., Agent & Tool Traffic · LLM Prompt & Completion Traffic · Principal Key
+  Custody & Signing). Use clean product names on slide headers and cards — never group core slides
+  by `SHIPPED vs PUBLIC BETA vs ROADMAP` and never clutter slide headers with release-state badges.
 
 The product produces **audit-ready evidence**; it is **not itself certified** against the frameworks
 it evidences — a slide may say "evidence for X", never "certified / compliant with X".
@@ -128,9 +154,9 @@ it evidences — a slide may say "evidence for X", never "certified / compliant 
 
 Ask in **one short message** (skip any item already provided by the user):
 
-- **Company / audience** — name + segment (Enterprise / Startup) + primary persona or role.
+- **Company / audience** — name + segment (Enterprise / Startup / Partner) + primary persona or role.
 - **Output mode** — Mode A (pptx, default) or Mode B ("on-brand", "slidev", "polished").
-- **Backgrounds** — generate AI backgrounds via Higgsfield? (yes / no / auto — auto = yes for Mode B, no for Mode A unless requested).
+- **Backgrounds** — generate AI backgrounds with the image tool this run has? (yes / no / auto — auto = yes for Mode B, no for Mode A unless requested).
 - **Personalisation hooks** — specific pain, why-now signal, case-study preference. Leave blank to auto-select.
 - **Language** — defaults to PROFILE language.
 
@@ -138,9 +164,9 @@ If the user has already given all this context, proceed without asking.
 
 ---
 
-## Step 3 — Detect persona and select template
+## Step 3 — Detect persona, select template, and map customer workflows to product scope
 
-Map the primary persona or role signals to a template using the routing table in `references/slide-outlines.md`. Always prefer the persona-specific template (A5–A10, A-S1, A-S2) over the generic A1 discovery deck.
+Map the primary persona or role signals to a template using the routing table in `references/slide-outlines.md`. Always prefer the persona-specific template (A4–A10, A-S1, A-S2) over the generic A1 discovery deck.
 
 **Quick routing (full table is in slide-outlines.md):**
 
@@ -157,7 +183,17 @@ Map the primary persona or role signals to a template using the routing table in
 | Mixed committee / persona unknown | **A1** |
 | One-pager leave-behind | **A2** |
 | PoC proposal | **A3** |
-| Partner / SI brief | **A4** |
+| Systems Integrator (SI) / channel / technical CoE partner | **A4** |
+
+### Step 3.5 — Work backwards from customer workflows to product scope
+
+Before writing the outline, perform an explicit **Customer Workflow → Product Boundary mapping**:
+
+1. **Inventory the customer's concrete workflows and existing controls** from the account dossier and market-harvest (what they have *already built and solved* inside their perimeter vs. the production or cross-boundary workflows they are scaling next).
+2. **Check every product under `profiles/<active>/products/*/PRODUCT.md`** against those workflows:
+   - Which architectural boundary does each customer workflow cross (e.g., tool/API execution, external LLM prompt stream, legally binding human-principal signing, cross-org authority lookup)?
+   - Explicitly classify each product in the profile as **In Scope** (naming the exact customer workflow it serves) or **Out of Scope** (naming why it is excluded), and present this scope check at the Step 5 outline gate so no relevant product is accidentally omitted.
+3. **No redundant generic product slides.** Once an overview slide introduces the in-scope product suite by architectural boundary, any subsequent slide covering a sibling product must map it to a **concrete customer workflow** rather than repeating a generic feature overview.
 
 ---
 
@@ -165,25 +201,20 @@ Map the primary persona or role signals to a template using the routing table in
 
 Using the selected template from `references/slide-outlines.md`:
 
-1. **Slide titles** — lead with the problem or outcome, not a feature name. Personalise to the named company where context allows.
-2. **Body** — 3–4 bullets max per slide. Ground each in `product.md` or `icp-personas.md`. No invented claims.
-3. **Proof** — apply the `case-studies.md` selection map. Use exact reusable hooks from the "Reusable messaging hooks" section for direct-quote headlines.
-4. **CTA** — last slide always ends with one specific ask.
-5. **Visual assets** — after building the outline, open `references/slide-library.md` and check the persona mapping table at the top. For the selected template, insert the recommended library slugs at the slide positions indicated. Add a `[Library: SLUG]` note in the Visual notes field of the relevant outline slide — do not fabricate or omit the visual. For Mode B (Slidev), copy the full spec from `slide-library.md` into `outline.md`. For Mode A (PptxGenJS), use the file path from the spec (under `profiles/<active>/knowledge/brand/`) in `s.addImage()` or `s.background`.
-6. **Product claims = matrix-bound (if Step 1.6 applied)** — every slide that asserts a product capability must map to an **Enforced** row of the `CapabilityCoverage` matrix. Lead the value slides with the real differentiators from the product's reference pack; keep the capabilities it tags Design-target on a clearly-labelled "roadmap / where we're going" slide, never on a "what you get today" slide. Say "audit-ready evidence", not "certified".
-7. **Slide budget** — one slide per four minutes of meeting (60 min → **15 slides**), and **no
-   appendix**: if the room may want framework detail, keep a trigger index in the account folder
-   and pull it up on demand. `deck_lint` D6 enforces both. A deck that runs long is a deck the
-   buyer stops talking in, and their talking is the point.
-8. **Word budget — ~45 words a slide, and the notes carry the rest.** A slide is a prompt for a
-   conversation, not a document read aloud. `deck_lint` D10 warns past 55 words and errors past 90,
-   counting component props (`AskBox question=`, `:tests`, `:layers`) as on-slide text, because
-   that is what the audience reads. The cut is not deletion: **every sentence you take off a slide
-   moves into the presenter notes**, prefixed `SAY, don't print:` — the argument survives intact,
-   it just stops competing with you for the room's attention. Notes getting longer as slides get
-   shorter is the intended trade, not a regression. What never gets cut to hit the budget: sourced
-   quotes, regulator language, standard numbers, and the dossier's questions — that is the
-   credibility layer, and it is the reason the deck is believed.
+1. **Slide titles & Concession-First Problem Framing ("Solved Today vs. The New Seam")** — lead with the problem or outcome, personalised to the named company. On the Problem/Gap slide (and Partner/SI positioning slides), **always credit what the customer or partner has already built first** (Left column: *"Solved Today in [Company]'s Stack"*), then isolate the exact runtime or cross-boundary seam that remains open (Right column: *"The New Runtime Seam"*). Never imply a sophisticated engineering or SI team has "no governance".
+2. **Body** — 3–4 bullets max per slide. Ground each in `claims.toml`, `products/<product>/PRODUCT.md`, `product.md`, or `icp-personas.md`. No invented claims, and **no internal file paths** (`profiles/...`, `content/...`, `PRODUCT.md:117`, `claims.toml`) in slide bodies or source footers — cite only public sources and public documentation URLs on slides.
+3. **Proof** — apply `PROFILE.md` `deck_proof_policy`, `proof.toml`, and `case-studies.md`. Never invent "tested in pilots" or add named people/logos without approval.
+4. **CTA** — final core slide always ends with **one specific, symmetric ask** matching `deck_cta_default` (e.g., a scoped technical whiteboard session on one workflow + self-serve portal link).
+5. **Visual assets** — after building the outline, open `references/slide-library.md` and check the persona mapping table at the top. For the selected template, insert the recommended library slugs at the slide positions indicated. Add a `[Library: SLUG]` note in the Visual notes field of the relevant outline slide — do not fabricate or omit the visual. For Mode B (Slidev), copy the full spec from `slide-library.md` into `outline.md`. For Mode A (`python-pptx`), render native vector architecture cards/flows via `plugin/skills/build-deck/scripts/render_deck_pptx.py` or embed brand assets from `profiles/<active>/knowledge/brand/`.
+6. **Product claims = `claims.toml` & code-note bound (Step 1.6)** — every slide that asserts a product capability must match `claims.toml` (`enforced` or cleanly stated `conditional` architectural prose) and `products/<product>/PRODUCT.md`. Allocate one card/column per product by architectural boundary; keep release-state labels out of slide headers. Say "audit-ready evidence", not "certified".
+7. **Slide budget & Appendix Policy** — one core slide per four minutes of meeting (60 min → **15 core slides**).
+   - **Mode B (Slidev live screen-share, `deck_appendix_slidev: none`):** no appendix by default (`deck_lint` D6 enforces both).
+   - **Mode A (`.pptx` leave-behind/shareable deck, `deck_appendix_pptx: links-1`):** always close with **1 "Where to Go Next" verified links slide** by default (and for `A4` Partner/SI decks, or when requested, include the **4-slide Product Overview + 1 Links slide appendix** [5 appendix slides total]), passing `--allow-appendix` to `deck_lint`.
+   - **Verified Links Slide rules:** every URL on the links slide or appendix cards must come strictly from `PROFILE.md`, `company.md`, or `products/<product>/PRODUCT.md` (never invent URLs), must sit on its own dedicated single line at `8.5pt–9.5pt` so it never wraps mid-path, and must be verified live before handoff.
+8. **Word budget (~45 words a slide) & Customer-Safe Speaker Notes vs. Seller Prep Notes.**
+   A slide is a prompt for a conversation, not a document read aloud. `deck_lint` D10 warns past 55 words and errors past 90, counting component props (`AskBox question=`, `:tests`, `:layers`) as on-slide text, because that is what the audience reads. Every sentence you take off a slide moves into the presenter notes — the argument survives intact, it just stops competing with you for the room's attention. What never gets cut to hit the budget: sourced quotes, regulator language, standard numbers, and the dossier's questions.
+   - **Mode B (`slides.md`):** place presenter notes inside the slide's trailing HTML comment block (`<!-- ... -->`), prefixed `SAY, don't print:`. **Never nest** `<!-- lint-ok ... -->` inside another `<!-- ... -->` comment (nested `-->` closes the outer HTML comment early and leaks raw presenter notes onto the rendered slide!); always put `<!-- lint-ok ... -->` on its own line *above* the presenter notes comment.
+   - **Mode A (`.pptx`):** PowerPoint speaker notes (`notes_slide`) are **customer-visible** whenever the `.pptx` file is emailed or forwarded. Therefore, `.pptx` speaker notes must be **100% customer-forwardable** (clean executive narrative talk track — **zero** `SAY, don't print:` prefixes, **zero** `⛔` / `⚠️` markers, **zero** `PRECEDENT:` tags, and **zero** internal coaching). Write all seller-only guardrails (`⛔` / `⚠️` honesty notes, `PRECEDENT:` citations, attendee mapping, and trap questions) into a companion **`deck-prep-notes-[company]-[YYYY-MM-DD].md`** file in the account folder. (`render_deck_pptx.py` automatically strips seller markers from `.pptx` notes into `deck-prep-notes-*.md`, and `deck_lint` D11 enforces that no seller markers remain in `.pptx` notes.)
 9. **Argue from the buyer's unit of work, not yours.** Read every slide that names a cost the
    buyer bears and draft the version that names an **asset they would own** instead, then compare.
    "The template can't carry the policy" and "the policy layer is a library nobody has built" are
@@ -214,7 +245,7 @@ argument is already over.
 - **Prefer questions the buyer can answer from memory**, about their own work. A question that
   needs research gets a promise to follow up, which is not an answer.
 - **The value chapter's questions are Phase 4; the objection slides are Phase 5**
-  (`docs/sales-questions-by-deal-phase.md`). Phase 4 is the one place the evidence is strongest:
+  (`docs/playbooks/sales-questions-by-deal-phase.md`). Phase 4 is the one place the evidence is strongest:
   in major sales it is *implication* and *need-payoff* questions that separate winners, because
   they get the **buyer** to state the value. So a value slide whose questions are all "does this
   solve your problem?" is asking the buyer to grade our pitch; "how much is that costing you over
@@ -222,7 +253,7 @@ argument is already over.
   finding there is that the strong move after an objection is a longer pause and less talking, so
   an objection slide is a **label and a question**, not a rebuttal with three supporting bullets.
   A slide that answers an objection the buyer has not raised has raised it for them.
-- Use `<AskBox question="…" />`. `deck_lint` D2 enforces placement, count and sourcing.
+- Use `<AskBox question="…" />` in Mode B or `canvas.ask_box(...)` in Mode A. `deck_lint` D2 enforces placement, count and sourcing on both modes.
 
 ---
 
@@ -308,7 +339,7 @@ have no product to show.
 | Skill / module | Wire into |
 |---|---|
 | `demo-capture` → `<SlidevVideo>` | product-proof slides (a real flow, recorded once, reused) |
-| `screen_ui` scenes (`gtm_core/screen_ui.py`) | animated `role: screen` panels — a fabricated UI walkthrough when no real capture exists |
+| `screen_ui` scenes (`gtm_core/screen_ui/`) | animated `role: screen` panels — a fabricated UI walkthrough when no real capture exists |
 | `excalidraw-diagram` / `json-canvas` / Slidev's built-in Mermaid | an alternative to hand-rolling a new SVG diagram component when one doesn't already fit tier 1 |
 | `diagram-design` / `gtm_core.diagrams render --format svg --profile <active>` | a **brand-token** architecture, sequence, deployment or data-flow SVG dropped straight onto a slide — labels stay real text, the palette resolves from `BRAND.toml` rather than being typed, and a wrong label is an edit instead of a re-render |
 | `infographic-data` | one real data visual per chapter — a chart, not a `StatBlock` restating the same number |
@@ -329,39 +360,54 @@ spec · prompt intent.
 
 ---
 
-## Step 5 — HITL approval gate (always required)
+## Step 4.6 — Worked-example reality check (build from the customer's process inward)
 
-**Do not generate images or render the deck until the outline is approved.**
+Every deck must include **1–2 concrete worked customer workflow slides** instead of generic feature lists or three crammed mini-scenarios. Before putting a worked example in the outline, verify four things from the **customer's real process inward**:
 
-**Approve the argument, not the titles.** A title list cannot be rejected on the thing that
-actually goes wrong: a deck pitched in the wrong register, resting on a claim nobody can defend,
-or asking questions the buyer will not answer. Every round of "this feels weak / this feels
-generic" is a round the gate should have caught. So the gate shows the **spine**:
+1. **Real inputs & document bundle:** What actual documents, data payloads, or API parameters enter this workflow in the customer's industry (e.g., commercial invoice + packing list + bill of lading + arrival notice for a customs entry, not a single guessed document), backed by a primary domain or regulatory source?
+2. **Who is legally accountable & what triggers a review:** Who holds the legal licence or sign-off responsibility (e.g., the licensed customs broker under 19 CFR Part 111, the broker-dealer principal under FINRA Rule 3110), and what real domain condition triggers an exception or human sign-off (e.g., tariff classification ambiguity, dual-use screening, margin concentration — never a fictional dollar threshold invented from our product demo)?
+3. **What the downstream system actually sees:** Does the external regulator or counterparty system see the AI agent, or does it only see the submitting enterprise's credentials/signature? State the boundary accurately: show where our control layer records internal principal-to-agent attribution vs. where a principal signature or credential crosses the external boundary.
+4. **Every product step traced to code-level notes:** Trace each step of our product's intervention to `claims.toml` and `profiles/<active>/products/<product>/PRODUCT.md` (and `references/`), stating any configuration or token condition on the slide (*"reads the broker identity from your signed token"*).
+
+---
+
+## Step 5 — HITL approval gate (always required — even on rebuilds)
+
+**Do not generate images or render the deck until the outline is approved.** Approving review suggestions or feedback on a prior draft **never** skips the Step 5 outline gate for a rebuild.
+
+**Approve the argument, scope, and preferences — not just the titles.** The gate must explicitly surface the register, the concession split, the product scope check, the proof policy, named-people policy, CTA, and appendix mode:
 
 ```
 ## Outline for review — [Company] · [Template] · [Mode]
 
 **Register:** [throughput / growth / differentiation / risk] — because [the dossier line that says so]
-**The ask:** [what we are asking for, in one sentence — and what makes it symmetric]
-**Budget:** [N] slides for a [M]-minute meeting · no appendix
-**Visual spine:** [image 1 purpose] · [image 2 purpose] · … (or: none — diagrams only)
+**Solved Today vs. The New Seam:** [what we credit their stack for already solving] → [the exact runtime/cross-boundary seam we address]
+**Product Scope:**
+  - **In Scope:** [Product 1 (boundary role)] · [Product 2 (boundary role)]
+  - **Out of Scope:** [Excluded products from PROFILE.md + why]
+**Worked Examples:** [Workflow 1: inputs, accountable actor, review trigger, source] · [Workflow 2 (if any)]
+**Proof & Precedents:** [exact proof point from proof.toml / case-studies.md, aligned with deck_proof_policy]
+**Named People & Attribution:** [deck_speaker brand attribution · deck_named_people policy]
+**The Ask (CTA):** [one sentence matching deck_cta_default]
+**Budget & Appendix:** [N] core slides for a [M]-minute meeting · Appendix: [links-1 / product-5 / none]
+**Visual spine:** [slide N: diagram component / shape] · …
 
 | # | Slide | The claim | Rests on | Asks |
 |---|---|---|---|---|
-| 1 | [title] | [what this slide asserts] | [source / knowledge file / dossier line] | — |
-| 4 | [title] | [assertion] | [source] | [the on-slide question] |
+| 1 | [title] | [what this slide asserts] | [confirmed public source / claims.toml ID / dossier line] | — |
+| 3 | [title] | [Solved today vs. new seam] | [source] | [the on-slide question] |
 ...
 
-**Claims needing a precedent or a caveat:** [outcome claims · regulatory status · borrowed terms]
-**Output:** [Mode A: deck-[company]-[type]-[date].pptx] OR [Mode B: slides.md → `mcp__deck__export_deck` in `content/<active>/accounts/<account-slug>/`]
+**Claims needing a precedent or a caveat:** [outcome claims · regulatory binding status · conditional product mechanics]
+**Output:** [Mode A: deck-[company]-[type]-[date].pptx + deck-prep-notes-[company]-[date].md] OR [Mode B: slides.md → `mcp__deck__export_deck` in `content/<active>/accounts/<account-slug>/`]
 
 → Reply **"go"** to proceed, or tell me what to change.
 ```
 
 The "Rests on" column is the honest one: if a row reads "our own framing", that slide is an
-opinion, and the reviewer deserves to see that before it is rendered in a typeface.
+opinion — replace it with a verified source or reframe it as a discovery question before presenting the gate.
 
-Exception: if the user said "just build it", "go for it", or any equivalent bypass phrase — skip the approval gate and proceed directly.
+Exception: if the user explicitly said "just build it", "go for it", or replied **"go"** to this outline gate — proceed directly.
 
 ---
 
@@ -372,8 +418,9 @@ routed to, wire the real content into its props, and look at each one in the dev
 moving on. A diagram slide is finished when someone who has not read the notes can point at the
 picture and say what breaks and why. This step costs nothing and needs no provider.
 
-Then — and only for dividers and the cover — generate imagery via Higgsfield **as a series**,
-using the canonical prompts and palette from `profiles/<active>/knowledge/brand-notes.md` (section:
+Then — and only for dividers and the cover — generate imagery **as a series** with the image tool
+this run has: Higgsfield in an operator session, `gemini_image` in a headless run (where
+Higgsfield is not mounted). Use the canonical prompts and palette from `profiles/<active>/knowledge/brand-notes.md` (section:
 "Higgsfield Background Images"). Backgrounds (`bg-title.png` · `bg-problem.png` · `bg-cta.png`) are
 the baseline. A `problem-resolution-mirror` is served by **one component in two states** —
 `EntityCrossing` when the two sides are separate organisations, `FlowSequence` otherwise — never by
@@ -387,8 +434,8 @@ which is a parallel no two renders can hold.
   bridged-span image from the same batch read as one argument.
 - **Wordless.** No text in the prompt, none expected in the output — the model cannot spell
   reliably at this size, and text in pixels cannot be re-themed, translated, or corrected.
-- **Cost preflight, every time.** `get_cost` before the call, checked against the PROFILE budget
-  cap. Generation is metered and the **daily cap is real** — it has blocked a requested image
+- **Cost preflight, every time.** Higgsfield's `get_cost` before the call (`gemini_image` meters
+  itself), checked against the PROFILE budget cap. Generation is metered and the **daily cap is real** — it has blocked a requested image
   mid-build.
 - **On refusal or cap:** do not silently drop the visual. Reuse the nearest image from the existing
   series, and record in `IMAGES.md` what was intended and what to re-roll when the cap resets.
@@ -403,7 +450,7 @@ which is a parallel no two renders can hold.
 
 Save to `inputs/images/` inside the deck folder (Mode B) or to the outputs directory (Mode A).
 
-If Higgsfield is unavailable or the user declined imagery, **nothing about the argument changes** —
+If no image tool is available or the user declined imagery, **nothing about the argument changes** —
 the dividers get colour fills per `profiles/<active>/knowledge/brand-notes.md` and every explanatory
 slide is untouched, because none of them depended on a generated image in the first place.
 
@@ -411,18 +458,17 @@ slide is untouched, because none of them depended on a generated image in the fi
 
 ## Step 7 — Render
 
-### Mode A — PptxGenJS via `pptx` skill
+### Mode A — Native `.pptx` via `render_deck_pptx.py` (`DeckCanvas`)
 
-Invoke the **`pptx` skill**. Apply:
+Build the `.pptx` using the committed helper **`plugin/skills/build-deck/scripts/render_deck_pptx.py`** (either by passing a declarative `deck-spec-[company]-[date].json` to `uv run python plugin/skills/build-deck/scripts/render_deck_pptx.py <spec.json> <out.pptx> --prep-notes <deck-prep-notes.md>` or by importing `DeckCanvas` from `plugin/skills/build-deck/scripts/render_deck_pptx.py`):
 
-- **Brand colours** from `profiles/<active>/knowledge/brand-notes.md` (use that file's palette table — do not hardcode hex values here).
-- **Font:** the geometric sans-serif family specified in `brand-notes.md` (consistent throughout).
-- **Title slide:** dark background + `bg-title.png` if generated. Headline white large. Accent sub-line. Byline + date bottom-left — use `deck_speaker` (brand) by default, the colleague's personal name only if `deck_byline: name`. Company wordmark (`brand_name`) bottom-right.
-- **Content slides:** light background. Left-aligned body. One visual element per slide.
-- **Backgrounds:** embed via `s.background = { path: './inputs/images/bg-title.png' }` on applicable slides (see brand-notes.md Placement guidance).
+- **Brand colours & typography:** resolved from `profiles/<active>/knowledge/BRAND.toml` (`uv run python -m gtm_core.brandkit --profile <active>`) and `profiles/<active>/knowledge/brand-notes.md`. Never hardcode hex values in the skill prompt.
+- **Title slide:** dark canvas (`palette.canvas`) + accent bar. Headline white large. Byline + date bottom-left using `deck_speaker` (brand attribution) by default.
+- **Auto-fitted slide titles (zero card collisions):** `DeckCanvas.content_slide()` automatically scales title font size (`30pt` for ≤50 chars, `26pt` for ≤65 chars, `22pt` for >65 chars) and computes the exact vertical clearance so 2-line titles never collide with cards below `y = 1.48"`.
+- **Single-line URLs & Links Slide:** every documentation or repo URL on a card or on the closing `"Where to Go Next"` links slide sits on its own dedicated line at `8.5pt–9.5pt` with a live clickable hyperlink (`r.hyperlink.address`) so it never wraps mid-token across lines.
+- **Customer-safe `.pptx` notes + seller prep notes:** `DeckCanvas.notes()` strips any `SAY, don't print:`, `⛔`, `⚠️`, or `PRECEDENT:` lines from the `.pptx` `notes_slide` (writing them into `deck-prep-notes-[company]-[YYYY-MM-DD].md` instead) and `DeckCanvas.save()` automatically patches `<p:notesMasterIdLst>` in `ppt/presentation.xml` so PowerPoint never reports a repair warning when opening speaker notes.
 
-Name the output file **`deck-[company]-[template]-[YYYY-MM-DD].pptx`** and save to the account folder
-`content/<active>/accounts/<account-slug>/` (see CLAUDE.md "Per-account outputs").
+Name the output file **`deck-[company]-[template]-[YYYY-MM-DD].pptx`** (plus **`deck-prep-notes-[company]-[YYYY-MM-DD].md`** and **`deck-questions-[company]-[YYYY-MM-DD].md`**) and save to the account folder `content/<active>/accounts/<account-slug>/`.
 
 ### Mode B — Slidev via the deck-renderer sidecar
 
@@ -436,9 +482,9 @@ account folder under the resolved content root (`gtm_core.paths.resolve_content_
 deck:
   name: "[company]-[deck-type]-[date]"
   title: "[deck headline from slide 1]"
-  subtitle: "[PROFILE deck_speaker] · Prepared for [persona name], [company]"
+  subtitle: "[PROFILE deck_speaker] · Prepared for [persona role], [company]"
   exportFilename: "deck-[company]-[date]"
-  defaultSubBrand: "[PROFILE default_product, e.g. agent-gateway]"
+  defaultSubBrand: "[PROFILE default_product]"
   aspectRatio: "16/9"
   canvasWidth: 980
 
@@ -446,7 +492,7 @@ speaker:
   # Default = brand attribution. Only use the colleague's personal name if deck_byline: name.
   name: "[deck_byline=brand → PROFILE brand_name; deck_byline=name → PROFILE name]"
   title: "[deck_byline=brand → PROFILE deck_speaker; deck_byline=name → PROFILE title]"
-  shortBio: "[brand: one-line product framing from profiles/<active>/knowledge/product.md; name: one sentence from PROFILE voice/voice.md]"
+  shortBio: "[brand: one-line product framing from product.md (resolved above); name: one sentence from PROFILE voice/voice.md]"
 
 event:
   name: "[company] · [PROFILE default_product name] [deck type]"
@@ -471,14 +517,15 @@ event:
 - [bullet 1]
 - [bullet 2]
 **Visual notes:** [layout component hints; include bg reference if applicable, e.g. "full-bleed bg (inputs/images/bg-title.png), HeroTitle layout"]
-**Source references:** [inputs/recent-news-factoids.md / profiles/<active>/knowledge/product.md / etc.]
+**Source references:** [public source citations only on slides; map internal knowledge refs in prep notes]
 ```
 
 After writing all input files, **compose `slides.md` directly** from them (the brain's job — apply
 the layout/component catalog from `profiles/<active>/knowledge/deck-composer.md`). Write `slides.md`
 into the same account folder (`content/<active>/accounts/<account-slug>/`), named exactly
-`slides.md`. Do **not** add a `theme:` field — the sidecar pins it. There is no `compose.js` step on
-the sidecar path. Then render via the deck MCP tool (Step 7b).
+`slides.md`. Do **not** add a `theme:` field — the sidecar pins it. Place any `<!-- lint-ok ... -->`
+directives on their own line **outside and above** the slide's presenter notes comment (`<!-- ... -->`),
+never nested inside it. There is no `compose.js` step on the sidecar path. Then render via the deck MCP tool (Step 7b).
 
 > **Runtime note (headless/VPS).** The Slidev/Playwright deck toolchain (`node`, `npm`, `npx`, the
 > Slidev deck workspace) is **not present in the headless VPS environment**. The following are
@@ -494,7 +541,7 @@ the sidecar path. Then render via the deck MCP tool (Step 7b).
 > **Operator-run fallback (only when the deck tool is absent).** If the `deck` MCP tool isn't
 > available (sidecar not configured → `deck_renderer_url` unset → the `deck` server is omitted), fall
 > back to a local build/export by the operator: hand off the deck **source** (`slides.md` + input
-> files) and tell the operator to run it from their Terminal in their local Slidev deck workspace (e.g. `3-Build Deck.command`, or `node scripts/compose.js decks/[deck-name]`). Do **not**
+> files) and tell the operator to run it from their Terminal in their local Slidev deck workspace (e.g. `npx slidev --port 3030` or `npx slidev export`). Do **not**
 > attempt `node`/`npm`/`npx` yourself — they are denied by the least-privilege policy; retrying only
 > burns budget. This fallback applies to Steps 7 and 7b below.
 
@@ -505,11 +552,10 @@ the sidecar path. Then render via the deck MCP tool (Step 7b).
 **Default deliverable is `.pptx`.** The sidecar's `pptx` format flattens the deck to
 compressed images natively — small and instant to load, no manual `slidev export` →
 `pdftoppm` → python recipe to run. A Slidev PDF export is a legitimate ask (the user
-may want an editable/vector artifact) and, since the 2026-08-14 theme fix, no longer
-bloats itself — the deck-theme used to rasterize its own ambient/blur/gradient-text
-layers with no print-mode fallback (`gtm_core.deck_lint --theme`, D9, now catches
-that pattern before export); a stale/reverted theme can still regress, which is what
-`deck_export_verify`'s bytes-per-page ceiling backstops.
+may want an editable/vector artifact). A theme that rasterizes its own ambient/blur/
+gradient-text layers with no print-mode fallback bloats the PDF; `gtm_core.deck_lint
+--theme` (D9) catches that pattern before export, and `deck_export_verify`'s
+bytes-per-page ceiling backstops a stale or reverted theme.
 
 Render by calling **`mcp__deck__export_deck`**:
 
@@ -523,22 +569,16 @@ string, DO NOT retry** — surface it to the operator and use the operator-run f
 
 ---
 
-## Step 7c — Definition of Done (five gates; none of them is "it looks fine")
+## Step 7c — Definition of Done (unified across Mode A `.pptx` and Mode B `slides.md`)
 
-A deck is not done because it rendered. Run these in order and report the results — every one of
+A deck is not done because it rendered. Run these gates in order and report the results — every one of
 them exists because its failure shipped into a review.
 
-**0 · Deck-level consistency — runs everywhere, including headless.**
+**0 · Deck-level consistency (Mode B `slides.md`) — runs everywhere, including headless.**
 
 ```
 uv run python -m gtm_core.deck_consistency <slides.md>
 ```
-
-Gates 1–3 below each ask a question about ONE slide or ONE file. This one asks about the
-**deck**, which is where a whole class of defect was hiding: measured 2026-08-29 across ten
-decks, five components were **85.1%** of 377 component instances, eleven components had never
-been used once, and one deck ran **seven** consecutive `layout: cover` slides. Every one of
-those slides passes a per-slide check individually.
 
 Rules: **C1** concentration (no component above 35%) · **C2** breadth (12+ slides → 8+ distinct
 components) · **C3** layout run-length (max 2 consecutive) · **C4** tempo · **C5** reach past
@@ -549,91 +589,81 @@ not render).
 Errors block. Suppress a rule that is genuinely wrong about a deck with
 `<!-- lint-ok C3: reason -->` inside the offending slide — same convention as `deck_lint`.
 
-**1 · Lint — runs everywhere, including headless.**
+**1 · Deck Lint (runs on BOTH Mode A `.pptx` AND Mode B `slides.md`) — runs everywhere, including headless.**
 
 ```
-uv run python -m gtm_core.deck_lint <slides.md> \
+uv run python -m gtm_core.deck_lint <deck.pptx or slides.md> \
+    --profile <active> \
     --dossier <account-dossier-spec.json> \
-    --inputs <deck inputs/ dir> \
-    --template <A1–A10> --minutes <meeting length>
+    --inputs <deck inputs/ dir or account folder> \
+    --template <A1–A10> --minutes <meeting length> [--allow-appendix]
 ```
+
+`deck_lint` inspects `.pptx` archives and `slides.md` files alike, enforcing:
+- **D1** layout & `.pptx` bounding-box geometry (catches 2-line title-to-card vertical collisions and narrow-card URL wrap risks)
+- **D2** on-slide discovery questions (one per beat, none on CTA, traced to the dossier or `deck-questions-*.md`)
+- **D3** dossier `DON'T` guardrails
+- **D4** claim classes (outcome precedents, regulatory binding status, verbatim quotes)
+- **D5** presenter notes presence + `.pptx` `<p:notesMasterIdLst>` XML integrity
+- **D6** slide budget & appendix policy (`--allow-appendix` when Mode A includes the closing links/product appendix)
+- **D10** slide word budget (~45 words target; >55 warn, >90 error)
+- **D11** customer-artifact hygiene (blocks internal file paths `profiles/...`, `PRODUCT.md:117`, raw YAML config keys on slides, and seller-only markers `SAY, don't print:` / `⛔` / `⚠️` / `PRECEDENT:` inside customer-visible `.pptx` speaker notes)
+- **D12** active-profile `claims.toml` `do_not_say` enforcement + release-stage badge check on core slides
+- **D13** link & URL verification against the profile knowledge pack and account inputs
 
 Errors block. Warnings are judgement calls — read them, then either fix or say why not. A rule
 that is genuinely wrong about a slide can be suppressed with `<!-- lint-ok D4: reason -->` inside
 that slide; naming the tier and the reason is the price of the exemption.
 
-**2 · Fit probe — local only (needs node + chromium; both are denied on the VPS).**
+**2 · Fit probe (Mode B) OR Visual Raster Inspection (Mode A) — local verification.**
 
-```
-node scripts/deck_fit_probe.mjs <deck-dir>
-```
+- **Mode B (`slides.md`):**
+  ```
+  node scripts/deck_fit_probe.mjs <deck-dir>
+  ```
+  Walks every slide at its **max click count** and measures the real DOM against the clipping
+  boundary. `✗` is a clipped slide with a screenshot to prove it; `!` is under 24px of headroom —
+  one edit from breaking. This is the authority: where it disagrees with the linter's D1 estimate,
+  the probe is right. **A `v-click` element still occupies its box, so clicks never buy space.**
 
-Walks every slide at its **max click count** and measures the real DOM against the clipping
-boundary. `✗` is a clipped slide with a screenshot to prove it; `!` is under 24px of headroom —
-one edit from breaking. This is the authority: where it disagrees with the linter's D1 estimate,
-the probe is right. **A `v-click` element still occupies its box, so clicks never buy space.**
+  > ⛔ **A SCREENSHOT IS NEVER EVIDENCE ABOUT LAYOUT IN SLIDEV. Measure the DOM.**
+  > On Slidev, the scaled canvas and transformed SVG text do not survive a downscaled capture
+  > reliably. Measure `getBBox()` against container bounds (`--slidev-slide-scale`) rather than
+  > trusting a browser screenshot alone.
 
-> ⛔ **A SCREENSHOT IS NEVER EVIDENCE ABOUT LAYOUT. Measure the DOM.**
-> This probe exists because six banners shipped clipped when the only check was someone looking
-> at pictures — and the lesson still had to be re-learned three more times on one deck, where
-> captures showed SVG labels displaced from their rects, whole text nodes missing, and two
-> consecutive captures of an unchanged DOM disagreeing with each other. Every time, measurement
-> showed the render was correct. The scaled canvas and transformed SVG text do not survive a
-> downscaled capture reliably. Do not conclude a component is broken from an image, do not
-> "fix" one, and **never hand a screenshot to the user as proof that a slide fits.**
->
-> The probe covers slide overflow. For the case it does not — *is this label inside the box it
-> belongs to?* — compare each text node's `getBBox()` against its container's y-range:
->
-> ```js
-> [...document.querySelectorAll('.my-diagram svg text')].map(t => {
->   const b = t.getBBox()
->   return { txt: t.textContent.trim().slice(0, 24), y: b.y, bottom: b.y + b.height }
-> })
-> ```
->
-> Predicted screen position is `svg.getBoundingClientRect().top + viewBoxY * scale`, where
-> `scale` is the CSS custom property `--slidev-slide-scale`. If measured matches predicted, the
-> drawing is correct no matter what the picture looks like. (A related trap: Slidev can compute
-> that scale as **0** when the pane mounts at 0×0, which makes every downstream capture garbage
-> while the DOM stays perfectly valid — check the scale before believing anything visual.)
+- **Mode A (`.pptx`):**
+  Convert the `.pptx` to PDF via LibreOffice (`soffice --headless --convert-to pdf <deck.pptx>`), run `deck_export_verify.py` (Gate 3 below), rasterize every page (`pdftoppm -jpeg -r 150 <deck.pdf> <prefix>`), and view every slide image to confirm zero text overflow, zero card collisions, and single-line URL formatting before presenting to the user.
 
 **3 · Export verify — the export can succeed and be empty, or succeed and be bloated.**
 
 ```
 uv run python scripts/deck_export_verify.py <deck.pdf> --slides <slides.md>
+# or for Mode A (.pptx converted to .pdf):
+uv run python scripts/deck_export_verify.py <deck.pdf> --pages <expected_slide_count>
 ```
 
-Page count, a bytes-per-page **floor** (a build racing an export once produced a 15-page, 4 KB
-PDF that reported success) and **ceiling** (the same deck later exported at 1633 KB/page from
-theme CSS Chromium's print path could only rasterize — `filter`, `backdrop-filter`,
-`background-clip: text` with no print-mode fallback), and embedded ink. A ceiling trip points at
-the theme, not the deck's content — see gate 4 below. If you authored a **new** theme component
-(rare — Step 4.5 normally routes to an existing one), also run:
+Page count, a bytes-per-page **floor** and **ceiling**, and embedded ink. If you authored a **new**
+Slidev theme component, also run:
 
 ```
 uv run python -m gtm_core.deck_lint --theme .engine/deck-theme
 ```
 
-before calling it done — this is D9, the static check that catches the CSS pattern before anyone
-exports a deck with it.
+before calling it done — this is D9, the static check that catches raster-bloating CSS patterns.
 
 **4 · Typography — runs everywhere, including headless.** Invoke the `ui-typography` skill in
-enforcement mode against the composed `slides.md`: hierarchy that actually reads as hierarchy
+enforcement mode against the composed deck: hierarchy that actually reads as hierarchy
 (not four headings at the same visual weight), consistent scale steps, no orphaned single words
-on a wrapped line. This is a composer-authoring check, not a rendering one — it runs on the
-Markdown/Vue source, not the export, so it belongs in the same "everywhere" bucket as gates 0
-and 1.
+on a wrapped line, and every URL on its own single line.
 
-On the headless path, gates 2 and 3 belong to the operator: hand off `slides.md` and say plainly
-which gates you ran and which you could not.
+On the headless path, local browser/LibreOffice gates belong to the operator: hand off the source and say plainly which gates you ran and which you could not.
 
 ---
 
 ## Step 8 — Output
 
 Tell the colleague:
-- **Mode A:** "Deck saved as `deck-[company]-[type]-[date].pptx` in the account folder `content/<active>/accounts/<account-slug>/`." Offer to export as PDF or adjust any slide.
+- **Mode A:** "Deck saved as `deck-[company]-[type]-[date].pptx` (with seller notes in `deck-prep-notes-[company]-[date].md`) in the account folder `content/<active>/accounts/<account-slug>/`." Report the `deck_lint` and `deck_export_verify` results, and offer to adjust any slide.
 - **Mode B (default):** "Deck saved as `deck-[company]-[type]-[date].pptx` (flattened, fast-loading) at the path the deck tool returned, in the account folder `content/<active>/accounts/<account-slug>/`. Editable `slides.md` lives beside it — edit it and re-run `mcp__deck__export_deck` after changes." Offer to adjust any slide content.
 
 Only when running under the Telegram cockpit, append a `⟦FILE:…⟧` sentinel for the .pptx so the Telegram cockpit delivers it automatically:
@@ -648,10 +678,13 @@ Put this on its own line at the very end of your response, after all prose.
 
 ## Guardrails
 
-- **Never fabricate** customer quotes, statistics, or case-study outcomes not in `case-studies.md`.
-- **Claim only what's enforced (product capabilities).** Tag every product capability claim to the `CapabilityCoverage` matrix (Enforced / Simulated / Design-target). Never present a Design-target as live; never present a caveated enforcement point as product-native. Lead with the real differentiators from the product's reference pack. The product gives audit-ready **evidence** — it is not itself certified against the frameworks it evidences.
-- **Never skip the HITL gate** unless the user explicitly bypassed it.
-- **Outline before images** — generate Higgsfield backgrounds only after outline is approved.
+- **Never fabricate** customer quotes, statistics, or case-study outcomes not in `case-studies.md` or `proof.toml`.
+- **Claim only what's enforced in `claims.toml` and `products/<product>/PRODUCT.md`.** Trace every how-it-works claim to `claims.toml` and the product's code-level notes (`D12` enforces `do_not_say` bans automatically). State architectural conditions in clean prose on the slide — never print raw YAML config keys or internal file paths (`D11`). The product gives audit-ready **evidence** — it is not itself certified against the frameworks it evidences.
+- **One Box = One Product by architectural boundary.** Never group multi-product overview slides by release stage (`Shipped vs Beta vs Roadmap`), and never put release-state badges on core slide headers (`D12`).
+- **Build worked examples from the customer's real process inward (Step 4.6).** Verify the actual document bundle, the legally accountable party, the real review trigger, and what the downstream system actually sees before mapping product steps.
+- **Keep `.pptx` speaker notes customer-safe (`D11`).** Never leave `SAY, don't print:`, `⛔`, `⚠️`, or `PRECEDENT:` inside `.pptx` `notes_slide`; put seller coaching in `deck-prep-notes-[company]-[date].md`.
+- **Never skip the Step 5 HITL gate** (even on rebuilds after review feedback) unless the user explicitly bypassed it.
+- **Outline before images** — generate backgrounds only after outline is approved.
 <!-- lint-ok SD11: the pair for this bullet is the narrative in Step 4.5 that a deck once put a
      generated image on six argument-carrying slides and they were deleted. That is the evidence
      for this rule, read as a requirement to do it. Adjudicated 2026-09-22. -->
@@ -661,13 +694,12 @@ Put this on its own line at the very end of your response, after all prose.
   presenter notes, never into nothing. A slide can fail by saying too little just as easily as too
   much (D10 `under-explained`).
 - **Slides sparse** — 3–4 bullets max per content slide. Split if longer.
-- **No invented claims** — every factual claim must trace back to a knowledge file or a source in `recent-news-research.md`.
+- **No invented claims or unverified links** — every factual claim and URL must trace back to a knowledge file or a verified source in the account folder (`D13`).
 - **Mode B fallback** — if the `deck` MCP tool returns a `[deck-error]` or is absent (sidecar not configured), do not retry: either hand off `slides.md` for the operator-run local render (see the fallback note in Mode B) or fall back to Mode A and note it.
 
 ### The four claim classes (`deck_lint` D4 checks all of them)
 
-Product capabilities are covered by the matrix above. These four are the ones that slipped past
-it, each on a real deck:
+Product capabilities are covered by `claims.toml` and `PRODUCT.md` above. These four are the ones that slipped past it, each on a real deck:
 
 - **Outcome claims** — "shorter security review", "more margin", "higher win rate". A claim about
   what happens to the buyer's business needs a **precedent** in the presenter notes (`PRECEDENT: …`
@@ -676,7 +708,8 @@ it, each on a real deck:
 - **Outcome accuracy** — say what actually happens. Security review rarely *kills* an agent; it
   **descopes** it, and the descoped version ships without the capability that justified the build.
   The precise version is both more defensible and more alarming.
-- **Regulatory claims** — a slide naming a framework carries its binding status in the notes
+- **Regulatory claims & buyer applicability** — verify that the cited framework actually covers this
+  buyer's jurisdiction and business activity (Step 1.3), and carry its binding status in the notes
   (voluntary · non-binding · no deadline · consultation not yet issued). **Never sell on "the
   regulator requires this."** A compliance officer who reads their own regulator will correct you,
   and the room is gone.

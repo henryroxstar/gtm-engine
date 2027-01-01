@@ -17,6 +17,7 @@ SKILL = GTMSkill(
     version="0.3.1",
     phase="2",
     description=(
-        'Sweep weekly news, competitor moves, and standards to produce a dated market signal brief, post drafts, and campaign ideas. Trigger when the user says "run my market scan", "weekly market scan", "what\'s moving in the market this week", "scan for market signals", "what should I be posting about", or "content ideas".'
+        'Sweep weekly news, competitors, and standards for a signal brief and post ideas. Not for knowledge ingestion. Trigger when the user says "run my market scan", "weekly market scan".'
     ),
+    recommended_role="brain_radar",
 )

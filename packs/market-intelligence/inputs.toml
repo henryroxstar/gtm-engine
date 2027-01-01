@@ -2,6 +2,12 @@
 #
 # Topics are the union of what THIS pack's node skills read, per docs/knowledge-usage.md.
 
+[[settings]]
+key = "target_company"
+source = "ask"
+required = true
+variants = ["growth-teardown"]
+
 [[knowledge]]
 topic = "voice"
 required = true

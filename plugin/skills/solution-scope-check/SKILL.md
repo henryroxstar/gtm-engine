@@ -1,10 +1,8 @@
 ---
 name: solution-scope-check
 description: >-
-  Evaluate project technical scope, feasibility, resource requirements, and risk boundaries
-  before commercial commitment. Trigger when the user says "check solution scope for
-  [company]", "scope check", "evaluate project feasibility", or "review technical delivery
-  risk".
+  Evaluate technical scope, feasibility, resources, and delivery risk before commercial
+  commitment. Trigger when the user says "check solution scope for [company]", "scope check".
 metadata:
   version: "0.2.0"
   phase: "5"
@@ -38,7 +36,7 @@ scope-validation questions, each tagged with the decision it unlocks and the ass
 documents questions; it never provisions, sends, or contacts anyone, and it never replaces the design.
 
 **Where it sits in the SA chain:**
-`solution-discovery → [scope-check · pre-design] → solution-design → [scope-check · post-design] → build-deck / gateway-runbook`.
+`solution-discovery → [scope-check · pre-design] → solution-design → [scope-check · post-design] → build-deck / implementation-runbook`.
 It is not a fixed step — it is the doc you send the customer **whenever you need scope confirmed**:
 before the design (to validate inputs) or after (to validate the design).
 

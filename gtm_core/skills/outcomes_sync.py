@@ -17,6 +17,7 @@ SKILL = GTMSkill(
     version="0.2.0",
     phase="4",
     description=(
-        'Sync campaign outreach results and publish engagement into outcome ledgers, distilling learnings to promote into knowledge packs. Trigger when the user says "sync outcomes", "how did the campaign do", "update learnings", "what\'s working", "close the loop", or "pull campaign results".'
+        'Sync outreach results and publish metrics into outcome ledgers and knowledge learnings. Trigger when the user says "sync outcomes", "how did the campaign do", "update learnings".'
     ),
+    recommended_effort="low",
 )

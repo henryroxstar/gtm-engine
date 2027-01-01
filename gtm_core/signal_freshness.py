@@ -19,6 +19,7 @@ from typing import Any
 from gtm_core.merge_hygiene import SIGNAL_MAX_AGE_DAYS
 from gtm_core.prospect_paths import latest_json
 from gtm_core.prospects_item import check_vocabulary
+from gtm_core.prospects_lock import ledger_lock
 
 
 @dataclass
@@ -108,46 +109,50 @@ def revalidate_profile_signals(
         FreshnessResult.
     """
     target = latest_json(profile, content_root)
-    if not target.exists():
-        return FreshnessResult()
-
-    try:
-        content = target.read_text(encoding="utf-8")
-        data = json.loads(content)
-        if isinstance(data, list):
-            items = data
-        elif isinstance(data, dict):
-            items = data.get("items", data.get("accounts", []))
-        else:
+    # The whole read-modify-write is one critical section on the ledger's own lock: this file is
+    # rewritten whole, so a status written between the read and the replace would be erased. Never
+    # ``profile_lock`` — the graph runner holds that for the entire run and this runs as its child.
+    with ledger_lock(target):
+        if not target.exists():
             return FreshnessResult()
-    except (json.JSONDecodeError, OSError, ValueError):
-        return FreshnessResult()
 
-    res = audit_signal_freshness(
-        items,
-        as_of=as_of,
-        max_age_days=max_age_days,
-        mutate=not dry_run,
-    )
+        try:
+            content = target.read_text(encoding="utf-8")
+            data = json.loads(content)
+            if isinstance(data, list):
+                items = data
+            elif isinstance(data, dict):
+                items = data.get("items", data.get("accounts", []))
+            else:
+                return FreshnessResult()
+        except (json.JSONDecodeError, OSError, ValueError):
+            return FreshnessResult()
 
-    if not dry_run and res.stale:
-        # Save back atomically
-        payload = json.dumps(data, indent=2, ensure_ascii=False)
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            dir=target.parent,
-            prefix="latest_",
-            suffix=".tmp",
-            delete=False,
-            encoding="utf-8",
-        ) as tf:
-            tf.write(payload)
-            tf.flush()
-            os.fsync(tf.fileno())
-            tmp_name = tf.name
-        os.replace(tmp_name, target)
+        res = audit_signal_freshness(
+            items,
+            as_of=as_of,
+            max_age_days=max_age_days,
+            mutate=not dry_run,
+        )
 
-    return res
+        if not dry_run and res.stale:
+            # Save back atomically
+            payload = json.dumps(data, indent=2, ensure_ascii=False)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                dir=target.parent,
+                prefix="latest_",
+                suffix=".tmp",
+                delete=False,
+                encoding="utf-8",
+            ) as tf:
+                tf.write(payload)
+                tf.flush()
+                os.fsync(tf.fileno())
+                tmp_name = tf.name
+            os.replace(tmp_name, target)
+
+        return res
 
 
 def main(argv: list[str] | None = None) -> int:

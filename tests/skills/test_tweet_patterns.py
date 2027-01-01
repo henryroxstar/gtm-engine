@@ -1,6 +1,6 @@
 """Tests for gtm_core.tweet_patterns (X tweet-pattern catalog registry).
 
-The final test is the CI drift enforcer — the committed docs/x-tweet-patterns.md must match a
+The final test is the CI drift enforcer — the committed docs/playbooks/x-tweet-patterns.md must match a
 fresh render — mirroring tests/skills/test_knowledge_usage.py::test_committed_usage_doc_in_sync.
 """
 
@@ -15,8 +15,8 @@ import pytest
 from gtm_core import tweet_patterns as tp
 
 REPO = Path(__file__).resolve().parents[2]
-HOOK_CRAFT = REPO / "docs" / "hook-craft.md"
-VIRALITY_ENGINEERING = REPO / "docs" / "virality-engineering.md"
+HOOK_CRAFT = REPO / "docs" / "playbooks" / "hook-craft.md"
+VIRALITY_ENGINEERING = REPO / "docs" / "playbooks" / "virality-engineering.md"
 
 
 def _write_registry(tmp_path: Path, *rows: str) -> Path:
@@ -264,10 +264,10 @@ def test_render_includes_not_in_catalog_section(tmp_path):
 
 
 def test_committed_catalog_doc_in_sync():
-    """docs/x-tweet-patterns.md must match a fresh render.
+    """docs/playbooks/x-tweet-patterns.md must match a fresh render.
     Regenerate with: uv run python -m gtm_core.tweet_patterns generate"""
     assert tp.check(), (
-        "docs/x-tweet-patterns.md is stale — run: uv run python -m gtm_core.tweet_patterns generate"
+        "docs/playbooks/x-tweet-patterns.md is stale — run: uv run python -m gtm_core.tweet_patterns generate"
     )
 
 

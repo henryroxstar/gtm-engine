@@ -40,7 +40,7 @@ def test_real_repo_passes():
 
 def test_denylisted_registry_id_fails(tmp_path):
     reg = tmp_path / "models.toml"
-    reg.write_text(REAL_REGISTRY.read_text().replace("deepseek-v4-flash", "deepseek-chat"))
+    reg.write_text(REAL_REGISTRY.read_text().replace('"deepseek-flash"', '"deepseek-chat"'))
     empty_scan = tmp_path / "scan"  # no python dirs → part (a) clean, isolate part (b)
     empty_scan.mkdir()
     r = _run({"MODEL_REGISTRY": str(reg), "MODEL_SCAN_ROOT": str(empty_scan)})
@@ -66,3 +66,20 @@ def test_tool_name_does_not_false_positive(tmp_path):
     )
     r = _run({"MODEL_SCAN_ROOT": str(scan)})
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize(
+    "bad_literal",
+    [
+        'M = "eleven_turbo_v2_5"\n',
+        'M = "gemini-3-pro-image-preview"\n',
+        'M = "higgsfield-ai/dop/standard"\n',
+    ],
+)
+def test_hardcoded_media_and_voice_literals_fail(tmp_path, bad_literal):
+    scan = tmp_path / "scan"
+    (scan / "agent").mkdir(parents=True)
+    (scan / "agent" / "media_probe.py").write_text(bad_literal)
+    r = _run({"MODEL_SCAN_ROOT": str(scan)})
+    assert r.returncode == 1
+    assert "hardcoded model id" in r.stdout

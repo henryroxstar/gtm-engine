@@ -13,6 +13,7 @@ one source with two different grades has no honest tally, so that source is left
 from __future__ import annotations
 
 import csv
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -51,7 +52,7 @@ def grading_files(profile: str, content_root: Path | None = None) -> list[Path]:
     return sorted(folder.glob(GLOB)) if folder.is_dir() else []
 
 
-def _grade_column(header: list[str]) -> str | None:
+def _grade_column(header: Sequence[str]) -> str | None:
     return next((h for h in header if h.strip().startswith("agentic_grade")), None)
 
 

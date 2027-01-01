@@ -1,0 +1,16 @@
+# packs/planning/graphs/offer-design.toml
+#
+# High-ticket B2B offer design, enterprise pilot packaging, and tier fencing.
+
+pack = "planning"
+variant = "offer-design"
+title = "B2B Offer Design"
+description = "Design high-ticket B2B offers, enterprise pilot structures, and tier packaging."
+
+[[nodes]]
+id = "offer"
+model_role = "brain_plan"
+skill = "offer-design"
+gate = false
+mcp_servers = []
+prompt = "Run the offer-design skill in unattended mode for the requested product or segment. Load product, ICP, and case-study knowledge, structure the value metric, entry pilot, and risk reversal, and save under content/<active>/offers/."

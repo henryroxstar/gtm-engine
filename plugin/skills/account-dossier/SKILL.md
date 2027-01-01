@@ -1,15 +1,17 @@
 ---
 name: account-dossier
 description: >-
-  Generate an on-brand executive or seller account dossier and meeting-prep brief as a Word
-  docx or markdown research pack. Trigger when the user says "make a dossier for [account]",
-  "prep me on [account/person]", "account dossier", "one-pager on [company]", or "prospecting
-  brief for [account]".
+  Generate an account research dossier and meeting-prep pack in docx or markdown. Not for
+  MEDDPICC plans. Trigger when the user says "make a dossier for [account]", "account
+  dossier".
 metadata:
   version: "0.4.0"
   phase: "4"
   capability_tier: core
+  latency_class: marathon
 ---
+> **Heads-up (multi-minute workflow):** Before starting your first tool batch, give the operator a 1-line summary of the scope and expected duration (typically 2–15 minutes).
+
 
 # Account Dossier
 
@@ -47,9 +49,9 @@ The dossier carries **zero hardcoded company strings** — everything brand-spec
 > PROFILE.md, or a product the operator named); omit it for profile-wide work — a profile that keeps one
 > shared knowledge pack always falls back to the profile level, so nothing changes for it.
 
-- **`profiles/<active>/knowledge/product.md`** + **`company.md`** — what "our product" is and the
+- **`product.md`** (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) + **`company.md`** — what "our product" is and the
   gap we close (for §5 and the process-flow visual).
-- **`profiles/<active>/knowledge/icp-personas.md`** — the buyer persona's worldview and what they're
+- **`icp-personas.md`** (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`) — the buyer persona's worldview and what they're
   allergic to (for §8).
 
 **Brand colours:** resolve from the brand kit — `palette.canvas` (background), `palette.primary`
@@ -59,10 +61,8 @@ accent is picked up. Pass the resolved hexes to the visuals script in Step 6.
 
 If **no** profile resolves, use a neutral achromatic fallback — `#0B0B0F` ground, `#FFFFFF` text,
 `#9AA0A6` accent — and say in the output that the document is unbranded.
-> Corrected 2026-09-01. This step used to name a hardcoded "on-brand default palette" of navy
-> `#0A0E27` / blue `#3E7BFA` / purple `#B57BFF` / cyan `#22D3EE`. Those matched no tenant in this
-> repo — it was a fifth invented palette described as on-brand. A fallback must look obviously
-> unset, never like somebody's brand.
+> A fallback must look obviously unset, never like somebody's brand: an invented "default
+> palette" matches no tenant and passes for one.
 
 **Byline default = the company brand** (`deck_byline` / `brand_name`), never an individual's name.
 
@@ -125,7 +125,7 @@ Derive the visual labels from the **active profile's `product.md`** (loaded in S
 Then run the bundled helper with those derived values plus the resolved brand colors:
 
 ```bash
-python scripts/dossier_visuals.py --out <work_dir> --which both \
+python plugin/skills/account-dossier/scripts/dossier_visuals.py --out content/<active>/accounts/<account-slug>/_work --which both \
   --bg "<bg_hex>" --accent1 "<accent1_hex>" --accent2 "<accent2_hex>" --accent3 "<accent3_hex>" \
   --gap-title "<gap title from product.md>" \
   --gap-cards "<label 1>;<label 2>;<label 3>" \
@@ -145,7 +145,7 @@ hand-write and run an arbitrary program; the least-privilege policy only permits
 specific reviewed scripts* (exactly as `python` is gated to `dossier_visuals.py`). Your job is to
 **compose the spec**; the script renders it deterministically.
 
-1. Write `<work_dir>/dossier-spec.json` — a `{ "brand": {…}, "closingLine": "…", "blocks": [ … ] }`
+1. Write `content/<active>/accounts/<account-slug>/_work/dossier-spec.json` — a `{ "brand": {…}, "closingLine": "…", "blocks": [ … ] }`
    document. The **block types and the fixed 12-section order** are defined in
    [references/document-structure.md](references/document-structure.md): `banner`, `callout`,
    `heading`, `paragraph`, `facts_table`, `table`, `two_col`, `questions`, `image`, `sources`.
@@ -157,18 +157,20 @@ specific reviewed scripts* (exactly as `python` is gated to `dossier_visuals.py`
    external install needed):
 
 ```bash
-uv run python scripts/render_dossier_pydocx.py <work_dir>/dossier-spec.json \
-  <work_dir>/account-dossier-[account]-[YYYY-MM-DD].docx
+uv run python plugin/skills/account-dossier/scripts/render_dossier_pydocx.py content/<active>/accounts/<account-slug>/_work/dossier-spec.json \
+  content/<active>/accounts/<account-slug>/_work/account-dossier-[account]-[YYYY-MM-DD].docx
 ```
 
 This is the **primary/default renderer**. `scripts/build_dossier.js` (docx-js, Node) reads the
 identical spec and is kept as an alternative for local dev when the `docx` npm package happens to be
 installed — but `npm install`/`npx` are hard-denied by the agent's permission policy
-(`agent/permissions.py:_DANGEROUS_PROGRAMS`), so `node scripts/build_dossier.js …` reliably fails
+(`agent/permissions/shell.py:_DANGEROUS_PROGRAMS`), so `node scripts/build_dossier.js …` reliably fails
 with `Cannot find module 'docx'` in this environment. Both renderers are committed and reviewed;
 prefer the Python one unless you already know the Node module is present.
 
-(`scripts/` is this skill's directory — run from here or prefix with the skill's absolute path.)
+(`scripts/` is this skill's directory, `plugin/skills/account-dossier/scripts/`; the commands name it
+from the run's working folder, which is the repo root on an operator run and the workspace on a hosted
+one — both can read `plugin/`. Never `cd` into it or use an absolute path.)
 
 ---
 
@@ -179,7 +181,7 @@ prefer the Python one unless you already know the Node module is present.
    it is **≤4 pages** and renders correctly (banner, tables, callouts, embedded PNGs, hyperlinks):
 
 ```bash
-python <docx-skill>/scripts/office/soffice.py --headless --convert-to pdf <doc>.docx
+soffice --headless --convert-to pdf --outdir content/<active>/accounts/<account-slug>/_work <doc>.docx
 pdftoppm -jpeg -r 150 <doc>.pdf page   # one page-NN.jpg per page → eyeball + count
 ```
 
@@ -222,12 +224,12 @@ pdftoppm -jpeg -r 150 <doc>.pdf page   # one page-NN.jpg per page → eyeball + 
 - **Never fabricate.** Mark unknowns as unknown; don't invent funding, headcount, or dates.
 - **Product-accuracy discipline on any capability claim** — if the dossier states what the active
   company's product does, tag it SHIPPED/CONDITIONAL/ROADMAP and never state conditional/roadmap as live;
-  verify cited facts too: `docs/product-accuracy.md`.
+  verify cited facts too: `docs/playbooks/product-accuracy.md`.
 - **Every external claim gets a source** (§11). Internal docs are referenced as plain text — never
   as `#` placeholder links (they break docx validation).
 - **No fake urgency.** If a regulatory deadline moved, say so and turn it into an honest angle.
 - **§9 questions follow the evidence-based method, not vibes.** Sequence and phrase them per
-  `docs/sales-questions-by-deal-phase.md` (Phase 2 + Phase 4, and its anchor-first technique) and
+  `docs/playbooks/sales-questions-by-deal-phase.md` (Phase 2 + Phase 4, and its anchor-first technique) and
   `references/document-structure.md` §9 for how that plays out in this document's three groups.
   Escalate to Implication and Need-payoff questions — don't stop at Situation.
 - **Match §9's sequencing weight to deal complexity.** Run the full anchor → Problem → Implication →
@@ -311,8 +313,8 @@ because it may run across many accounts in one pass, not just one.
   3. **Likely needs** — 2-3 needs/pain points a company like this, in this cohort, plausibly has —
      inferred, not fabricated as confirmed fact.
   4. **How [lead product] concretely helps** — one short paragraph grounding the fit in
-     `profiles/<active>/knowledge/product.md`, with the same SHIPPED/CONDITIONAL/ROADMAP
-     product-accuracy discipline as the standard dossier (`docs/product-accuracy.md`) — never state
+     `product.md` (resolved above), with the same SHIPPED/CONDITIONAL/ROADMAP
+     product-accuracy discipline as the standard dossier (`docs/playbooks/product-accuracy.md`) — never state
      a conditional/roadmap capability as live.
   - Close with one line naming the recommended next step (a call to book, a specific angle to open
     with) — not a hard sell, an internal prep note.

@@ -27,7 +27,7 @@ freshness = "evergreen"
 
 [[knowledge]]
 topic = "audience-psychology"
-required = true          # short-form lives or dies on the first three seconds
+required = false         # optional enhancement matching packs/marketing/inputs.toml; absent = use icp-personas
 freshness = "evergreen"
 
 [[knowledge]]

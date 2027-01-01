@@ -1,0 +1,6 @@
+# Scenario pack manifest. The demo tool reads `schema`; the rest is provenance for people.
+[pack]
+schema      = 1
+produced_by = "gtm-engine implementation-runbook"
+produced_at = "2026-10-29"
+source      = "implementation-runbook-example-freight-2026-10-29.md"

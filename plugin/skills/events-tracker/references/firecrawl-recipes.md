@@ -24,11 +24,20 @@ A typical 6–8 source run costs approximately 8–20 credits (~$0.25–$0.65 at
 ## Firecrawl MCP usage (primary path when connected)
 
 When Firecrawl is connected via the plugin's `.mcp.json`, use the Firecrawl MCP tools directly:
-- `firecrawl_scrape` — scrape a single URL (pass `formats: ["json"]` + schema for structured data)
+- `firecrawl_scrape` — scrape a single URL (pass `formats: ["markdown", "query"]` + `queryOptions.prompt` for structured data, then validate it)
 - `firecrawl_search` — web search with optional content scraping
 - `firecrawl_map` — list URLs on a site cheaply
 
 Pass `waitFor: 5000` for JS-rendered calendars. Set `onlyMainContent: false` for event list/grid pages.
+
+**Structured data (firecrawl-mcp 3.41).** The MCP scrape tool has no `json` format and no schema
+option any more. Ask with `formats: ["markdown", "query"]` and a `queryOptions.prompt` naming the
+fields: the `markdown` keeps the page captured and its cost recorded, and the reply's `answer` holds
+the model-written JSON. That answer comes from an untrusted page (§R5), so check it in code before
+using any row: write `answer` to a scratch file under the run's content root and run
+`python -m gtm_core.minischema ${CLAUDE_PLUGIN_ROOT}/skills/events-tracker/references/event_schema.json <file>`
+(`attendee_schema.json` for guest lists). Exit 0 means use it; anything else means drop it and
+take the page to the browser path. Keep only names that also appear in the captured `markdown`.
 
 ---
 
@@ -44,7 +53,7 @@ python firecrawl_scrape.py self-check
 python firecrawl_scrape.py scrape "https://luma.com/genai-ny" \
     --schema event_schema.json \
     --prompt "Extract every event: name, date, start/end time, venue, city, in-person/online, ticket price, and link." \
-    --wait 5000 --full-page --out luma_events.json
+    --wait 5000 --full-page --out content/<active>/events/luma_events.json
 ```
 
 ---
@@ -56,10 +65,9 @@ Luma calendars (e.g., `luma.com/genai-ny`, `luma.com/the-ai-agents-community`) l
 ```
 MCP call: firecrawl_scrape
   url: "https://luma.com/{calendar-slug}"
-  formats: ["json"]
-  jsonOptions:
-    schema: {contents of event_schema.json}
-    prompt: "Extract every event card: name, date, start/end time, venue, city, in-person/online, ticket price, and the direct event link."
+  formats: ["markdown", "query"]
+  queryOptions:
+    prompt: "Extract every event card: name, date, start/end time, venue, city, in-person/online, ticket price, and the direct event link. Return only a JSON object {\"events\": [...]} with the fields of event_schema.json."
   waitFor: 5000
   onlyMainContent: false
 ```
@@ -76,10 +84,9 @@ MCP call: firecrawl_scrape
 ```
 MCP call: firecrawl_scrape
   url: "https://www.eventbrite.com/d/{city-slug}/agentic-ai/"
-  formats: ["json"]
-  jsonOptions:
-    schema: {contents of event_schema.json}
-    prompt: "Extract each event: title, date, time, venue, city, price (or Free), and link."
+  formats: ["markdown", "query"]
+  queryOptions:
+    prompt: "Extract each event: title, date, time, venue, city, price (or Free), and link. Return only a JSON object {\"events\": [...]} with the fields of event_schema.json."
   waitFor: 4000
   onlyMainContent: false
 ```
@@ -98,10 +105,9 @@ MCP call: firecrawl_search
 ```
 MCP call: firecrawl_scrape
   url: "https://www.meetup.com/{group-slug}/events/"
-  formats: ["json"]
-  jsonOptions:
-    schema: {contents of event_schema.json}
-    prompt: "Extract upcoming events: name, date, time, venue, city, price, and link."
+  formats: ["markdown", "query"]
+  queryOptions:
+    prompt: "Extract upcoming events: name, date, time, venue, city, price, and link. Return only a JSON object {\"events\": [...]} with the fields of event_schema.json."
   waitFor: 4000
   onlyMainContent: false
 ```
@@ -110,19 +116,11 @@ Individual event pages (`/<group>/events/<id>/`) carry the firm date and RSVP co
 
 ---
 
-## Multiple sources at once — extract()
+## Multiple sources at once
 
-When scraping several specific event URLs in one call:
-
-```
-MCP call: firecrawl_extract
-  urls:
-    - "https://luma.com/{calendar-1}"
-    - "https://nyc.aitinkerers.org/"
-    - "https://www.meetup.com/{group}/events/"
-  prompt: "Extract every upcoming agentic-AI event with date, venue, city, price, and link."
-  schema: {contents of event_schema.json}
-```
+firecrawl-mcp 3.41 has no `firecrawl_extract` tool. For several specific event URLs, run the
+`firecrawl_scrape` recipe above once per URL (each is budget-checked on its own), or use the
+Python script's `extract` command, which still calls the REST endpoint.
 
 ---
 
@@ -167,28 +165,16 @@ Navigate to the event page and look for a "Guests" or "Attendees" tab. If visibl
 ```
 MCP call: firecrawl_scrape
   url: "https://lu.ma/{event-slug}/guests"
-  formats: ["json"]
-  jsonOptions:
-    schema:
-      type: object
-      properties:
-        attendees:
-          type: array
-          items:
-            type: object
-            properties:
-              name: {type: string}
-              title: {type: string}
-              company: {type: string}
-              profile_url: {type: string}
-    prompt: "Extract every attendee's name, job title, company, and Luma profile URL."
+  formats: ["markdown", "query"]
+  queryOptions:
+    prompt: "Extract every attendee. Return only a JSON object {\"attendees\": [...]} whose items have exactly these string fields: name, title, company, profile_url (their Luma profile URL)."
   waitFor: 5000
   onlyMainContent: false
 ```
 
 **Step 3 — Filter to ICP-matching companies**
 
-Run company names through the ICP gates in `profiles/<active>/knowledge/icp-personas.md`. Keep roles signaling buying authority: Founder/CEO/CTO/CPO/CISO, Head of AI, VP Engineering, Director, Principal Engineer/Architect.
+Run company names through the ICP gates in `icp-personas.md` (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`). Keep roles signaling buying authority: Founder/CEO/CTO/CPO/CISO, Head of AI, VP Engineering, Director, Principal Engineer/Architect.
 
 **Step 4 — Feed into the prospecting run**
 

@@ -13,10 +13,11 @@ import html
 import logging
 from pathlib import Path
 
+import telegram
+from telegram import Update
 from telegram.constants import ChatAction
 from telegram.ext import ContextTypes
 
-import telegram
 from agent import voice
 from cockpit.base import CockpitComponent
 from cockpit.gates import _EDIT_DIRECTIVE
@@ -30,7 +31,6 @@ from gtm_core.uploads import (
     save_inbound_image,
     suffix_for_media_type,
 )
-from telegram import Update
 
 logger = logging.getLogger("cockpit.bot")
 
@@ -57,7 +57,10 @@ class IngressHandlers(CockpitComponent):
             # Imported as a module, not `from gtm_core.creator_brief import …`: the public cut
             # withholds creator_brief, and ruff files a missing submodule as third-party, so the
             # from-form sorted differently there and failed the public repo's lint.
-            from gtm_core import creator_brief
+            try:
+                from gtm_core import creator_brief
+            except ImportError:
+                return
             from gtm_core.house_notes import append
             from gtm_core.paths import resolve_content_root
 
@@ -87,10 +90,6 @@ class IngressHandlers(CockpitComponent):
         text = update.message.text
         profile = self.store.active_profile(chat_id)
         header = f"[{profile}] "
-
-        # Wizard intercept: if this chat is mid-wizard, consume the message.
-        if await self._root._wizard._handle_wizard_answer(chat_id, text, update):
-            return
 
         # If the chat is mid-edit on a plan gate, this message is the edit notes.
         if self._awaiting_edit.pop(chat_id, False):
@@ -139,9 +138,8 @@ class IngressHandlers(CockpitComponent):
                 suffix = ".jpg"
             elif msg.document and (msg.document.mime_type or "").startswith("image/"):
                 doc = msg.document
-                raw_suffix = Path(doc.file_name or "").suffix or (
-                    suffix_for_media_type(doc.mime_type) or ""
-                )
+                mime = doc.mime_type or ""
+                raw_suffix = Path(doc.file_name or "").suffix or (suffix_for_media_type(mime) or "")
                 suffix = normalize_suffix(raw_suffix)  # raises ValueError if unsupported
                 tg_file = await doc.get_file()
             else:
@@ -299,9 +297,7 @@ class IngressHandlers(CockpitComponent):
             await msg.reply_text(f"{header}🤔 I couldn't make out any words — try again?")
             return
 
-        # Mirror on_text: a wizard answer or plan-gate edit can arrive by voice too.
-        if await self._root._wizard._handle_wizard_answer(chat_id, transcript, update):
-            return
+        # Mirror on_text: a plan-gate edit can arrive by voice too.
         if self._awaiting_edit.pop(chat_id, False):
             prompt = _EDIT_DIRECTIVE.format(edit_notes=transcript)
             self._record_house_note(profile, transcript)

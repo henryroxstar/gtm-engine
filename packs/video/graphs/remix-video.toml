@@ -1,0 +1,81 @@
+# packs/video/graphs/remix-video.toml
+#
+# The remix-video pack graph (PRD 2026-10-21).
+# Adapts an owned/licensed reference video into a brand-aligned version with exact cut timing,
+# a one-run human-approved style override, always-on synthetic disclosure, and a 15-second
+# test-section gate before full render spend.
+#
+# GATES (3 human gates total):
+#   - Node 2 (plan): `gate = true`, carries style-override request and cost estimate.
+#   - Node 5 (test-section): `gate = true`, pauses with a 15s vertical slice before full spend.
+#   - Node 8 (publish): `gate = true`, `external_effect = "publish"`, final review and channel staging.
+
+pack = "video"
+variant = "remix-video"
+
+[[nodes]]
+id = "decompile"
+model_role = "brain_radar"
+role_override_reason = "mechanical video decompile over untrusted reference clip"
+skill = "video-remix"
+mcp_servers = ["vision"]
+prompt = "Run the video-remix decompile step on the reference video: extract exact cuts, beat grid, word timings, OCR on-screen text, per-shot motion, voice pitch/energy, and verify instrumental music bed for vocal bleed."
+
+[[nodes]]
+id = "plan"
+depends_on = ["decompile"]
+model_role = "brain_plan"
+skill = "video-remix"
+gate = true
+mcp_servers = []
+prompt = "Run the video-remix plan step. Propose the remix plan card with element map, OCR word keep/adapt checklist, forbidden reference names, style-override request, rights declaration, and preflight cost estimate."
+
+[[nodes]]
+id = "script"
+depends_on = ["plan"]
+model_role = "brain_plan"
+skill = "video-remix"
+mcp_servers = ["judge"]
+prompt = "Run the video-remix script step. Write beat-fitted lines on the original onset timestamps, set synthetic_disclosure, and build the shot list locking frames to the cut list."
+
+[[nodes]]
+id = "cast-assets"
+depends_on = ["script"]
+model_role = "brain_plan"
+skill = "video-render"
+mcp_servers = ["gemini_image", "higgsfield_video", "vision"]
+prompt = "Generate characters, background plates, and speech audio according to the approved plan. Precheck monthly budget cap before paid generation and verify voice pitch against reference measurements."
+
+[[nodes]]
+id = "test-section"
+depends_on = ["cast-assets"]
+model_role = "brain_plan"
+skill = "video-finish"
+gate = true
+mcp_servers = ["tts", "vision"]
+prompt = "Build and finish one representative 15-second section (test-section) of the film using `python -m gtm_core.film.cli build --section <id>`. Present the mixed test section for human review before full render spend."
+
+[[nodes]]
+id = "render"
+depends_on = ["test-section"]
+model_role = "brain_plan"
+skill = "video-render"
+mcp_servers = ["higgsfield_video", "gemini_image", "tts", "vision"]
+prompt = "Render all remaining shots frame-exact against the cut list. Reuse cached shots from the test-section, apply ffmpeg chromakey to green-screen clips, and check face grids for motion transfer requirements."
+
+[[nodes]]
+id = "finish"
+depends_on = ["render"]
+model_role = "brain_plan"
+skill = "video-finish"
+mcp_servers = ["tts", "vision"]
+prompt = "Assemble the full beat-clocked film with ducked audio bed, side-by-side reference comparison video, face grid, and write finish-<ratio>.json and a compliant render-manifest.json with synthetic=True."
+
+[[nodes]]
+id = "publish"
+depends_on = ["finish"]
+model_role = "brain_plan"
+skill = "content-publish"
+gate = true
+external_effect = "publish"
+prompt = "Stage the finished remix video and side-by-side review for Gate 2 publish with the required Article 50 synthetic disclosure line."

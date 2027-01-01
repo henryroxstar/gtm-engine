@@ -60,8 +60,9 @@ def _tags(page):
 
 
 def _css(page):
-    css = re.search(r"<style>(.*?)</style>", page, re.S).group(1)
-    return re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    m = re.search(r"<style>(.*?)</style>", page, re.S)
+    assert m is not None, "no <style> block on the page"
+    return re.sub(r"/\*.*?\*/", "", m.group(1), flags=re.S)
 
 
 def raw_colour_violations(page) -> list[str]:
@@ -379,7 +380,9 @@ def test_checker_catches_every_shape_of_violation(tmp_path):
 def test_the_palette_is_closed_and_read_whole(tmp_path):
     page = _page(tmp_path, _seed(tmp_path))
     assert style_blocks(page) == 1
-    root = re.search(r":root\s*\{([^}]*)\}", _css(page)).group(1)
+    root_m = re.search(r":root\s*\{([^}]*)\}", _css(page))
+    assert root_m is not None
+    root = root_m.group(1)
     assert set(re.findall(r"(--[\w-]+)\s*:", root)) == TOKENS
 
 

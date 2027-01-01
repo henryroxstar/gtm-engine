@@ -17,9 +17,9 @@ import re
 from pathlib import Path
 
 try:
-    from ..video_lint import SAFE_AREAS
+    from ..video_lint.model import SAFE_AREAS
 except ImportError:
-    from . import SAFE_AREAS
+    from .safe_areas import SAFE_AREAS
 from .base import SceneError
 
 # Remote network URLs or protocols

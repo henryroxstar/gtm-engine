@@ -129,10 +129,11 @@ def run_context_record(
     session_runs: int,
     tally: dict[str, Any],
     context: dict[str, Any] | None,
+    turns_detail: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The one per-run record the backend logs: ids, the turn figures and the context breakdown."""
     ctx = context or summarize_context_usage(None)
-    return {
+    rec: dict[str, Any] = {
         "run_id": run_id,
         "workspace_id": workspace_id,
         "agent_id": agent_id,
@@ -144,29 +145,63 @@ def run_context_record(
         "context_total_tokens": ctx["total_tokens"],
         **{k: ctx[k] for k in _CONTEXT_KEYS},
     }
+    if turns_detail is not None:
+        rec["turns_detail"] = turns_detail
+    return rec
+
+
+_MAX_TURN_HISTORY = 64
 
 
 class TurnTally:
-    """Per-run usage tally over the MAIN thread's model turns (a subagent's turns are not counted)."""
+    """Per-run usage tally over the MAIN thread's model turns (plus bounded per-turn detail)."""
 
     def __init__(self) -> None:
         self.turns = 0
         self.first_turn_cache_creation: int | None = None
         self.last_turn_input_tokens: int | None = None
+        self.turn_history: list[dict[str, Any]] = []
 
     def note(self, usage: Any, *, parent_tool_use_id: str | None = None) -> None:
-        if parent_tool_use_id or not isinstance(usage, dict):
+        if not isinstance(usage, dict):
             return
+        inp = _tok(usage.get("input_tokens")) or 0
+        outp = _tok(usage.get("output_tokens")) or 0
         cache_creation = _tok(usage.get("cache_creation_input_tokens")) or 0
-        total_in = (
-            (_tok(usage.get("input_tokens")) or 0)
-            + cache_creation
-            + (_tok(usage.get("cache_read_input_tokens")) or 0)
-        )
+        cache_read = _tok(usage.get("cache_read_input_tokens")) or 0
+        if parent_tool_use_id:
+            if len(self.turn_history) < _MAX_TURN_HISTORY:
+                self.turn_history.append(
+                    {
+                        "turn": len(self.turn_history) + 1,
+                        "scope": "subagent",
+                        "input_tokens": inp,
+                        "output_tokens": outp,
+                        "cache_creation_input_tokens": cache_creation,
+                        "cache_read_input_tokens": cache_read,
+                    }
+                )
+            return
+        total_in = inp + cache_creation + cache_read
         if self.turns == 0:
             self.first_turn_cache_creation = cache_creation
         self.turns += 1
         self.last_turn_input_tokens = total_in
+        if len(self.turn_history) < _MAX_TURN_HISTORY:
+            self.turn_history.append(
+                {
+                    "turn": self.turns,
+                    "scope": "main",
+                    "input_tokens": inp,
+                    "output_tokens": outp,
+                    "cache_creation_input_tokens": cache_creation,
+                    "cache_read_input_tokens": cache_read,
+                }
+            )
+
+    def turns_detail(self) -> list[dict[str, Any]]:
+        """Return bounded per-turn usage snapshots recorded during this run/stage."""
+        return list(self.turn_history)
 
     def as_dict(self) -> dict[str, Any]:
         return {

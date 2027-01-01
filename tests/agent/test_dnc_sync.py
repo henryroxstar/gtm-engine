@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from agent import dnc_sync
+from gtm_core.prospect_paths import suppression_ledger
 
 
 @dataclasses.dataclass
@@ -45,20 +46,21 @@ def _lists(*ids):
     return json.dumps({"message": "ok", "payload": {"items": [{"id": i} for i in ids]}})
 
 
-def _items(*values):
+def _items(*values, page=1, total=1):
     return json.dumps(
         {
             "message": "ok",
             "payload": {
                 "dncListDetails": [
                     {"value": v, "type": "domain" if v.startswith("@") else "email"} for v in values
-                ]
+                ],
+                "meta": {"currentPage": page, "totalPages": total},
             },
         }
     )
 
 
-_EMPTY_ITEMS = json.dumps({"message": "ok", "payload": {"dncListDetails": []}})
+_EMPTY_ITEMS = _items()
 
 
 def _run(tmp_path, monkeypatch, records, *, lists_raw, items_by_page, profile="example"):
@@ -88,7 +90,7 @@ def _cache_path(tmp_path, profile="example"):
 
 def _write_ledger(tmp_path, rows, profile="example"):
     """rows: list of (email, reason)."""
-    p = tmp_path / profile / "prospects" / ".pool" / "suppression.csv"
+    p = suppression_ledger(profile, tmp_path)
     p.parent.mkdir(parents=True, exist_ok=True)
     lines = ["email,reason,source,date"]
     lines += [f"{e},{r},test,2026-09-21" for e, r in rows]
@@ -115,6 +117,7 @@ def test_a_successful_sync_writes_the_cache_and_reconciles(tmp_path, monkeypatch
     assert cached["emails"] == ["dana@acme.example"]
     assert cached["domains"] == ["bracken.example"]
     assert cached["fetched_at"].endswith("Z")
+    assert cached["provider"] == "saleshandy"
     reconciled = [r for r in records if r["event"] == "dnc_reconciled"]
     assert len(reconciled) == 1
     assert reconciled[0]["findings"] == []
@@ -138,6 +141,63 @@ def test_a_ledger_row_absent_from_the_provider_is_a_finding(tmp_path, monkeypatc
     findings = [r for r in records if r["event"] == "dnc_reconciled"][0]["findings"]
     assert len(findings) == 1
     assert "ghost@bracken.example" in findings[0]
+
+
+def test_a_partial_read_merges_into_the_cache_and_reconciles_on_the_fresh_read(
+    tmp_path, monkeypatch
+):
+    """A read missing an entry the cache holds keeps that entry (add-only), while the reconcile
+    still compares the ledger with this read alone: a ledger opt-out the provider no longer has
+    is a finding even though the merged cache still lists the address."""
+    records: list = []
+    _fake_ledgers(monkeypatch, records)
+    _write_ledger(tmp_path, [("kept@acme.example", "dnc-optout")])
+    cache = _cache_path(tmp_path)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(
+        json.dumps(
+            {
+                "emails": ["kept@acme.example"],
+                "domains": ["old.example"],
+                "fetched_at": "2026-09-20T00:00:00Z",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    rc, _ = _run(
+        tmp_path,
+        monkeypatch,
+        records,
+        lists_raw=_lists("L1"),
+        items_by_page=[_items("new@acme.example")],
+    )
+    assert rc == 0
+    cached = json.loads(cache.read_text())
+    assert cached["emails"] == ["kept@acme.example", "new@acme.example"]
+    assert cached["domains"] == ["old.example"]
+    findings = [r for r in records if r["event"] == "dnc_reconciled"][0]["findings"]
+    assert any("kept@acme.example" in f for f in findings)
+
+
+def test_an_unreadable_cache_is_kept_and_the_sync_fails(tmp_path, monkeypatch):
+    records: list = []
+    _fake_ledgers(monkeypatch, records)
+    cache = _cache_path(tmp_path)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text("{not json", encoding="utf-8")
+
+    rc, _ = _run(
+        tmp_path,
+        monkeypatch,
+        records,
+        lists_raw=_lists("L1"),
+        items_by_page=[_items("new@acme.example")],
+    )
+    assert rc == 1
+    assert cache.read_text() == "{not json"
+    assert [r for r in records if r.get("reason") == "cache_unreadable"]
+    assert [r for r in records if r["event"] == "dnc_reconciled"]
 
 
 # --- the refusals --------------------------------------------------------------------
@@ -343,17 +403,15 @@ def test_every_list_is_paged_to_exhaustion(tmp_path, monkeypatch):
         records,
         lists_raw=_lists("L1", "L2"),
         items_by_page=[
-            _items("a@acme.example"),
-            _items("b@acme.example"),
-            _EMPTY_ITEMS,
+            _items("a@acme.example", page=1, total=2),
+            _items("b@acme.example", page=2, total=2),
             _items("c@bracken.example"),
-            _EMPTY_ITEMS,
         ],
     )
     assert rc == 0
     cached = json.loads(_cache_path(tmp_path).read_text())
     assert cached["emails"] == ["a@acme.example", "b@acme.example", "c@bracken.example"]
-    assert calls["items"] >= 4  # both lists were paged, not just the first
+    assert calls["items"] == 3  # both lists were paged, not just the first
 
 
 # --- the alert aggregates -------------------------------------------------------------
@@ -521,7 +579,7 @@ def test_a_ledger_row_with_no_company_domain_still_reconciles_on_its_address(tmp
     matching everyone at a blank domain."""
     records: list = []
     _fake_ledgers(monkeypatch, records)
-    path = tmp_path / "example" / "prospects" / ".pool" / "suppression.csv"
+    path = suppression_ledger("example", tmp_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         "email,reason,source,date,name,company_domain\n"

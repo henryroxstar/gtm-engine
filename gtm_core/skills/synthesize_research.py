@@ -15,6 +15,6 @@ SKILL = GTMSkill(
     version="0.1.0",
     phase="3D",
     description=(
-        'Synthesize qualitative customer feedback, interview transcripts, and support issues into structured product insights, pain points, and feature requests. Trigger when the user says "synthesize research", "analyze user feedback", "customer research synthesis", or "voice of customer summary".'
+        'Synthesize customer interviews, feedback, and issues into pain points and feature requests. Trigger when the user says "synthesize research", "analyze user feedback".'
     ),
 )

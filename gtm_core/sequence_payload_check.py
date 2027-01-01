@@ -188,9 +188,12 @@ def _walk_problem(row, label: str) -> str | None:
 def _counter_problem(row: dict, label: str) -> str | None:
     """The first counter, amount or shape the page's row reader would choke on, as a refusal."""
     who = f"{label} ({_shown(row['sequenceId'])})"
-    emails = row.get("emails") if isinstance(row.get("emails"), dict) else {}
-    status = emails.get("status") if isinstance(emails.get("status"), dict) else {}
+    emails_raw = row.get("emails")
+    emails = emails_raw if isinstance(emails_raw, dict) else {}
+    status_raw = emails.get("status")
+    status = status_raw if isinstance(status_raw, dict) else {}
     prospects = row.get("prospects")
+    sources: list[tuple[str, dict, tuple[str, ...]]]
     if isinstance(prospects, list):
         for n, p in enumerate(prospects):
             if not isinstance(p, dict):

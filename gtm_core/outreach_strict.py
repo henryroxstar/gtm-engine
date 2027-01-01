@@ -10,7 +10,7 @@ reads exactly like the right one. So this module reads the same files and raises
 write, the old files are untouched". The two behaviours differ on purpose; a test holds both.
 
 Pure stdlib plus path/format helpers. It imports nothing that writes, and it does not import
-:mod:`gtm_core.cells` (that module puts the linter package on ``sys.path`` as a side effect).
+:mod:`gtm_core.cells` (that module pulls the whole copy-gate package in as a side effect).
 
 Four inputs, one reader each:
 
@@ -310,7 +310,8 @@ def read_snapshot(profile: str, content_root: Path) -> Snapshot:
         ) from exc
     if isinstance(raw, dict) and isinstance(raw.get("sequences"), list):
         items, fetched = raw["sequences"], raw.get("fetched")
-        stamps = raw.get("stamps") if isinstance(raw.get("stamps"), dict) else {}
+        stamps_raw = raw.get("stamps")
+        stamps = stamps_raw if isinstance(stamps_raw, dict) else {}
         edited = bool(file_meta(raw).get("edited"))
     elif isinstance(raw, list):
         items, fetched, stamps, edited = raw, None, {}, False
@@ -333,7 +334,8 @@ def read_snapshot(profile: str, content_root: Path) -> Snapshot:
             else {}
         )
         status = _text(item.get("status")).lower() or None
-        stamp = stamps.get(sid) if isinstance(stamps.get(sid), str) else fetched
+        stamp_raw = stamps.get(sid)
+        stamp = stamp_raw if isinstance(stamp_raw, str) else fetched
         rows[sid] = SnapRow(
             sid,
             _text(item.get("sequenceName")),
@@ -418,13 +420,14 @@ def read_suppression(profile: str, content_root: Path) -> list:
     bookkeeping row ("loaded in another sequence") could shadow a real opt-out row for the same
     person. The log must see all of them, so it reads the entries itself.
     """
-    from .prospect_paths import suppression_ledger
-    from .suppression import _read_entries
+    from .prospect_paths import pool_dir as _pool_dir
+    from .suppression import LedgerFormatError, load_suppression_entries
 
-    path = suppression_ledger(profile, content_root)
     try:
-        return _read_entries(path)
-    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        # Company ∪ workspace on C1 (PRD-075 A1-R13.6); an unreadable workspace ledger refuses.
+        return load_suppression_entries(profile, content_root)
+    except (OSError, UnicodeDecodeError, csv.Error, LedgerFormatError) as exc:
         raise StrictInputError(
-            path, f"the suppression ledger cannot be read ({type(exc).__name__})"
+            _pool_dir(profile, content_root) / "suppression.csv",
+            f"the suppression ledger cannot be read ({type(exc).__name__})",
         ) from exc

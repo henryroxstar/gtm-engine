@@ -2,9 +2,18 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import TypedDict
+
+
+class CategoryRule(TypedDict):
+    """One category's denied verb prefixes and the context gate that may admit them."""
+
+    denied_patterns: list[str]
+    context: str | None
+
 
 # Maps category names to their denied verb patterns and the required context gate.
-CATEGORY_RULES = {
+CATEGORY_RULES: dict[str, CategoryRule] = {
     "~~email_sequencer": {
         "denied_patterns": ["add_leads_", "import_prospects_", "activate_", "resume_"],
         "context": "email_context",
@@ -67,6 +76,26 @@ def get_category_for_connector(
         if cat.startswith("~~") and conn == connector_name:
             return cat
     return None
+
+
+#: Write-verb leaves explicitly sanctioned on uncategorised / opaque-UUID MCP servers
+#: (PRD-094 OF-R1 / OF-D1): sequence staging + draft/schedule creation.
+SANCTIONED_UNCATEGORISED_WRITES: frozenset[str] = frozenset(
+    {
+        "create_sequence",
+        "add_sequence_step",
+        "add_step_variant",
+        "update_sequence_settings",
+        "create_schedule",
+        "add_email_accounts_to_sequence",
+        "create_draft",
+        "create_scheduled_task",
+        "add_captions",
+        "create_clips",
+        "update_clip",
+        "update_video",
+    }
+)
 
 
 def is_write_tool(tool_name: str) -> bool:

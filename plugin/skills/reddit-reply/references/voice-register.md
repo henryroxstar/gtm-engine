@@ -24,7 +24,7 @@ Redditors pattern-match on register before they even read the content. This is t
 - LinkedIn cadence: "I'm excited to share…", "Here are 5 ways…", "The bottom line?", rhetorical
   one-liners as paragraphs.
 - Marketing polish where a redditor would be blunt. **Em-dashes** and the "not X, it's Y" construction
-  read as AI/marketing copy — `docs/prose-craft.md` bans both; keep them out here too.
+  read as AI/marketing copy — `docs/playbooks/prose-craft.md` bans both; keep them out here too.
 - Superlatives about the product, feature lists, or anything that sounds like a landing page.
 - A link in the body of a first comment (reads as the whole reason you showed up).
 - Over-formatting: bolded phrases, headers, numbered "frameworks" in a casual thread.

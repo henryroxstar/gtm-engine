@@ -18,6 +18,9 @@ from .format import _e, scope_label, sorted_refusals, status_label
 #: not in this map still gets its name shown; only the button becomes a plain note.
 _SEQUENCER_URLS: dict[str, str] = {
     "saleshandy": "https://app.saleshandy.com/",
+    "instantly": "https://app.instantly.ai/",
+    "smartlead": "https://app.smartlead.ai/",
+    "lemlist": "https://app.lemlist.com/",
     "apollo": "https://app.apollo.io/",
     "gmass": "https://www.gmass.co/",
 }
@@ -38,7 +41,11 @@ def _sending_tool(profile: str) -> tuple[str, str]:
         return ("the sending tool", "")
     if tool == "manual":
         return ("the sending tool", "")
-    return (tool.title(), _SEQUENCER_URLS.get(tool, ""))
+    from ..sequencer_vocab import PHRASES
+
+    # lemlist is not capitalised; the phrase table spells each driven vendor the way it spells itself.
+    name = PHRASES[tool]["noun"] if tool in PHRASES else tool.title()
+    return (name, _SEQUENCER_URLS.get(tool, ""))
 
 
 def _lede_block(m: dict) -> str:
@@ -118,6 +125,7 @@ def _release_batch_items(m: dict) -> list[str]:
     readiness = m.get("readiness")
     items = []
     for batch, refused, classes in sorted_refusals(readiness):
+        assert readiness is not None  # sorted_refusals yields only from a current answer
         word = BATCH_WORDS.get(batch, batch)
         errors = [(rule, n, unit) for rule, n, unit in classes if unit != "warning"]
         budget, pile = readiness.warnings.get(batch, (0, []))

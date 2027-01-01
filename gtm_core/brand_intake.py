@@ -274,7 +274,8 @@ def stage_intake(
     staged_topics: list[str] = ["BRAND.toml"]
     ks.stage(content_root, profile, "BRAND.toml", serialize_toml(merged_company_kit))
 
-    spec_products = spec.get("products") if isinstance(spec.get("products"), dict) else {}
+    spec_products_raw = spec.get("products")
+    spec_products = spec_products_raw if isinstance(spec_products_raw, dict) else {}
     for prod_slug, prod_spec in sorted(spec_products.items()):
         _safe_segment(prod_slug, "product")
         if not isinstance(prod_spec, dict):
@@ -297,7 +298,13 @@ def stage_intake(
             prod_meta.setdefault("product", prod_slug)
             prod_meta["updated"] = today_iso
         prod_topic = f"products/{prod_slug}/BRAND.toml"
-        ks.stage(content_root, profile, prod_topic, serialize_toml(prod_merged))
+        ks.stage(
+            content_root,
+            profile,
+            prod_topic,
+            serialize_toml(prod_merged),
+            profiles_root=profiles_root,
+        )
         staged_topics.append(prod_topic)
 
     ks.stage(content_root, profile, "brand/tokens.css", render_tokens_css(merged_company_kit))

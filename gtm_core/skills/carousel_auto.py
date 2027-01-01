@@ -18,6 +18,7 @@ SKILL = GTMSkill(
     phase="4C",
     license="MIT",
     description=(
-        'Automate weekly carousel production from market scan signals to finished on-brand slide decks and visuals. Trigger when the user says "auto-carousel", "weekly carousel", "carousel from market scan", "what should I carousel this week", or "build a carousel from the scan".'
+        'Automate weekly carousel production from market scan signals to slide decks and visuals. Trigger when the user says "auto-carousel", "weekly carousel", "carousel from market scan".'
     ),
+    latency_class="marathon",
 )

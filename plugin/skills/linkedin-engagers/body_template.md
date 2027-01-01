@@ -30,7 +30,7 @@ Get from the colleague: the **post URL** (or which post), and what to capture �
 **comments**, or both (default both). Derive a short kebab-cased `<post-slug>` (author + topic) for
 filenames. If the post maps to a tracked target account, note the `<account-slug>` too.
 
-Load the ICP for qualification: `profiles/<active>/knowledge/icp-personas.md` (persona patterns —
+Load the ICP for qualification: `icp-personas.md` (persona patterns —
 titles, seniority, segments). Resolve product-aware via
 `python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]` and read
 whatever path it prints.
@@ -46,8 +46,8 @@ Tell the colleague exactly what to do, then ingest what they share:
    - **Pasted text** — free (no model cost). Always prefer this when the list is copyable.
    - **Screenshot saved as a file** — if the `vision` MCP tool is available, call
      `extract_text(image_path, instructions="List each person's name, headline, and reaction type,
-     one per line")` on the **file path**. It reads the image with a cheap pinned model
-     (`claude-haiku-4-5`) so you don't spend the brain's expensive vision tokens. The image must be a
+     one per line")` on the **file path**. It reads the image with the registry's cheap `vision`
+     model (`gtm_core/models.toml`) so you don't spend the brain's expensive vision tokens. The image must be a
      **file on disk** (an image pasted straight into chat is already in your context and can't be
      routed to the tool — only read it natively as a last resort). For long lists, iterate per
      screenshot.

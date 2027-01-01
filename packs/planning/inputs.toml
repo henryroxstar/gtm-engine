@@ -10,11 +10,13 @@
 key = "target_markets"
 source = "ask"
 required = true
+text = "long"
 
 [[settings]]
 key = "travel_policy"
 source = "ask"
 required = false
+text = "long"
 
 [[knowledge]]
 topic = "icp-personas"
@@ -30,3 +32,27 @@ freshness = "evergreen"
 topic = "company"
 required = false
 freshness = "90d"
+
+[[knowledge]]
+topic = "product"
+required = false
+freshness = "evergreen"
+variants = ["product-launch", "offer-design", "annual-territory-plan"]
+
+[[knowledge]]
+topic = "competitive-positioning"
+required = false
+freshness = "evergreen"
+variants = ["product-launch", "offer-design", "annual-territory-plan"]
+
+[[context]]
+name = "planning_brief"
+required = false
+max_bytes = 32768
+variants = ["product-launch", "offer-design"]
+
+[[context]]
+name = "annual_planning_brief"
+required = true
+max_bytes = 32768
+variants = ["annual-territory-plan"]

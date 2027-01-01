@@ -16,7 +16,6 @@ by a script it wrote — is ``test_tenant_launcher_live.py``):
 
 from __future__ import annotations
 
-import dataclasses
 import threading
 from pathlib import Path
 
@@ -122,20 +121,6 @@ def test_only_an_explicit_one_turns_it_on(tmp_path, monkeypatch, value):
     assert ti.plan_for(WS, tmp_path, run_dir=tmp_path / "run") is None
 
 
-# ── wired into the tenant run only ───────────────────────────────────────────────────────────────
-
-
-def _cfg(tmp_path, monkeypatch, *, tenant: bool):
-    from agent.config import Config
-    from backend.session import _workspace_scoped_config
-
-    monkeypatch.setenv("GTM_WORKSPACES_ROOT", str(tmp_path / "workspaces"))
-    cfg = Config.from_env(repo_root=REPO)
-    if tenant:
-        return _workspace_scoped_config(cfg, WS, REPO, credentials={})
-    return dataclasses.replace(cfg, content_root=tmp_path / "content")
-
-
 def _launcher(tmp_path, monkeypatch):
     launcher = tmp_path / "gtm-launch"
     launcher.write_text("#!/bin/sh\n")
@@ -143,47 +128,6 @@ def _launcher(tmp_path, monkeypatch):
     monkeypatch.setenv(ti.ENABLED_ENV, "1")
     monkeypatch.setenv(ti.LAUNCHER_ENV, str(launcher))
     return launcher
-
-
-def test_a_tenant_run_starts_its_cli_through_the_launcher_when_the_flag_is_on(
-    tmp_path, monkeypatch
-):
-    pytest.importorskip("claude_agent_sdk")
-    from agent.session import build_agent_options
-    from tests.agent.test_tenant_transcripts import _confined_callback
-
-    launcher = _launcher(tmp_path, monkeypatch)
-    options = build_agent_options(
-        _cfg(tmp_path, monkeypatch, tenant=True), "acme", can_use_tool=_confined_callback()
-    )
-    assert str(options.cli_path) == str(launcher)
-    assert options.env["GTM_RUN_UID"] == options.env["GTM_RUN_GID"]
-
-
-def test_a_single_tenant_run_never_goes_through_the_launcher(tmp_path, monkeypatch):
-    """The control: the flag is on and the same call path is used, and the operator's own run is untouched."""
-    pytest.importorskip("claude_agent_sdk")
-    from agent.session import build_agent_options
-
-    _launcher(tmp_path, monkeypatch)
-    options = build_agent_options(_cfg(tmp_path, monkeypatch, tenant=False), "acme")
-    assert not options.cli_path
-    assert "GTM_RUN_UID" not in options.env
-
-
-def test_with_the_flag_on_and_no_launcher_building_the_tenant_options_refuses(
-    tmp_path, monkeypatch
-):
-    pytest.importorskip("claude_agent_sdk")
-    from agent.session import build_agent_options
-    from tests.agent.test_tenant_transcripts import _confined_callback
-
-    monkeypatch.setenv(ti.ENABLED_ENV, "1")
-    monkeypatch.setenv(ti.LAUNCHER_ENV, str(tmp_path / "missing"))
-    with pytest.raises(ti.LauncherUnavailable):
-        build_agent_options(
-            _cfg(tmp_path, monkeypatch, tenant=True), "acme", can_use_tool=_confined_callback()
-        )
 
 
 # ── the two halves agree ─────────────────────────────────────────────────────────────────────────
@@ -273,66 +217,6 @@ def test_the_launchers_allowed_prefix_matches_where_the_sdk_puts_its_cli():
 # ── a secret never reaches the CLI's command line ────────────────────────────────────────────────
 
 
-def _tenant_options(tmp_path, monkeypatch, *, launcher: bool):
-    pytest.importorskip("claude_agent_sdk")
-    from agent.config import Config
-    from agent.session import build_agent_options
-    from backend.session import _workspace_scoped_config
-    from tests.agent.test_tenant_transcripts import _confined_callback
-
-    monkeypatch.setenv("GTM_WORKSPACES_ROOT", str(tmp_path / "workspaces"))
-    monkeypatch.setenv("SALESHANDY_API_KEY", "")
-    if launcher:
-        _launcher(tmp_path, monkeypatch)
-    cfg = _workspace_scoped_config(
-        Config.from_env(repo_root=REPO), WS, REPO, credentials={"saleshandy": "SECRET-TENANT-KEY"}
-    )
-    return build_agent_options(cfg, "acme", can_use_tool=_confined_callback()), cfg
-
-
-def _command_line(options) -> list[str]:
-    from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
-
-    transport = SubprocessCLITransport(prompt="hi", options=options)
-    transport._cli_path = "/launcher"
-    return transport._build_command()
-
-
-def test_through_the_launcher_no_secret_is_on_the_command_line_and_each_travels_as_a_private_file(
-    tmp_path, monkeypatch
-):
-    options, cfg = _tenant_options(tmp_path, monkeypatch, launcher=True)
-    cmd = _command_line(options)
-    flat = " ".join(cmd)
-    assert "SECRET-TENANT-KEY" not in flat  # the tenant's own key (it is in the MCP config)
-    assert (
-        "--append-system-prompt " not in flat and "--system-prompt " not in flat
-    )  # the prompt is a file too
-    assert "--mcp-config" in cmd and "--append-system-prompt-file" in cmd
-
-    mcp_path = Path(cmd[cmd.index("--mcp-config") + 1])
-    prompt_path = Path(cmd[cmd.index("--append-system-prompt-file") + 1])
-    launch_dir = tmp_path / "workspaces" / ".launch"
-    for path in (mcp_path, prompt_path):
-        assert path.parent == launch_dir and path.stat().st_mode & 0o777 == 0o600, path
-    assert launch_dir.stat().st_mode & 0o777 == 0o700
-    assert "SECRET-TENANT-KEY" in mcp_path.read_text()  # the CLI still gets the key, by file
-    from agent import profiles
-
-    assert prompt_path.read_text() == profiles.system_prompt_for(
-        "acme", cfg
-    )  # and the prompt, whole
-
-
-def test_the_control_without_the_launcher_the_same_options_do_put_the_key_on_the_command_line(
-    tmp_path, monkeypatch
-):
-    """The instrument: the probe above is not blind. Without the launcher the SDK inlines the configuration."""
-    options, _cfg = _tenant_options(tmp_path, monkeypatch, launcher=False)
-    flat = " ".join(_command_line(options))
-    assert "SECRET-TENANT-KEY" in flat and "--append-system-prompt " in flat
-
-
 def test_a_private_file_that_cannot_be_written_refuses_the_run(tmp_path, monkeypatch):
     _launcher(tmp_path, monkeypatch)
     plan = ti.plan_for(WS, tmp_path, run_dir=tmp_path / WS / ".run")
@@ -362,20 +246,6 @@ def test_the_launch_directory_the_launcher_accepts_is_the_one_the_backend_writes
     text = (REPO / "deploy" / "Dockerfile.backend").read_text()
     prefix = re.search(r"-DARGS_PREFIX='\"([^\"]+)\"'", text).group(1)
     assert prefix == f"/app/data/workspaces/{ti.LAUNCH_DIR}/"
-
-
-def test_a_failed_options_build_leaves_no_private_file_behind(tmp_path, monkeypatch):
-    pytest.importorskip("claude_agent_sdk")
-    import claude_agent_sdk
-
-    def boom(**_kw):
-        raise RuntimeError("the SDK refused these options")
-
-    monkeypatch.setattr(claude_agent_sdk, "ClaudeAgentOptions", boom)
-    with pytest.raises(RuntimeError):
-        _tenant_options(tmp_path, monkeypatch, launcher=True)
-    launch_dir = tmp_path / "workspaces" / ".launch"
-    assert not launch_dir.exists() or not list(launch_dir.iterdir())
 
 
 # ── provisioning: the tree is handed to its identity before a run needs it ───────────────────────
@@ -471,33 +341,6 @@ def test_provisioning_closes_the_workspaces_root_to_listing_and_the_registry_to_
 def test_a_registry_the_backend_writes_is_private_to_the_backend(tmp_path):
     ti.identity_for(WS, tmp_path)
     assert (tmp_path / "identities.json").stat().st_mode & 0o777 == 0o600
-
-
-def test_starting_a_tenant_run_provisions_its_tree_before_the_plan_is_made(tmp_path, monkeypatch):
-    pytest.importorskip("claude_agent_sdk")
-    from agent.session import build_agent_options
-    from tests.agent.test_tenant_transcripts import _confined_callback
-
-    log = _recording_launcher(tmp_path, monkeypatch)
-    monkeypatch.setenv(ti.ENABLED_ENV, "1")
-    cfg = _cfg(tmp_path, monkeypatch, tenant=True)
-    tree = Path(cfg.content_root).parent
-    ident = ti.identity_for(tree.name, tree.parent)
-    # unowned until the launcher has run, as on disk
-    monkeypatch.setattr(ti, "_tree_owner", lambda path: ident if log.exists() else None)
-    options = build_agent_options(cfg, "acme", can_use_tool=_confined_callback())
-    assert log.read_text().startswith(f"--provision {tree.resolve()} ")
-    assert options.env["GTM_RUN_UID"] == str(ident)
-
-
-def test_building_a_tenant_config_never_provisions(tmp_path, monkeypatch):
-    """The refusal-audit paths build a tenant config too (a refused service principal's denials row): they must not
-    walk a tree, nor fail on one, so provisioning lives on the run-start path only."""
-    log = _recording_launcher(tmp_path, monkeypatch)
-    monkeypatch.setenv(ti.ENABLED_ENV, "1")
-    _unowned(monkeypatch)
-    _cfg(tmp_path, monkeypatch, tenant=True)
-    assert not log.exists()
 
 
 def test_the_repair_command_provisions_every_workspace_tree_and_nothing_else(
@@ -607,3 +450,149 @@ def test_t7b_setting_gtm_tenant_launcher_to_a_path_raises_actionable_error(tmp_p
     msg = str(exc_info.value)
     assert "GTM_TENANT_LAUNCHER=1" in msg
     assert "GTM_TENANT_LAUNCHER_PATH" in msg
+
+
+# ── T21 (A2 / TI-R11 / S-07): .identities.lock mode 0600, timeout, off event loop ────
+
+
+def test_t21_identities_lock_is_owner_only_0600(tmp_path):
+    """T21 (A2): .identities.lock is created and enforced as 0o600 in both identity_for and release_identity."""
+    lock_path = tmp_path / ".identities.lock"
+    lock_path.write_text("")
+    lock_path.chmod(0o644)
+
+    ti.identity_for("ws-lock-mode", tmp_path)
+    assert (lock_path.stat().st_mode & 0o777) == 0o600
+
+    lock_path.chmod(0o644)
+    assert ti.release_identity("ws-lock-mode", tmp_path) is True
+    assert (lock_path.stat().st_mode & 0o777) == 0o600
+
+
+def test_t21_identities_lock_times_out_when_held(tmp_path, monkeypatch):
+    """T21 (A2): when .identities.lock is held exclusively, identity_for and release_identity fail within timeout."""
+    import fcntl
+
+    ti.identity_for("ws-existing", tmp_path)
+    monkeypatch.setattr(ti, "_LOCK_TIMEOUT_S", 0.05)
+    lock_path = tmp_path / ".identities.lock"
+    with open(lock_path, "a+") as holder:
+        fcntl.flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with pytest.raises(RuntimeError, match="identities.lock"):
+            ti.identity_for("ws-blocked", tmp_path)
+        with pytest.raises(RuntimeError, match="identities.lock"):
+            ti.release_identity("ws-existing", tmp_path)
+
+
+@pytest.mark.private_tree
+def test_t21_identity_calls_run_off_event_loop():
+    """T21 (A2): account deletion and AgentSession.connect offload identity lock work via asyncio.to_thread.
+
+    The account-delete steps after the cancels live in ``backend/services/workspace_tombstones.py``
+    since PRD-081 D14: one order shared by ``DELETE /v1/account`` and the retry sweep."""
+    account_src = (REPO / "backend" / "services" / "workspace_tombstones.py").read_text(
+        encoding="utf-8"
+    )
+    session_src = (REPO / "agent" / "session" / "runtime.py").read_text(encoding="utf-8")
+    assert "asyncio.to_thread(release_identity," in account_src
+    assert "asyncio.to_thread(" in session_src and "build_agent_options" in session_src
+
+
+@pytest.mark.private_tree
+def test_t16_gtm_launch_c_enforces_rlimit_as():
+    """TI-R16 (A17): gtm_launch.c applies RLIMIT_AS when GTM_RLIMIT_AS is set (opt-in until T22 measures
+    the bundled CLI under it), unsets GTM_RLIMIT_AS before fork, and compose forwards the variable."""
+    c_src = (REPO / "deploy" / "launcher" / "gtm_launch.c").read_text(encoding="utf-8")
+    assert "static unsigned long rlim_as = 0;" in c_src and "if (rlim_as) {" in c_src
+    compose = (REPO / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "GTM_RLIMIT_AS:" in compose and "GTM_MAX_WORKSPACE_BYTES:" in compose
+    for sym in (
+        "RLIMIT_AS",
+        "setrlimit(RLIMIT_AS",
+        'getenv("GTM_RLIMIT_AS")',
+        'unsetenv("GTM_RLIMIT_AS")',
+    ):
+        assert sym in c_src, f"gtm_launch.c missing {sym}"
+
+
+def test_t16_pre_run_workspace_tree_size_check(tmp_path, monkeypatch):
+    """TI-R16 (A17): a workspace tree over GTM_MAX_WORKSPACE_BYTES refuses the run before either
+    isolation branch; build_agent_options (connect() and the pack executor both reach it) calls the
+    check ahead of the GTM_RUN_ISOLATION test."""
+    ws_tree = tmp_path / "ws-big"
+    ws_tree.mkdir(parents=True)
+    (ws_tree / "blob.bin").write_bytes(b"x" * 2048)
+    monkeypatch.setenv("GTM_MAX_WORKSPACE_BYTES", "1024")
+    with pytest.raises(RuntimeError, match="GTM_MAX_WORKSPACE_BYTES"):
+        ti.check_workspace_tree_size(ws_tree)
+    monkeypatch.setenv("GTM_MAX_WORKSPACE_BYTES", "4096")
+    assert ti.check_workspace_tree_size(ws_tree) == 2048
+    session_src = (REPO / "agent" / "session" / "options.py").read_text(encoding="utf-8")
+    assert session_src.index("check_workspace_tree_size(tree)") < session_src.index(
+        "ensure_provisioned("
+    )
+    package_src = "".join(
+        p.read_text(encoding="utf-8") for p in sorted((REPO / "agent" / "session").glob("*.py"))
+    )
+    assert "kill_client_process_group" not in package_src
+
+
+def test_uid_pool_70_percent_utilization_logs_warning(tmp_path, caplog):
+    """PRD-100 HC-R1.2: allocating at or above 70% of the 10,000 UID pool emits a warning."""
+    import json
+    import logging
+
+    reg = {f"ws-{i}": ti.POOL_MIN + i for i in range(ti.POOL_WARN_THRESHOLD - 1)}
+    reg["_seq"] = ti.POOL_MIN + ti.POOL_WARN_THRESHOLD - 1
+    (tmp_path / "identities.json").write_text(json.dumps(reg), encoding="utf-8")
+
+    caplog.set_level(logging.WARNING, logger="agent.tenant_identity")
+    uid = ti.identity_for("ws-threshold", tmp_path)
+    assert uid == ti.POOL_MIN + ti.POOL_WARN_THRESHOLD - 1
+    assert any("700000/1000000" in rec.getMessage() for rec in caplog.records)
+
+
+# ── T26 (c) / TI-R22: a released uid is retired, never handed to another workspace ───────────────
+
+
+def test_t26c_a_released_uid_is_never_handed_to_another_workspace(tmp_path):
+    """Deleting a workspace drops its registry row and retires its uid (why: ``release_identity``): neither a new
+    workspace nor the same name gets it back."""
+    import json
+
+    retired = ti.identity_for("ws-a", tmp_path)
+    assert ti.release_identity("ws-a", tmp_path) is True
+    assert ti.identity_for("ws-b", tmp_path) != retired
+    assert ti.identity_for("ws-a", tmp_path) not in (retired, ti.identity_for("ws-b", tmp_path))
+    # the tombstone is in the file, so it survives a restart and a backup restore of the registry
+    assert json.loads((tmp_path / "identities.json").read_text())["_released"] == [retired]
+
+
+def test_t26c_a_retired_uid_survives_the_sequence_wrapping(tmp_path, monkeypatch):
+    """`_seq` wraps to POOL_MIN once it passes POOL_MAX; the retired uid must still be skipped on the second lap,
+    and a pool whose every id is live or retired is EXHAUSTED, not quietly refilled from the tombstones."""
+    monkeypatch.setattr(ti, "POOL_MAX", ti.POOL_MIN + 3)  # four ids
+    first = ti.identity_for("ws-0", tmp_path)
+    ti.identity_for("ws-1", tmp_path)
+    assert ti.release_identity("ws-0", tmp_path) is True
+    assert ti.identity_for("ws-2", tmp_path) != first
+    assert ti.identity_for("ws-3", tmp_path) != first  # _seq now wraps to POOL_MIN == `first`
+    with pytest.raises(ti.IdentityPoolExhausted, match="1 retired"):
+        ti.identity_for("ws-4", tmp_path)
+
+
+@pytest.mark.parametrize(
+    "registry",
+    [
+        {"ws-a": 20001, "_released": [20001]},  # a tombstone that is also live
+        {"ws-a": 20001, "_released": [5]},  # a tombstone outside the pool
+        {"ws-a": 20001, "_released": [20002, 20002]},  # the same tombstone twice
+        {"ws-a": 20001, "_released": 20002},  # not a list at all
+    ],
+)
+def test_t26c_a_registry_whose_tombstones_are_not_sound_is_refused(tmp_path, registry):
+    import json
+
+    (tmp_path / "identities.json").write_text(json.dumps(registry))
+    with pytest.raises(ti.RegistryCorrupt):
+        ti.identity_for("ws-c", tmp_path)

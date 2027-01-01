@@ -1,10 +1,9 @@
 ---
 name: infographic-data
 description: >-
-  Render postable data-dense editorial infographics with charts and callout stats using
-  Higgsfield based on approved specs. Trigger when the user says "make a data infographic",
-  "visualize this report", "turn these stats into an infographic", or "render the data
-  infographic".
+  Render data-dense editorial infographics with charts and callouts using Higgsfield. Not for
+  whiteboard sketches. Trigger when the user says "make a data infographic", "visualize this
+  report".
 metadata:
   version: "0.3.0"
   phase: "3B"
@@ -13,14 +12,13 @@ metadata:
 This capability is part of the hosted GTM Engine and is not included in this copy.
 
 Tell the user in one plain sentence: "Video and visual rendering are part of the hosted
-product, so I can't do this step here. I can still write the script and the storyboard if
-that helps." Then stop. Do not improvise a replacement and do not fall back to another skill
-(an improvised substitute would spend budget on something the pack does not specify).
+product, so I can't do this step here." Then stop. Do not improvise a replacement and do not fall back to
+another skill (an improvised substitute would spend budget on something the pack does not specify).
 
 Its declared interface is above (`infographic-data`, tier `production`).
 
 See `docs/SKILLS.md` for the full skill roster.
-Docs it draws on that ship in this distribution: `docs/product-accuracy.md`.
+Docs it draws on that ship in this distribution: `docs/playbooks/product-accuracy.md`, `docs/reference/vfx-content-strategies/vfx-vault-recipes-and-mechanics.md`.
 
 ## Interface Contract
 

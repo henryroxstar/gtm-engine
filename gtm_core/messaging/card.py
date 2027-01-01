@@ -119,7 +119,7 @@ QUESTIONS: dict[str, str] = {
 #: here.** Those rules ran on the render path only: the pack subcommand took no ``--profile``,
 #: built no registry, and never called ``lint_derivation`` — so on a 1:1 pack the judge was
 #: skipping a question on the strength of a gate that was not there. Both pack entry points now
-#: run them (``tests/linter/outreach/rules_batch.py``). Deleting either wiring re-opens the gap
+#: run them (``gtm_core/linters/outreach/rules_batch.py``). Deleting either wiring re-opens the gap
 #: rather than changing a linter's coverage, because THIS comment is what stands in for the
 #: question nobody asks. ``claim_within_status`` does still reach a human: it is on
 #: :data:`LABEL_QUESTIONS`, so the blind labeling sheet asks the operator directly.

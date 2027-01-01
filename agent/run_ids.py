@@ -15,8 +15,12 @@ No automatic retry is added (PRD D10): a failure still alerts through ``notify.s
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
+
+#: The ids :func:`daily_run_id` mints for the journey source, and nothing else.
+_JOURNEY_RUN_RE = re.compile(r"r-\d{8}-journey(?:-backfill)?(?:-\d+)?")
 
 #: What an existing manifest means for today's invocation.
 NEW = "new"  # no (or unreadable) manifest: start fresh
@@ -48,6 +52,11 @@ def manifest_state(path: Path) -> str:
     if all(s in _DONE for s in statuses):
         return COMPLETE
     return RESUME
+
+
+def is_journey_run_id(run_id: str) -> bool:
+    """True only for a journey pipeline id. An unfamiliar id is not a journey id (callers fail closed)."""
+    return _JOURNEY_RUN_RE.fullmatch(run_id) is not None
 
 
 def daily_run_id(

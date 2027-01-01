@@ -15,9 +15,9 @@ from ..design_tokens import (
 )
 
 try:
-    from ..video_lint import SafeArea
+    from ..video_lint.model import SafeArea
 except ImportError:
-    from . import SafeArea
+    from .safe_areas import SafeArea
 from .palette import _hex_to_rgb, _Palette
 
 # ── easing (deterministic — no randomness, ever: two runs of the same inputs match byte-for-byte
@@ -190,9 +190,10 @@ def _backdrop(w: int, h: int, palette: _Palette) -> Image.Image:
     bottom = _lerp_color(canvas, (0, 0, 0), _BACKDROP_MAX_DELTA * 4)
     column = Image.new("RGB", (1, h))
     px = column.load()
+    assert px is not None  # a freshly allocated RGB image always has pixel access
     for y in range(h):
         px[0, y] = _lerp_color(top, bottom, y / max(1, h - 1))
-    base = column.resize((w, h), Image.BILINEAR)
+    base = column.resize((w, h), Image.Resampling.BILINEAR)
 
     # One bloom, off-centre and high — a single light source. Two would read as a gradient mesh,
     # which is the stock-gradient cliché the kit's own `negative` list is aimed at.
@@ -317,7 +318,7 @@ def _text_tracked(
     xy: tuple[float, float],
     text: str,
     font: ImageFont.FreeTypeFont,
-    fill: tuple[int, int, int],
+    fill: tuple[int, int, int] | tuple[int, int, int, int],
     *,
     tracking: float = _LABEL_TRACKING,
 ) -> None:

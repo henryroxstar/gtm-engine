@@ -8,7 +8,7 @@ Exposes one tool the brain calls for cheap image→text extraction:
     comments list without spending the (expensive) brain model's vision tokens.
 
 Model discipline (locked): the worker talks to Anthropic with a PINNED model id
-(``claude-haiku-4-5``) — the cheapest vision-capable Claude model. It is a
+(``claude-haiku-5-5``) — the cheapest vision-capable Claude model. It is a
 downstream worker reached as an MCP tool for a narrow perception task; the brain
 (Sonnet/Opus) still reasons over and reviews whatever text it returns. This is the
 same pattern as the DeepSeek worker (``agent/mcp/worker``), and stays inside the

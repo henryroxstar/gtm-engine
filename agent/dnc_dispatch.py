@@ -32,6 +32,7 @@ Never raises: every failure maps to an outcome the caller records and shows the 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -71,7 +72,7 @@ class DncDispatchOutcome:
     contract guarantees the key is never echoed into it."""
 
     ok: bool
-    status: str  # added | dnc_add_failed | not_configured | disabled | dry_run | nothing_to_do
+    status: str  # added | added_ledger_failed | dnc_add_failed | not_configured | disabled | dry_run | nothing_to_do
     detail: str = ""
     added: tuple[str, ...] = ()
     refused: tuple[str, ...] = field(default=())
@@ -92,6 +93,12 @@ class DncDispatchOutcome:
             return f"🧪 Dry run — would have added {len(self.added)} address(es); nothing sent."
         if self.status == "nothing_to_do":
             return "No address in the approved draft has an open opt-out row — nothing added."
+        if self.status == "added_ledger_failed":
+            return (
+                f"⚠️ Added {len(self.added)} address(es) to the provider DNC list, but the local opt-out "
+                f"ledger could not be updated ({self.detail}). Local gates do not see them yet: tell "
+                "your operator; the nightly DNC sync lists them as provider-only until it is repaired."
+            )
         if self.ok:
             line = f"✅ Added {len(self.added)} address(es) to the provider DNC list."
             if self.refused:
@@ -298,6 +305,13 @@ def _preflight_refusal(cfg: Any) -> DncDispatchOutcome | None:
     return None
 
 
+def _system_history(cfg: Any):
+    """The workspace's ``_system`` history writer, for the D29 event when a company is not live."""
+    from agent.ledgers import Ledgers
+
+    return Ledgers(cfg, "_system").append_history
+
+
 async def dispatch_approved_dnc_add(
     cfg: Any,
     ledgers: Any,
@@ -305,6 +319,7 @@ async def dispatch_approved_dnc_add(
     draft: dict,
     dry_run: bool = False,
     approved_by: str = "operator",
+    company_live: bool = True,
 ) -> DncDispatchOutcome:
     """Add exactly the approved-and-evidenced addresses to the provider DNC list, or refuse.
 
@@ -322,8 +337,25 @@ async def dispatch_approved_dnc_add(
     ``approved_by`` is recorded on each ``dnc_added`` row: ``"operator"`` for a gate
     approval, ``"auto:clear-optout"`` when :mod:`agent.optout_sweep` adds a clear opt-out
     itself — the same seven steps either way, so the audit says which path ran.
+
+    ``company_live`` (PRD-075 D29): the backend passes ``backend.profile_live.is_live``. Intake never
+    refuses on it; a company that is not live records to the workspace ledger only, with one ``_system``
+    history event.
     """
-    refusal = _preflight_refusal(cfg)
+    from agent import dnc_adapter
+
+    routed = await dnc_adapter.route_vendor(
+        cfg,
+        ledgers,
+        draft=draft,
+        outcome_cls=DncDispatchOutcome,
+        open_candidates=open_candidates,
+        enabled=enabled(),
+        dry_run=dry_run,
+        approved_by=approved_by,
+        company_live=company_live,
+    )
+    refusal = routed if routed is not None else _preflight_refusal(cfg)
     if refusal is not None:
         return refusal
 
@@ -408,22 +440,31 @@ async def dispatch_approved_dnc_add(
                 "approved_by": approved_by,
             }
         )
-    ledger_path = cfg.content_root / ledgers.profile / "prospects" / ".pool" / "suppression.csv"
+    status, detail = "added", f"added {len(addresses)} address(es) to DNC list {list_id}"
     try:
-        suppression.append(
-            ledger_path,
+        # The company ledger, and on C1 the workspace ledger too, in one call (PRD-075 A1-R13.4). The
+        # lock wait is bounded (D5), so a stuck holder cannot pin an executor thread.
+        await asyncio.to_thread(
+            suppression.record_optouts,
+            ledgers.profile,
+            cfg.content_root,
             [
                 suppression.Suppression(email=a, reason="dnc-optout", note="mirrored by dnc_add")
                 for a in addresses
             ],
+            company_live=company_live,
+            history=None if company_live else _system_history(cfg),
         )
     except Exception as exc:  # noqa: BLE001 — the provider write already succeeded
-        log.warning("dnc_dispatch: local suppression append failed: %s", exc)
+        # Not swallowed (PRD-075 A1-R13.8): the provider has the addresses, so this is not a failed add,
+        # but the local gates do not see them yet. Say so; the nightly sync lists them as provider-only.
+        log.error("dnc_dispatch: local suppression write failed: %s", exc)
+        status, detail = "added_ledger_failed", f"{type(exc).__name__}: {str(exc)[:160]}"
+        # D-G: the next sweep and the boot reconcile repair it locally, with no provider call.
+        from agent.dnc_ledger_repair import record_failure
+
+        record_failure(cfg, ledgers, addresses, company_live=company_live, error=detail)
 
     return DncDispatchOutcome(
-        ok=True,
-        status="added",
-        detail=f"added {len(addresses)} address(es) to DNC list {list_id}",
-        added=tuple(addresses),
-        refused=refused,
+        ok=True, status=status, detail=detail, added=tuple(addresses), refused=refused
     )

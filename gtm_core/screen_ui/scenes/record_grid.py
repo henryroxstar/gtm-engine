@@ -233,7 +233,7 @@ def render_record_grid_frames(
                 faces.body,
                 QUESTION,
                 gx1 - gx0,
-                ask_font.size,
+                int(ask_font.size),
                 round(h * _PAYLOAD_MIN_H_FRAC),
                 where="record grid: closing question",
             )

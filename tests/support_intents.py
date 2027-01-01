@@ -31,4 +31,8 @@ def attach(ledgers: Any) -> Any:
     ledgers.read_dispatch_rows = read_dispatch_rows
     ledgers.append_dispatch = append_dispatch
     ledgers.claim_dispatch = claim_dispatch
+    if not callable(getattr(ledgers, "iter_history", None)):
+        # The enrolment re-check reads open opt-outs from history and refuses a ledger it cannot read
+        # (PRD-081 GE-R9(b)); a fake answers from what it was told, as a real ledger reads its file.
+        ledgers.iter_history = lambda: list(getattr(ledgers, "history", None) or [])
     return ledgers

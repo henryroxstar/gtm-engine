@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 from ..page_inputs import Report
 from ..page_inputs_guard import write_text
-from ..paths import resolve_content_root, resolve_profiles_root
 from ..prospects_consolidate import _pool_dir, _prospects_dir
-from . import pages
 from .banner import stale_banner
 from .config import (
     PAGE_NAME,
@@ -21,16 +18,11 @@ from .config import (
 from .delivery import delivery_strip
 from .filters import script_block
 from .format import _e, _tiles_reset
-from .freshness import (
-    figures_strip_sentence,
-    header_line,
-    refresh_all,  # noqa: F401
-    refresh_all_reporting,  # noqa: F401
-    write_page,
-)
+from .freshness import figures_strip_sentence, header_line, write_page
 from .health import disagree_names
 from .model import build_model, scope_to_campaign
-from .scope import Scope, resolve
+from .pages import _mode, _validate_profile, page_path
+from .scope import resolve
 from .styles import render_stylesheet
 from .views_accounts import _accounts_view
 from .views_emails import _emails_view
@@ -448,43 +440,6 @@ def _stub(target: str, title: str) -> str:
     )
 
 
-def page_path(profile: str, content_root: Path | None, sc: Scope) -> Path:
-    """Where a scope's page lives. One place, so the renderer and ``--check-fresh``
-    cannot disagree about which file the check is checking."""
-    if sc.stem is None:
-        return dashboard_path(profile, content_root)
-    stem = pages.safe_stem(sc.stem)  # a `/` or `..` in a slug would write above the profile
-    return _prospects_dir(profile, content_root).parent / f"campaign-{stem}.html"
-
-
-def _mode(scope: str | None, campaign: str | None, campaigns: list[dict]) -> str:
-    """The scope mode to resolve. ``open`` on a profile with NO campaign manifest at all
-    means "everything", said once on stderr.
-
-    ``--scope open`` is the mandatory last step of the prospect skill, and a tenant's first
-    runs have no manifest — so the step every run ends on exited 1 with instructions to edit
-    a TOML file. With no manifest there is no campaign to confuse the rollup with, which is
-    the only thing the refusal protects. When manifests exist and none is open, ``resolve``
-    still refuses and names each one's status.
-    """
-    mode = scope or ("campaign" if campaign else "all")
-    if mode == "open" and not any(c.get("slug") for c in campaigns):
-        print("no campaign manifest yet — showing everything (--scope all)", file=sys.stderr)
-        return "all"
-    return mode
-
-
-def _validate_profile(
-    profile: str,
-    profiles_root: Path | None = None,
-    content_root: Path | None = None,
-) -> None:
-    p_root = profiles_root if profiles_root is not None else resolve_profiles_root()
-    c_root = content_root if content_root is not None else resolve_content_root()
-    if not (p_root / profile).is_dir() and not (c_root / profile).is_dir():
-        raise FileNotFoundError(f"Profile {profile!r} does not exist in {p_root}")
-
-
 def render_dashboard(
     profile: str,
     content_root: Path | None = None,
@@ -557,3 +512,13 @@ def check_fresh(
     return check_one(
         profile, content_root, campaign=campaign, scope=scope, profiles_root=profiles_root
     )
+
+
+def __getattr__(name: str):
+    """Dynamic re-export for backwards compatibility without circular imports."""
+    if name in ("refresh_all", "refresh_all_reporting", "refresh_pages"):
+        import importlib
+
+        mod = importlib.import_module(".refresh", __package__)
+        return getattr(mod, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

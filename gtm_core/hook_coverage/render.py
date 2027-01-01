@@ -7,6 +7,75 @@ from .coverage import Coverage
 from .matrix import RowAxis
 
 
+def _render_persona_section(cov: Coverage, axis: str, lines: list[str]) -> None:
+    if cov.personas or cov.unresolved:
+        lines.append("  persona (message axis — what a hook_cell is chosen against):")
+        for k, n in cov.personas.most_common():
+            pct = f"{n / cov.rows:.0%}" if cov.rows else "-"
+            lines.append(f"    {k:<16} {n:>5}  {pct}")
+        if cov.unresolved:
+            pct = f"{cov.unresolved_rows / cov.rows:.0%}" if cov.rows else "-"
+            lines.append(
+                f"    {'unresolved':<16} {cov.unresolved_rows:>5}  {pct}  "
+                f"({len(cov.unresolved)} distinct title(s))"
+            )
+            for title, n in cov.unresolved.most_common(EXEMPLARS):
+                lines.append(f"      e.g. {title[:60]} ({n})")
+        if cov.unassignable:
+            n = sum(cov.unassignable.values())
+            pct = f"{n / cov.rows:.0%}" if cov.rows else "-"
+            lines.append(
+                f"    {'wrong-grid':<16} {n:>5}  {pct}  "
+                f"({axis} known, no cell in this row's own segment)"
+            )
+            for reason, count in cov.unassignable.most_common(EXEMPLARS):
+                lines.append(f"      e.g. {reason} ({count})")
+
+
+def _render_capability_section(cov: Coverage, lines: list[str]) -> None:
+    if cov.capabilities:
+        declared_caps = Counter(c for c in cov.capabilities.values() if c)
+        blank = sum(1 for c in cov.capabilities.values() if not c)
+        # Printed as a distribution, not only as violations: the number a drafter needs
+        # before writing the next spec is "which groups are already taken", and a report
+        # that speaks only when the cap breaks cannot answer that.
+        lines.append(
+            f"  capability spread (cap {MAX_SPECS_PER_CAPABILITY} spec(s) per capability × seat): "
+            f"{len(declared_caps)} group(s) declared, {blank} spec(s) undeclared"
+        )
+        # One line per (capability, seat): the unit the cap counts since 2026-09-24, so the
+        # OVER CAP flag and the finding it mirrors agree on what was counted.
+        by_seat = Counter(
+            (c, (spec.persona if (spec := cov.declared.get(s)) else ""))
+            for s, c in cov.capabilities.items()
+            if c
+        )
+        for (slug, seat), n in by_seat.most_common():
+            flag = "  OVER CAP" if n > MAX_SPECS_PER_CAPABILITY else ""
+            lines.append(f"    x{n}  {slug}{(' @ ' + seat) if seat else ''}{flag}")
+
+
+def _render_fit_section(cov: Coverage, lines: list[str]) -> None:
+    if cov.segment_fits or cov.signal_fits:
+        lines.append("  list vs declared cell (is the copy aimed at these recipients?):")
+        for name in sorted(set(cov.segment_fits) | set(cov.signal_fits)):
+            sfit = cov.segment_fits.get(name)
+            gfit = cov.signal_fits.get(name)
+            seg = f"segment {sfit.share:>4.0%} {sfit.declared_segment}" if sfit else "segment    — "
+            sig = f"signal {gfit.share:>4.0%}" if gfit else "signal    — "
+            # A number derived from rows that STATE their signal is a different kind of
+            # number from one inferred out of prose, and the table is where an operator
+            # decides how much to trust it. Say which it is rather than printing both alike.
+            if gfit and gfit.recorded:
+                sig += f" ({gfit.recorded}/{gfit.rows} recorded)"
+            flag = ""
+            if sfit and sfit.failed(cov.min_segment_fit):
+                flag = "  MISAIMED"
+            elif gfit and gfit.failed(cov.min_signal_attestation):
+                flag = "  unattested"
+            lines.append(f"    {name[:44]:<46} {seg}  {sig}{flag}")
+
+
 def render(cov: Coverage) -> str:
     m = cov.matrix
     # The word for a matrix ROW, taken from the matrix rather than assumed: a generated
@@ -37,28 +106,7 @@ def render(cov: Coverage) -> str:
         for k, n in cov.seats.most_common():
             pct = f"{n / cov.rows:.0%}" if cov.rows else "-"
             lines.append(f"    {k:<16} {n:>5}  {pct}")
-    if cov.personas or cov.unresolved:
-        lines.append("  persona (message axis — what a hook_cell is chosen against):")
-        for k, n in cov.personas.most_common():
-            pct = f"{n / cov.rows:.0%}" if cov.rows else "-"
-            lines.append(f"    {k:<16} {n:>5}  {pct}")
-        if cov.unresolved:
-            pct = f"{cov.unresolved_rows / cov.rows:.0%}" if cov.rows else "-"
-            lines.append(
-                f"    {'unresolved':<16} {cov.unresolved_rows:>5}  {pct}  "
-                f"({len(cov.unresolved)} distinct title(s))"
-            )
-            for title, n in cov.unresolved.most_common(EXEMPLARS):
-                lines.append(f"      e.g. {title[:60]} ({n})")
-        if cov.unassignable:
-            n = sum(cov.unassignable.values())
-            pct = f"{n / cov.rows:.0%}" if cov.rows else "-"
-            lines.append(
-                f"    {'wrong-grid':<16} {n:>5}  {pct}  "
-                f"({axis} known, no cell in this row's own segment)"
-            )
-            for reason, count in cov.unassignable.most_common(EXEMPLARS):
-                lines.append(f"      e.g. {reason} ({count})")
+    _render_persona_section(cov, axis, lines)
     if cov.unassignable_rows:
         lines.append(
             f"  unassignable to any matrix cell: {cov.unassignable_rows} row(s) — "
@@ -78,44 +126,8 @@ def render(cov: Coverage) -> str:
     for sp in cov.shared[:EXEMPLARS]:
         lines.append(f'    x{sp.count}  "{sp.phrase}"')
     lines.append(f"  distinct arguments: {cov.arguments} (target >= {cov.min_arguments})")
-    if cov.capabilities:
-        declared_caps = Counter(c for c in cov.capabilities.values() if c)
-        blank = sum(1 for c in cov.capabilities.values() if not c)
-        # Printed as a distribution, not only as violations: the number a drafter needs
-        # before writing the next spec is "which groups are already taken", and a report
-        # that speaks only when the cap breaks cannot answer that.
-        lines.append(
-            f"  capability spread (cap {MAX_SPECS_PER_CAPABILITY} spec(s) per capability × seat): "
-            f"{len(declared_caps)} group(s) declared, {blank} spec(s) undeclared"
-        )
-        # One line per (capability, seat): the unit the cap counts since 2026-09-24, so the
-        # OVER CAP flag and the finding it mirrors agree on what was counted.
-        by_seat = Counter(
-            (c, (cov.declared[s].persona if cov.declared.get(s) else ""))
-            for s, c in cov.capabilities.items()
-            if c
-        )
-        for (slug, seat), n in by_seat.most_common():
-            flag = "  OVER CAP" if n > MAX_SPECS_PER_CAPABILITY else ""
-            lines.append(f"    x{n}  {slug}{(' @ ' + seat) if seat else ''}{flag}")
-    if cov.segment_fits or cov.signal_fits:
-        lines.append("  list vs declared cell (is the copy aimed at these recipients?):")
-        for name in sorted(set(cov.segment_fits) | set(cov.signal_fits)):
-            sfit = cov.segment_fits.get(name)
-            gfit = cov.signal_fits.get(name)
-            seg = f"segment {sfit.share:>4.0%} {sfit.declared_segment}" if sfit else "segment    — "
-            sig = f"signal {gfit.share:>4.0%}" if gfit else "signal    — "
-            # A number derived from rows that STATE their signal is a different kind of
-            # number from one inferred out of prose, and the table is where an operator
-            # decides how much to trust it. Say which it is rather than printing both alike.
-            if gfit and gfit.recorded:
-                sig += f" ({gfit.recorded}/{gfit.rows} recorded)"
-            flag = ""
-            if sfit and sfit.failed(cov.min_segment_fit):
-                flag = "  MISAIMED"
-            elif gfit and gfit.failed(cov.min_signal_attestation):
-                flag = "  unattested"
-            lines.append(f"    {name[:44]:<46} {seg}  {sig}{flag}")
+    _render_capability_section(cov, lines)
+    _render_fit_section(cov, lines)
     lines.append("")
     if cov.findings:
         lines.append(f"  FAIL — {len(cov.findings)} finding(s):")

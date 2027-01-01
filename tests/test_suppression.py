@@ -199,17 +199,17 @@ def test_eval_disqualified_is_not_a_provider_dnc_reason():
 
 
 def test_append_adds_a_new_entry_and_skips_an_existing_one(tmp_path):
-    from gtm_core.suppression import append
+    from gtm_core.suppression import record
 
     ledger = tmp_path / "sup.csv"
-    added, skipped = append(
+    added, _, skipped = record(
         ledger,
         [Suppression(email="New@Acme.Example", reason="eval-disqualified", date="2026-08-22")],
     )
     assert (added, skipped) == (1, 0)
     assert "new@acme.example" in load(ledger), "the email was not normalised on write"
 
-    added, skipped = append(
+    added, _, skipped = record(
         ledger, [Suppression(email="new@acme.example", reason="role-mismatch", date="2026-08-23")]
     )
     assert (added, skipped) == (0, 1), "append overwrote an existing ledger entry"
@@ -218,10 +218,10 @@ def test_append_adds_a_new_entry_and_skips_an_existing_one(tmp_path):
 
 def test_append_to_a_fresh_ledger_writes_a_header(tmp_path):
     """A headerless CSV loads as zero suppressions — an empty ledger that looks like a file."""
-    from gtm_core.suppression import append
+    from gtm_core.suppression import record
 
     ledger = tmp_path / "sup.csv"
-    append(ledger, [Suppression(email="a@acme.example", reason="eval-disqualified")])
+    record(ledger, [Suppression(email="a@acme.example", reason="eval-disqualified")])
     first_line = ledger.read_text(encoding="utf-8").splitlines()[0]
     # A fresh ledger gets the current column set, which since 2026-08-27 carries the
     # person key. An existing legacy ledger keeps its own header — see the test below.
@@ -231,14 +231,14 @@ def test_append_to_a_fresh_ledger_writes_a_header(tmp_path):
 
 def test_append_keeps_a_legacy_ledgers_own_header(tmp_path):
     """Widening the header would rewrite rows this call was not asked to touch."""
-    from gtm_core.suppression import append
+    from gtm_core.suppression import record
 
     ledger = tmp_path / "sup.csv"
     with ledger.open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(suppression.LEGACY_COLUMNS))
         w.writeheader()
         w.writerow({"email": "old@acme.example", "reason": "role-mismatch"})
-    append(ledger, [Suppression(email="new@acme.example", reason="eval-disqualified")])
+    record(ledger, [Suppression(email="new@acme.example", reason="eval-disqualified")])
     lines = ledger.read_text(encoding="utf-8").splitlines()
     assert lines[0] == ",".join(suppression.LEGACY_COLUMNS)
     assert len(load(ledger)) == 2
@@ -246,10 +246,10 @@ def test_append_keeps_a_legacy_ledgers_own_header(tmp_path):
 
 def test_append_of_nothing_creates_no_file(tmp_path):
     """An empty writeback must not leave an empty ledger that later reads as authoritative."""
-    from gtm_core.suppression import append
+    from gtm_core.suppression import record
 
     ledger = tmp_path / "sup.csv"
-    assert append(ledger, []) == (0, 0)
+    assert record(ledger, []) == (0, 0, 0)
     assert not ledger.exists()
 
 
@@ -393,7 +393,7 @@ def test_append_does_not_duplicate_a_person_already_held_under_another_address(t
             }
         ],
     )
-    added, skipped = suppression.append(
+    added, _, skipped = suppression.record(
         p,
         [
             Suppression(
@@ -791,6 +791,65 @@ def test_write_dnc_cache_writes_the_shape_consolidate_reads_and_refuses_an_empty
     assert out.read_text(encoding="utf-8") == before
 
 
+def _dnc_payload(*items):
+    return {"payload": {"dncListDetails": [{"value": v, "type": t} for v, t in items]}}
+
+
+def test_write_dnc_cache_merges_into_the_existing_cache_and_never_drops_an_entry(
+    tmp_path, monkeypatch
+):
+    """A partial or bad provider read must not drop a do-not-contact entry the cache
+    already holds: the cache only grows, like ``dnc_add``."""
+    out = tmp_path / "dnc-emails.json"
+    monkeypatch.setattr(
+        "sys.stdin",
+        io.StringIO(
+            json.dumps(_dnc_payload(("first@out.example", "email"), ("old.example", "domain")))
+        ),
+    )
+    assert suppression.main(["write-dnc-cache", "--profile", "acme", "--out", str(out)]) == 0
+
+    # The second read is missing both earlier entries and carries one new one.
+    monkeypatch.setattr(
+        "sys.stdin", io.StringIO(json.dumps(_dnc_payload(("second@out.example", "email"))))
+    )
+    assert suppression.main(["write-dnc-cache", "--profile", "acme", "--out", str(out)]) == 0
+    body = json.loads(out.read_text(encoding="utf-8"))
+    assert body["emails"] == ["first@out.example", "second@out.example"]
+    assert body["domains"] == ["old.example"]
+
+
+def test_write_dnc_cache_refuses_to_overwrite_an_unreadable_cache(tmp_path, monkeypatch):
+    """If the existing cache cannot be read, its entries cannot be merged, so the verb
+    refuses and leaves the file alone instead of replacing it."""
+    out = tmp_path / "dnc-emails.json"
+    for bad in (
+        "{not json",
+        json.dumps("a string, not the cache shape"),
+        json.dumps({"emails": "not-a-list", "domains": []}),
+    ):
+        out.write_text(bad, encoding="utf-8")
+        monkeypatch.setattr(
+            "sys.stdin", io.StringIO(json.dumps(_dnc_payload(("new@out.example", "email"))))
+        )
+        assert suppression.main(["write-dnc-cache", "--profile", "acme", "--out", str(out)]) == 1
+        assert out.read_text(encoding="utf-8") == bad
+
+
+def test_write_dnc_cache_merges_a_legacy_bare_list_cache(tmp_path, monkeypatch):
+    """``_load_dnc`` still reads a legacy bare-list cache as emails, so the writer merges it the
+    same way rather than refusing; a refusal would leave that tenant unable to refresh."""
+    out = tmp_path / "dnc-emails.json"
+    out.write_text(json.dumps(["Legacy@Out.example", None, ""]), encoding="utf-8")
+    monkeypatch.setattr(
+        "sys.stdin", io.StringIO(json.dumps(_dnc_payload(("new@out.example", "email"))))
+    )
+    assert suppression.main(["write-dnc-cache", "--profile", "acme", "--out", str(out)]) == 0
+    body = json.loads(out.read_text(encoding="utf-8"))
+    assert body["emails"] == ["legacy@out.example", "new@out.example"]
+    assert body["domains"] == []
+
+
 def test_domain_only_suppression_admitted_and_applied(tmp_path):
     p = _ledger_with(
         tmp_path,
@@ -936,3 +995,104 @@ def test_removing_one_person_never_removes_their_colleagues():
         [Suppression(email="", reason="eval-disqualified", company_domain="fabrikam.example")]
     )
     assert company.match(colleague) is not None
+
+
+# ── verify / apply resolve the company's own ledger from --profile ────────────────────────────────
+#
+# The prospect skill typed the ledger path by hand and got it wrong, so on a hosted tree the command
+# was refused and on a single-company tree it read a file that does not exist and passed.
+
+
+def _pool_csv(path, rows):
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=["email", "suppression"])
+        writer.writeheader()
+        writer.writerows(rows)
+    return path
+
+
+def test_verify_and_apply_resolve_the_ledger_from_the_profile(tmp_path, monkeypatch, capsys):
+    from gtm_core.prospect_paths import suppression_ledger
+
+    root = tmp_path / "content"
+    suppression.record(
+        suppression_ledger("acme", root),
+        [Suppression(email="dana@northwind.example", reason="dnc-optout", date="2026-08-11")],
+    )
+    pool = _pool_csv(tmp_path / "pool.csv", [{"email": "dana@northwind.example"}])
+    by_flag = ["--profile", "acme", "--content-root", str(root), "--target", str(pool)]
+    assert suppression.main(["verify", *by_flag]) == 1, "an unmarked opted-out row must fail"
+    assert suppression.main(["apply", *by_flag]) == 0
+    assert suppression.main(["verify", *by_flag]) == 0
+
+    # with no --content-root the root comes from GTM_CONTENT_ROOT, as everywhere else
+    monkeypatch.setenv("GTM_CONTENT_ROOT", str(root))
+    _pool_csv(pool, [{"email": "dana@northwind.example"}])
+    capsys.readouterr()
+    assert suppression.main(["verify", "--profile", "acme", "--target", str(pool)]) == 1
+    assert "FAIL" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("cmd", ["verify", "apply"])
+@pytest.mark.parametrize(
+    "ledger_args",
+    [[], ["--profile", "acme", "--ledger", "x.csv"], ["--content-root", "c", "--ledger", "x.csv"]],
+    ids=["neither", "both", "content-root-with-ledger"],
+)
+def test_verify_and_apply_take_exactly_one_of_ledger_and_profile(tmp_path, cmd, ledger_args):
+    with pytest.raises(SystemExit) as exc:
+        suppression.main([cmd, *ledger_args, "--target", str(tmp_path / "pool.csv")])
+    assert exc.value.code == 2
+
+
+# ── the "no sequencer connected" state of the consolidate-time DNC cache ──────────────────────────
+
+
+def test_the_no_sequencer_marker_is_written_refreshed_and_cleared(tmp_path):
+    from gtm_core.suppression.dnc import NO_SEQUENCER_SOURCE, sync_no_sequencer_marker
+
+    cache = tmp_path / "prospects" / ".cache" / "dnc-emails.json"
+    assert sync_no_sequencer_marker(cache, connected=True) == "absent"
+    assert not cache.exists(), "a connected company gets no marker"
+
+    assert sync_no_sequencer_marker(cache, connected=False) == "written"
+    body = json.loads(cache.read_text(encoding="utf-8"))
+    assert body["source"] == NO_SEQUENCER_SOURCE
+    assert body["emails"] == [] and body["domains"] == [] and body["fetched_at"]
+    assert (
+        sync_no_sequencer_marker(cache, connected=False) == "written"
+    )  # refreshed, still a marker
+
+    # once a sequencer is connected the marker goes, so the next check wants a real provider read
+    assert sync_no_sequencer_marker(cache, connected=True) == "cleared"
+    assert not cache.exists()
+
+
+@pytest.mark.parametrize("connected", [True, False])
+def test_the_marker_never_replaces_or_removes_a_cache_that_is_not_a_marker(tmp_path, connected):
+    from gtm_core.suppression.dnc import NO_SEQUENCER_SOURCE, sync_no_sequencer_marker
+
+    cache = tmp_path / "dnc-emails.json"
+    for body in (
+        {"emails": ["opt@out.example"], "domains": [], "fetched_at": "2026-01-01T00:00:00Z"},
+        {"emails": ["opt@out.example"], "domains": [], "source": NO_SEQUENCER_SOURCE},
+        ["opt@out.example"],
+        {"emails": [], "domains": [], "fetched_at": "2026-01-01T00:00:00Z"},
+    ):
+        before = json.dumps(body)
+        cache.write_text(before, encoding="utf-8")
+        assert sync_no_sequencer_marker(cache, connected=connected) == "kept"
+        assert cache.read_text(encoding="utf-8") == before
+    cache.write_text("not json", encoding="utf-8")
+    assert sync_no_sequencer_marker(cache, connected=connected) == "kept"
+    assert cache.read_text(encoding="utf-8") == "not json"
+
+
+def test_a_provider_read_replaces_the_marker_with_a_real_cache(tmp_path):
+    from gtm_core.suppression.dnc import sync_no_sequencer_marker, write_dnc_cache
+
+    cache = tmp_path / "dnc-emails.json"
+    sync_no_sequencer_marker(cache, connected=False)
+    write_dnc_cache(cache, ["opt@out.example"], [])
+    body = json.loads(cache.read_text(encoding="utf-8"))
+    assert body["emails"] == ["opt@out.example"] and "source" not in body

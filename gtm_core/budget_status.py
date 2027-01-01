@@ -24,6 +24,16 @@ def _get_cap(
     profiles_root: Path | None = None,
     content_root: Path | None = None,
 ) -> float:
+    import os
+
+    if os.getenv("GTM_WORKSPACE_ID"):
+        ws_cap = os.getenv("GTM_WORKSPACE_MONTHLY_CAP_USD")
+        if ws_cap is not None and ws_cap.strip():
+            try:
+                return float(ws_cap)
+            except ValueError:
+                pass
+
     p_root = profiles_root if profiles_root is not None else resolve_profiles_root()
     profile_md = p_root / profile / "PROFILE.md"
     if profile_md.is_file():

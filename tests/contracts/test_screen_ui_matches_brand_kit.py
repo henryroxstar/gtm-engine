@@ -271,7 +271,10 @@ def test_rendered_card_ground_is_the_kit_canvas(scene, tmp_path_factory, _tenant
     )
     frame = Image.open(sorted(out.glob("*.png"))[-1]).convert("RGB")
     small = frame.resize((192, 108))
-    modal = max(small.getcolors(192 * 108), key=lambda c: c[0])[1]
+    colors = small.getcolors(192 * 108)
+    assert colors is not None
+    modal = max(colors, key=lambda c: c[0])[1]
+    assert isinstance(modal, tuple) and len(modal) == 3  # an RGB frame's pixel
     canvas = _hex_to_rgb(_tenant_kit["palette"]["canvas"], field="canvas")
     surface = _hex_to_rgb(_tenant_kit["palette"]["surface"], field="surface")
     # Generous: `_backdrop` lifts the top and sinks the bottom of the field by up to 20% toward
@@ -305,6 +308,7 @@ def test_rendered_card_carries_no_hue_the_kit_never_declared(scene, tmp_path_fac
     strays: Counter = Counter()
     small = frame.resize((480, 270))
     for count, pixel in small.getcolors(480 * 270) or []:
+        assert isinstance(pixel, tuple) and len(pixel) == 3  # an RGB frame's pixel
         # Only strongly saturated pixels: a dark blend of accent and canvas carries the accent's
         # hue but at a chroma where quantisation noise dominates, and a test that fails on noise
         # gets deleted rather than fixed.

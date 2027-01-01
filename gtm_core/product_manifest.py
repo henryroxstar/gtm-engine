@@ -42,12 +42,17 @@ SHARED_BY_DEFAULT: dict[str, str] = {
     "market-scan-config.md": "market scan settings",
     "kinetic-chains.toml": "kinetic chain rules",
     "gift-artifacts.txt": "gift artifacts",
+    "ai-search-prompts.toml": "AI search target prompts",
+    "product.md": "product positioning and capabilities",
+    "audience-psychology.md": "audience psychology",
 }
 
 #: Facts about the company, or safety and voice rules, that no product may override. A copy under
 #: ``products/<slug>/`` refuses the run.
 TENANT_WIDE = frozenset(
     {
+        "company.md",
+        "competitive-positioning.md",
         "competitors.toml",
         "competitors.md",
         "competitive-criteria.toml",
@@ -75,7 +80,7 @@ TENANT_WIDE = frozenset(
 PRODUCT_OWN_ONLY = frozenset({"signal-sources.toml"})
 
 #: Config-format files that are legitimately at either level and are not a scoped fact.
-NOT_PRODUCT_FILE = frozenset({"BRAND.toml", "syften-filters.json"})
+NOT_PRODUCT_FILE = frozenset({"BRAND.toml", "syften-filters.json", "PRODUCT.md"})
 
 _CONFIG_SUFFIXES = (".toml", ".txt", ".json")
 

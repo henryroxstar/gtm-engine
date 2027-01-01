@@ -86,7 +86,7 @@ def run_pack(
             snapshots.append(copy.deepcopy(m))
             return real_write(m)
 
-        runner.ledgers.write_run_manifest = _capturing_write
+        setattr(runner.ledgers, "write_run_manifest", _capturing_write)
 
     async def _executor(stage: str, m: dict) -> StageOutcome:
         if ran is not None:
@@ -101,7 +101,7 @@ def run_pack(
 
 def _approve_gate(manifest: dict, node_id: str) -> dict:
     """Simulate an operator approving a gated node: flip its status to OK in a COPY
-    of the manifest, matching the real approve-flow (backend/routers/runs.py's
+    of the manifest, matching the real approve-flow (the gate approval handler's
     ``gated["status"] = "ok"``) — re-running with the status left at
     AWAITING_APPROVAL would just re-invoke the executor for that same node, since
     the runner's completeness check treats AWAITING_APPROVAL as not-complete."""

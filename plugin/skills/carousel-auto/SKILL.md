@@ -1,25 +1,25 @@
 ---
 name: carousel-auto
 description: >-
-  Automate weekly carousel production from market scan signals to finished on-brand slide
-  decks and visuals. Trigger when the user says "auto-carousel", "weekly carousel", "carousel
-  from market scan", "what should I carousel this week", or "build a carousel from the scan".
+  Automate weekly carousel production from market scan signals to slide decks and visuals.
+  Trigger when the user says "auto-carousel", "weekly carousel", "carousel from market scan".
 license: MIT
 metadata:
   version: "0.6.0"
   phase: "4C"
   capability_tier: production
+  latency_class: marathon
 ---
 This capability is part of the hosted GTM Engine and is not included in this copy.
 
 Tell the user in one plain sentence: "Video and visual rendering are part of the hosted
-product, so I can't do this step here. I can still write the script and the storyboard if
-that helps." Then stop. Do not improvise a replacement and do not fall back to another skill
-(an improvised substitute would spend budget on something the pack does not specify).
+product, so I can't do this step here." Then stop. Do not improvise a replacement and do not fall back to
+another skill (an improvised substitute would spend budget on something the pack does not specify).
 
 Its declared interface is above (`carousel-auto`, tier `production`).
 
 See `docs/SKILLS.md` for the full skill roster.
+Docs it draws on that ship in this distribution: `docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md`.
 
 ## Interface Contract
 

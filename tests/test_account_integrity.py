@@ -12,7 +12,7 @@ from __future__ import annotations
 import csv
 import json
 import os
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -70,7 +70,7 @@ def _row(**kw):
         # the default is a list that CAN be checked; the migration shape — a list from
         # before these columns existed — gets its own test below.
         "signal_source_url": "https://vertexsystems.example/news/ai-governance",
-        "signal_observed": "2026-08-01",
+        "signal_observed": (date.today() - timedelta(days=30)).isoformat(),
         "signal_evidence": (
             "Vertex Systems opened an AI governance program covering autonomous agents "
             "across its claims and underwriting workflows."
@@ -714,7 +714,9 @@ def test_row_audit_locates_each_account_folder_once(tmp_path, monkeypatch):
         calls.append(args[:2])
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(ai, "dossier_folder", _counting)
+    # PI-R4.1 Batch 6.5: audit_rows resolves the folder in account_integrity/audit.py; patch
+    # the usage site (the root re-export is a live barrel binding, not the reader).
+    monkeypatch.setattr(ai.audit, "dossier_folder", _counting)
     ai.audit_rows(
         [_row(company="Northwind", company_domain="northwind.example")],
         profile="acme",

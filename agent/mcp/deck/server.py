@@ -18,6 +18,7 @@ so the brain can surface the blocker. Never raises.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -94,6 +95,22 @@ def _validate_content_path(raw: str, label: str) -> tuple[Path, str]:
     return target, ""
 
 
+def _validate_export_request(format: str, slides_md_path: str) -> tuple[str, Path, str]:
+    # ── 1. Validate format ─────────────────────────────────────────────────────
+    fmt = (format or "").lower().strip()
+    if fmt not in _ALLOWED_FORMATS:
+        return "", Path(), f"[deck-error] unsupported format {format!r} — use pdf, png, or pptx"
+    # ── 2. Validate slides_md_path ─────────────────────────────────────────────
+    slides_path, err = _validate_content_path(slides_md_path, "slides_md_path")
+    if err:
+        return "", Path(), err
+    if slides_path.name != "slides.md":
+        return "", Path(), "[deck-error] slides_md_path must point to a file named slides.md"
+    if not slides_path.is_file():
+        return "", Path(), f"[deck-error] slides.md not found: {slides_path}"
+    return fmt, slides_path, ""
+
+
 async def export_deck(slides_md_path: str, format: str = "pdf", with_clicks: bool = False) -> str:
     """Export a brain-authored Slidev deck to PDF, per-slide PNGs, or a compressed PPTX.
 
@@ -115,19 +132,10 @@ async def export_deck(slides_md_path: str, format: str = "pdf", with_clicks: boo
     Returns the output file/folder path on success, or a "[deck-error] …" string.
     The brain MUST NOT retry on [deck-error] — surface it to the operator.
     """
-    # ── 1. Validate format ─────────────────────────────────────────────────────
-    fmt = (format or "").lower().strip()
-    if fmt not in _ALLOWED_FORMATS:
-        return f"[deck-error] unsupported format {format!r} — use pdf, png, or pptx"
-
-    # ── 2. Validate slides_md_path ─────────────────────────────────────────────
-    slides_path, err = _validate_content_path(slides_md_path, "slides_md_path")
+    # ── 1+2. Validate format and slides_md_path ────────────────────────────────
+    fmt, slides_path, err = _validate_export_request(format, slides_md_path)
     if err:
         return err
-    if slides_path.name != "slides.md":
-        return "[deck-error] slides_md_path must point to a file named slides.md"
-    if not slides_path.is_file():
-        return f"[deck-error] slides.md not found: {slides_path}"
 
     # ── 3. Validate the sidecar destination ────────────────────────────────────
     renderer_url, err = _renderer_url()
@@ -136,9 +144,27 @@ async def export_deck(slides_md_path: str, format: str = "pdf", with_clicks: boo
 
     # ── 4. Call sidecar ────────────────────────────────────────────────────────
     payload = {"slides_md_path": str(slides_path), "format": fmt, "with_clicks": bool(with_clicks)}
+    headers: dict[str, str] = {}
+    if renderer_url.endswith("/v1/sidecar/deck-render"):
+        target_url = renderer_url
+        from gtm_core.runtime_state import LEASE_HEADER, STATE_RELAY_LEASE_FILE_ENV
+
+        lease_path = (os.getenv(STATE_RELAY_LEASE_FILE_ENV) or "").strip()
+        if lease_path:
+            try:
+                token = Path(lease_path).read_text(encoding="utf-8").strip()
+                if token:
+                    headers[LEASE_HEADER] = token
+            except OSError:
+                pass
+    else:
+        target_url = f"{renderer_url}/export"
     try:
         async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S) as client:
-            resp = await client.post(f"{renderer_url}/export", json=payload)
+            if headers:
+                resp = await client.post(target_url, json=payload, headers=headers)
+            else:
+                resp = await client.post(target_url, json=payload)
             resp.raise_for_status()
             data = resp.json()
     except httpx.HTTPStatusError as exc:
@@ -152,6 +178,62 @@ async def export_deck(slides_md_path: str, format: str = "pdf", with_clicks: boo
     if not output_path:
         return f"[deck-error] sidecar returned no output_path: {data}"
     return str(output_path)
+
+
+#: PRD-108 ``ES-R3``: the largest deck-render payload the runtime-state relay's sidecar route
+#: forwards. Bounded here, at the module that already owns the renderer's host allow-list, so the
+#: sidecar cannot be used as a memory amplifier by a sandbox posting an unbounded body.
+MAX_SIDECAR_PAYLOAD_BYTES = 4 * 1024 * 1024
+
+
+async def forward_render(payload: object) -> tuple[int, dict]:
+    """Forward one bounded deck-export request to the sidecar and return ``(status, body)``.
+
+    The sandbox half of PRD-108 ``ES-R3``: a sandbox on ``sandbox_egress`` cannot reach
+    ``deck-renderer:3000`` at all, because ``ES-R4``'s host firewall drops RFC1918 from
+    ``br-gtm-sbx`` by design. It posts here through the worker's relay instead, and the WORKER holds
+    the internal address. That is also why this lives in this module and not in the relay: this is
+    the file that already owns :func:`_renderer_url` and its host allow-list, and it is inside the
+    ``/agent/mcp/deck/**`` §R6 registration, so the sidecar adds no new egress surface.
+
+    Returns a status and a JSON body rather than a ``[deck-error] …`` string, because the caller is
+    an HTTP route that has to answer with a status code. The payload is forwarded verbatim after the
+    size bound: this function invents no fields, so a destination or a path is still not
+    representable from the sandbox side.
+
+    ⚠️ **Shared-filesystem caveat (measured, not assumed).** The deck sidecar's contract is a
+    ``slides_md_path``, not inline markdown, so a forwarded render only succeeds when the renderer
+    can see that path. ``/var/lib/gtm-scratch/<run_id>`` is bind-mounted into the sandbox at the
+    identical path (PRD-108 ``EA-16``) and is the only tree both sides share; a sandbox asking for a
+    render of a file under the content root gets the sidecar's own "not found", not a silent success.
+    Changing the renderer to accept inline markdown is a change to a separate service and is
+    deliberately NOT made here.
+    """
+    renderer_url, err = _renderer_url()
+    if err:
+        return 502, {"error": err}
+    if not isinstance(payload, dict):
+        return 422, {"error": "the deck-render payload must be a JSON object"}
+    try:
+        encoded = json.dumps(payload).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        return 422, {"error": f"the deck-render payload is not JSON-serialisable: {exc}"}
+    if len(encoded) > MAX_SIDECAR_PAYLOAD_BYTES:
+        return 413, {"error": f"the deck-render payload exceeds {MAX_SIDECAR_PAYLOAD_BYTES} bytes"}
+    try:
+        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_S) as client:
+            resp = await client.post(
+                f"{renderer_url}/export",
+                content=encoded,
+                headers={"Content-Type": "application/json"},
+            )
+    except httpx.HTTPError as exc:
+        return 502, {"error": f"deck sidecar unreachable: {type(exc).__name__}"}
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {"raw": resp.text[:2000]}
+    return resp.status_code, body if isinstance(body, dict) else {"result": body}
 
 
 def _build_mcp():

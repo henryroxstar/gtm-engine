@@ -220,7 +220,7 @@ credit pricing (§"Budget"). A cap is a property of the API; a rate limit is a p
 
 | Job | Primary | Fallback |
 |---|---|---|
-| Cold ICP **company discovery** + firmographics | **Vibe Prospecting** (`fetch-entities`) — attempt on every run where Vibe is connected, scoped/narrow cohorts included | web search, only after a genuine failed/empty attempt or a confirmed disconnect; **Apollo** `apollo_company_search` is an optional extra in-market pass (1 credit/page — see §Apollo below), never the primary |
+| Cold ICP **company discovery** + firmographics | **Vibe Prospecting** (`fetch-entities`) — attempt on every run where Vibe is connected, scoped/narrow cohorts included | **RocketReach** `company_search` (credit-free, filters on `employees`/`industry`/`location`) when Vibe is not connected — the primary on a hosted workspace; then web search, only after a genuine failed/empty attempt or a confirmed disconnect; **Apollo** `apollo_company_search` is an optional extra in-market pass (1 credit/page — see §Apollo below), never the primary |
 | **Topic buyer-intent** — in-market accounts | **Vibe** `business_intent_topics` filter (Bombora, weekly), **RocketReach** tracked topics / `intent` facet (Intentsify, weekly), **and Apollo** buying-intent filters on company search (LeadSift, weekly — tracked topics must be set in Apollo's web UI first) | — (flag as absent; run fit-only) |
 | **Trigger signals** — news / hiring / events | **RocketReach** `news_signal` + `job_posting_signal`; **Vibe** `events`; **Apollo** `apollo_job_postings` (hiring signal, 1 credit/page) | web sweep discovers instead of confirms |
 | **Person timing** — job changes / tenure | **RocketReach** `job_change_signal`; **Vibe** prospect events + `current_role_months` | — (Apollo does not carry this signal) |
@@ -304,14 +304,28 @@ The practical consequences for a run:
 - `error_code: API_INACCESSIBLE` is a **plan** problem, not an outage and not a miss. Report it as "Apollo: API not included in plan" in the run header and fall through the waterfall exactly as if Apollo were absent. Never retry it, and never let it be mistaken for "no match found" — a miss and a paywall are different outcomes.
 - Apollo's marketing states *"Any Apollo plan qualifies, including free"* — that is true of **connecting** the MCP, not of reaching the data. The live API is the authority; believe the error, not the pricing page.
 
-> **`company_search` is a signal lookup on a candidate you already have — not a discovery tool, and its
-> emptiness is not a discovery result.** It exists to check facets (topic intent, news/hiring triggers)
-> on a named company, not to generate the candidate list. A null/empty `company_search` response means
-> *this candidate has no RocketReach-visible signal* — it says nothing about whether Vibe discovery has
-> been tried, and it does **not** satisfy the "attempt Vibe" requirement in Step 1. Falling back to web
-> because `company_search` returned nothing is the same violation as skipping Vibe outright: check the
-> actual discovery tool (Vibe `fetch-entities`) before web, every time, regardless of what RocketReach
-> did or didn't return.
+> **What `company_search` is for depends on whether Vibe is connected — preflight's `discovery` →
+> `via` says which.**
+>
+> - **Vibe connected (`via: vibe`): a signal lookup on a candidate you already have, not a discovery
+>   tool, and its emptiness is not a discovery result.** It checks facets (topic intent, news/hiring
+>   triggers) on a named company; it does not generate the candidate list. A null/empty response means
+>   *this candidate has no RocketReach-visible signal* — it says nothing about whether Vibe discovery has
+>   been tried, and it does **not** satisfy the "attempt Vibe" requirement. Falling back to web because
+>   `company_search` returned nothing is the same violation as skipping Vibe outright: check the actual
+>   discovery tool (Vibe `fetch-entities`) before web, every time.
+> - **No Vibe (`via: rocketreach` — every hosted workspace, since a workspace cannot connect Vibe): the
+>   firmographic discovery pass.** Build the candidate list from `company_search` with the ICP's plain
+>   facets — `employees` (e.g. `"1-50"`), `industry`, `location` — one call per ICP × market cell, paging
+>   with `start`/`next_start` at the widest `page_size` (§"Rate limits"). Rows carry `domain`
+>   (it can be the company's email domain), `industry` and `location` where RocketReach has them, but
+>   **no headcount**: `employees` comes back null, so size is held by the `employees` filter. Record the
+>   band you filtered on as `employees_range`, never an invented number.
+>   Searches are credit-free but share the `company_search` rate limit with the signal pass: run discovery
+>   first, then the signal facets on the shortlist. An empty cell after real pages is a discovery result
+>   for that cell; a `[rocketreach-rate-limited]` refusal is not — record the cut-short pass and re-run
+>   preflight with `rocketreach` observed as `rate_limited` before going to web. Web search stays the
+>   floor only when RocketReach is absent or locked out, and the run header says which.
 
 ## Apollo — contact backstop, company intent & bulk
 
@@ -492,7 +506,7 @@ Run one enterprise pass and one startup pass **per market** in PROFILE.
 
 ## Persona enrichment (budget-controlled)
 
-Personas to fetch per account (see `profiles/<active>/knowledge/icp-personas.md` for the why):
+Personas to fetch per account (see `icp-personas.md` (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`) for the why):
 - **Enterprise:** Champion = Head of AI Platform; Economic buyer = CISO (alt CIO); Co-signers = CRO/Compliance, Cloud/Platform Architect, FinOps; Influencer = Security Architect.
 - **Startup:** Primary buyer = CEO/Founder (pre-Series B) or CPO (Series B+); Co-decider = CTO/Founding Engineer; Influencer = Head of Security/Engineering.
 
@@ -544,7 +558,9 @@ Keep the single strongest hit as the 🔥 signal — it must map to an ICP enter
 small `fetch-entities` probe) — don't skip straight here because the cohort is small, narrow, or a
 single vertical; "the run is scoped" is not a qualifying reason on its own. This section applies only
 when that attempt fails, returns nothing usable, or Vibe is confirmed disconnected for the session —
-and the run header must say which of those three it was, not just "unavailable."
+and the run header must say which of those three it was, not just "unavailable." With no Vibe, run
+RocketReach `company_search` discovery first (§"RocketReach" → the `company_search` rule); this
+section is for a run that has neither.
 
 Vibe substitutes are all free:
 | Vibe would provide… | Substitute with… |

@@ -182,4 +182,4 @@ def test_agree_never_reads_a_silent_campaign_as_a_zero(tmp_path):
     assert _agree([("a", 90)], "x") == (90, None)
     assert _agree([("a", 90), ("b", 90)], "x") == (90, None)
     value, why = _agree([("a", 90), ("b", 30)], "ceilings")
-    assert value is None and "a: 90" in why and "b: 30" in why
+    assert value is None and why is not None and "a: 90" in why and "b: 30" in why

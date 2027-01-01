@@ -45,8 +45,10 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from .append_only import held
+from .ledgers import jsonl_lines
 from .paths import resolve_content_root
-from .prospect_paths import outcomes_jsonl, suppression_ledger
+from .prospect_paths import outcomes_jsonl
 
 __all__ = [
     "WaveReport",
@@ -68,7 +70,7 @@ __all__ = [
 RECORD_KIND = "wave_report"
 
 #: Below this, a reply rate is noise rather than a reading. 20 sends puts a single
-#: positive reply at 5%, which is inside the band `docs/email-optimization.md` reports
+#: positive reply at 5%, which is inside the band `docs/playbooks/email-optimization.md` reports
 #: for signal-triggered outreach — so one reply either way should not look decisive.
 MIN_SENDS = 20
 
@@ -183,7 +185,7 @@ def read_reports(profile: str, content_root: Path | None = None) -> list[WaveRep
     if not path.exists():
         return []
     out: list[WaveReport] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8").split("\n"):
         line = line.strip()
         if not line:
             continue
@@ -209,17 +211,23 @@ def append_report(
 ) -> tuple[bool, Path]:
     """Append a reading. Idempotent on ``(wave, date)``; returns ``(written, path)``."""
     path = outcomes_jsonl(profile, content_root)
-    for existing in read_reports(profile, content_root):
-        if (existing.wave, existing.date) == (report.wave, report.date):
+    key = (report.wave, report.date)
+
+    with held(path) as writer:
+        if any((e.wave, e.date) == key for e in read_reports(profile, content_root)):
             return False, path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(report.to_record()) + "\n")
+        writer.append(json.dumps(report.to_record()) + "\n", torn="terminate", fsync=True)
     return True, path
 
 
-def identifiable_optouts(profile: str, content_root: Path | None = None) -> set[str]:
+def identifiable_optouts(
+    profile: str, content_root: Path | None = None, *, own_only: bool = False
+) -> set[str]:
     """Every person this system can NAME as having asked not to be contacted.
+
+    ``own_only`` reads this company's ledger alone (no C1 workspace rows): the accounting in
+    :func:`optout_reconciliation`, where another company's opt-out must not stand in for one
+    this company counted. The send path (:func:`unsuppressed_optouts`) keeps the union.
 
     Two sources, unioned, because they are populated by different paths and either alone
     under-counts:
@@ -241,8 +249,8 @@ def identifiable_optouts(profile: str, content_root: Path | None = None) -> set[
         if content_root is None
         else (content_root / profile / "history.jsonl")
     )
-    if history.is_file():
-        for line in history.read_text(encoding="utf-8", errors="replace").splitlines():
+    if history.is_file():  # "\n" only: a U+2028 in a snippet must not hide an opt-out (C1)
+        for line in jsonl_lines(history.read_text(encoding="utf-8", errors="replace")):
             if not line.strip():
                 continue
             try:
@@ -252,18 +260,13 @@ def identifiable_optouts(profile: str, content_root: Path | None = None) -> set[
             if row.get("event") == "optout_detected" and row.get("email"):
                 known.add(str(row["email"]).strip().lower())
 
-    ledger = suppression_ledger(profile, content_root)
-    if ledger.is_file():
-        import csv as _csv
+    from .suppression import PROVIDER_DNC_REASONS, load_suppression_entries
 
-        from .suppression import PROVIDER_DNC_REASONS
-
-        with ledger.open(newline="", encoding="utf-8", errors="replace") as fh:
-            for row in _csv.DictReader(fh):
-                if (row.get("reason") or "").strip().lower() in PROVIDER_DNC_REASONS:
-                    email = (row.get("email") or "").strip().lower()
-                    if email:
-                        known.add(email)
+    # Company ∪ workspace on C1 (PRD-075 A1-R13.6): another company's opt-out is known here too,
+    # except for the reconciliation's own-company count.
+    for entry in load_suppression_entries(profile, content_root, own_only=own_only):
+        if (entry.reason or "").strip().lower() in PROVIDER_DNC_REASONS and entry.email:
+            known.add(entry.email.strip().lower())
     return known
 
 
@@ -298,7 +301,9 @@ def optout_reconciliation(profile: str, content_root: Path | None = None) -> tup
     the ledger and ``optout`` reads ``optout_detected``, and neither had a row.
     """
     counted = sum(max(0, r.opt_outs) for r in read_reports(profile, content_root))
-    return counted, len(identifiable_optouts(profile, content_root))
+    # own_only is deliberate: acme's opt-out must not hide one beta counted and never named, and where it
+    # under-counts (a workspace-only row) the gate blocks, never passes (PRD-075 A1-R13.6).
+    return counted, len(identifiable_optouts(profile, content_root, own_only=True))
 
 
 def check(

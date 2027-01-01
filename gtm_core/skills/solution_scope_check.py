@@ -17,6 +17,6 @@ SKILL = GTMSkill(
     version="0.2.0",
     phase="5",
     description=(
-        'Evaluate project technical scope, feasibility, resource requirements, and risk boundaries before commercial commitment. Trigger when the user says "check solution scope for [company]", "scope check", "evaluate project feasibility", or "review technical delivery risk".'
+        'Evaluate technical scope, feasibility, resources, and delivery risk before commercial commitment. Trigger when the user says "check solution scope for [company]", "scope check".'
     ),
 )

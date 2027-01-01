@@ -10,7 +10,7 @@ line. Precision is the feature.
 
 from __future__ import annotations
 
-from tests.linter.partnership_brief_linter import lint_html, lint_markdown
+from gtm_core.linters.partnership_brief_linter import lint_html, lint_markdown
 
 SECTIONS = "\n".join(
     f"## {h}\n\nbody text.\n"

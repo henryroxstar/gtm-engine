@@ -240,3 +240,48 @@ def test_f1_9_project_settings_carry_the_transcript_retention_the_cli_requires()
     assert (
         "install -d -o gtm -g gtm /home/gtm/.claude/projects" in dockerfile
     )  # volume is writable by uid 10001
+    assert (
+        "install -d -o gtm -g gtm /home/gtm/.claude \\" in dockerfile
+    )  # parent too: CLI writes ~/.claude/session-env, or every Bash tool call fails
+
+
+def test_cockpit_build_application_registers_error_handler(monkeypatch, tmp_path):
+    from agent.config import Config
+    from cockpit import bot
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11")
+    monkeypatch.setenv("TELEGRAM_ALLOWED_CHAT_ID", "123456789")
+    cfg = Config.from_env(repo_root=REPO)
+    app = bot.build_application(cfg)
+    assert app.error_handlers, (
+        "cockpit.bot.build_application must register an unhandled error handler"
+    )
+
+
+def test_agent_cli_run_once_logs_and_flushes_sentry_on_failure(monkeypatch, tmp_path):
+    from agent import __main__ as agent_main
+    from agent.config import Config
+
+    cfg = Config.from_env(repo_root=REPO)
+    object.__setattr__(cfg, "content_root", tmp_path / "content")
+    object.__setattr__(cfg, "profiles_root", tmp_path / "profiles")
+    (tmp_path / "content" / "acme").mkdir(parents=True)
+    (tmp_path / "profiles" / "acme").mkdir(parents=True)
+
+    async def _failing_stream(*args, **kwargs):
+        raise RuntimeError("simulated brain failure")
+        yield  # make it a generator
+
+    # PI-R4.1: _run_once moved to agent/main_cli/runner.py and reads stream_brain_messages from
+    # there, so patch the usage-site submodule (the agent.__main__ barrel re-export is not the seam).
+    monkeypatch.setattr("agent.main_cli.runner.stream_brain_messages", _failing_stream)
+
+    flushed = []
+    monkeypatch.setattr(
+        "gtm_core.observability.flush_sentry", lambda timeout=2.0: flushed.append(timeout)
+    )
+    monkeypatch.setattr(agent_main, "flush_sentry", lambda timeout=2.0: flushed.append(timeout))
+
+    ret = asyncio.run(agent_main._run_once(cfg, "acme", "test prompt"))
+    assert ret == 1
+    assert flushed, "agent._run_once must call flush_sentry() on unhandled brain error"

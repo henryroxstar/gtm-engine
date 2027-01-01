@@ -35,6 +35,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .. import icp_gates
 from .. import prospects_backlog as pb
 from .. import role_vocabulary as rv
 from ..hook_coverage.matrix import parse_matrix
@@ -282,7 +283,17 @@ def run_checks(
     content_root = content_root or resolve_content_root()
 
     rubric = pb.load_rubric(profile, profiles_root, product, overlay)
-    accounts = pb.load_backlog_accounts(profile, content_root=content_root, strict=True)
+    raw_accounts = pb.load_backlog_accounts(profile, content_root=content_root, strict=True)
+    relations = (
+        icp_gates.load_strict_relations(profile, profiles_root)
+        if (rubric.get("exclude") or {}).get("use_account_relations")
+        else None
+    )
+    accounts = [
+        rec
+        for rec in raw_accounts
+        if icp_gates.exclude_reason(rec, rubric, relations=relations) is None
+    ]
     vocab = _load_vocabulary(profiles_root, profile, product, overlay)
     matrix = _load_matrix(profiles_root, profile, product, overlay)
 

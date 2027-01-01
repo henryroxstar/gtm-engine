@@ -14,54 +14,17 @@
 #
 # One dotted path per line. Phase 0 froze an empty list; each split appends a dated block.
 
-# 2026-09-02 — Phase 1a: backend/routers/runs.py → backend/services/runs/ (pure motion).
-# The router still IMPORTS every moved name, so `from backend.routers.runs import X` keeps
 # working — but for the names below the router only RE-EXPORTS them: nothing in its own
-# handlers calls them any more, so `patch("backend.routers.runs.X")` now patches a binding
 # no code reads. Re-point at the service module that USES the name (mapping in the commit
 # body). Names the router still calls itself (_execute_run, _execute_pack_run, _publish_event,
 # _sse_frame, the state registries, …) are deliberately NOT listed: patching the router alias
 # is correct there, and listing them would fire on correct tests.
-backend.routers.runs._background_tasks
-backend.routers.runs._track
-backend.routers.runs.drain_background_tasks
-backend.routers.runs._run_subscribers
-backend.routers.runs._STREAM_QUEUE_MAX
-backend.routers.runs._reservation_enabled
-backend.routers.runs.RESERVATION_ESTIMATE_USD
-backend.routers.runs._reserve_or_deny
-backend.routers.runs._settle_run_reservations
-backend.routers.runs._DECISION_STATE
-backend.routers.runs._open_gate_row
-backend.routers.runs._claim_gate_decision
-backend.routers.runs._WIRE_NODE_STATE
-backend.routers.runs._persist_node
-backend.routers.runs._upsert_block
-backend.routers.runs._file_block
-backend.routers.runs._fail_run
-backend.routers.runs._GATE_PLAN_SENTINEL
-backend.routers.runs._PACK_PROMPT_RE
-backend.routers.runs.reconcile_gates
 
-# 2026-09-02 — Phase 1b: the shared transitions moved to backend/services/runs/lifecycle.py.
 # Each executor kept its engine-specific half, so the names below are no longer bound in it:
 # patching `<executor>.<name>` now raises AttributeError at best, and at worst — for a name a
 # sibling module still exports — patches a binding nothing reads. Patch `lifecycle` instead
 # (or use _protocol1's SCOPE_MODULES / BUDGET_MODULES / PUSH_MODULES, which the seams test
 # holds equal to the real binder set in both directions). Derived, not eyeballed.
-backend.services.runs.executor.workspace_scope
-backend.services.runs.executor.send_gate_push
-backend.services.runs.executor._publish_event
-backend.services.runs.executor._utc_now
-backend.services.runs.executor._content_sha
-backend.services.runs.executor._gate_events
-backend.services.runs.executor._gate_decisions
-backend.services.runs.pack_executor.send_gate_push
-backend.services.runs.pack_executor._open_gate_row
-backend.services.runs.pack_executor._claim_gate_decision
-backend.services.runs.pack_executor._content_sha
-backend.services.runs.pack_executor._gate_events
-backend.services.runs.pack_executor._gate_decisions
 
 # 2026-09-02 — Phase 3A: the five Cluster A linters became packages. The names below were
 # HEADER IMPORTS on the pre-split modules, so patching the module alias reached the only
@@ -87,3 +50,208 @@ gtm_core.email_campaign_dashboard.views_learn._maintenance_card
 gtm_core.email_campaign_dashboard.views_learn._goal_card
 gtm_core.email_campaign_dashboard.views_learn._headline_learnings
 gtm_core.email_campaign_dashboard.views_samples._later_touches
+
+# (the 500-line cap). company_delete does NOT re-export these: patch company_delete_files.<name>,
+# where remove_and_prove_empty / remove_everything (no leading underscore now) look them up.
+
+# 2026-11-23 — PI-R4.2: the services -> routers tach-ignore debt paid off. The helpers below
+# on the old path raises AttributeError. Patch the service module that USES the name:
+# agent_validation (_activated_packs), wallet_topup (apply_wallet_top_up), inbound_runs
+# (_claim_webhook_event, _release_webhook_claim, _is_transient, _ORPHAN_BARE_CLAIM_TTL),
+# onboard_helpers (_ingest, _drafts). Names the routers still call themselves
+# (_validate_narrowing, _enqueue_inbound_run, _record_refusal, _onboarding_errors, _read_source,
+# _ingest_response) are deliberately NOT listed: patching the router alias is correct there.
+
+# 2026-11-22 — PI-R4.2: the tests/linter production modules relocated to gtm_core/linters/
+# (pure motion), and content_linter.py split into a package. The old spellings no longer
+# resolve; the new barrel re-exports names its submodules bind themselves, so patch the
+# submodule that USES the name (.cli / .safe_share / .prose / .platforms / .common).
+tests.linter.content_linter
+tests.linter.outreach
+tests.linter.outreach_pack_linter
+tests.linter.merge_render_linter
+tests.linter.partnership_brief_linter
+gtm_core.linters.content_linter.lint
+gtm_core.linters.content_linter.lint_prose_quality
+gtm_core.linters.content_linter.lint_safe_to_share
+gtm_core.linters.content_linter.passes
+gtm_core.linters.content_linter.passes_safe_to_share
+gtm_core.linters.content_linter.main
+gtm_core.linters.content_linter._selftest
+gtm_core.linters.content_linter._load_bans
+gtm_core.linters.content_linter._load_denylist
+gtm_core.linters.content_linter._asset_text
+
+# 2026-11-23 — PI-R4.1: agent/permissions.py and agent/session.py became packages. The barrel
+# re-exports every name, so the paths below are retired ONLY because no code reads the root
+# binding any more: the moved code binds them in its own submodule. Patch the submodule that
+# USES the name: _EXTERNAL_EFFECT_LEAVES -> agent.permissions.mcp (read by _classify_mcp);
+# resolve_model -> agent.session.options (read by build_agent_options AND, through the options
+# module attribute, AgentSession._brain_meter); _CONTEXT_SNAPSHOT_TIMEOUT_S ->
+# agent.session.runtime (read by AgentSession.run). Names the root still serves live —
+# classify_tool (operator_verdict/hosted_verdict read it at call time), destructive_command
+# (the .claude hook lazy-imports it), make_headless_can_use_tool / DANGEROUS_TOOL_DENY_RULES /
+# AgentSession / build_agent_options / stream_brain_messages (lazy importers) — are deliberately
+# NOT listed: patching the root alias is correct there.
+agent.permissions._EXTERNAL_EFFECT_LEAVES
+agent.session.resolve_model
+agent.session._CONTEXT_SNAPSHOT_TIMEOUT_S
+
+# 2026-11-23 — PI-R4.1 Batch 6.2: gtm_core/suppression.py and gtm_core/metering.py became
+# packages. The barrel re-exports every name, so the paths below are retired ONLY because no
+# code reads the root binding at call time any more: the moved code binds them in its own
+# submodule. Patch the submodule that USES the name: _record_into -> gtm_core.suppression.writer
+# (read by _write_reported); ledger_lock -> gtm_core.suppression.backfill (read by migrate; the
+# writer/dnc callers bind their own); workspace_jsonl_month_total -> gtm_core.metering.totals
+# (read by workspace_spent_this_month_usd) AND gtm_core.metering.budget (read by areserve_budget);
+# _wallet_debit_failed -> gtm_core.metering.budget (read by acheck_budget/areserve_budget).
+# Names the root still serves live are deliberately NOT listed: suppression.record
+# (profile_delete reads sup.record at call time), metering.PgSink and metering.mark_debit_failed
+gtm_core.suppression._record_into
+gtm_core.suppression.ledger_lock
+gtm_core.metering.workspace_jsonl_month_total
+gtm_core.metering._wallet_debit_failed
+
+# so `from old_module import f` keeps working — but the paths below are retired ONLY because no
+# code reads the root binding at call time any more: the moved code binds them in its own
+# submodule. Patch the submodule that USES the name. pack_executor: _fail_run -> execute/outcomes/
+# inputs; _persist_node/_upsert_block/publish_run_event -> observer/outcomes; workspace_scope ->
+# guards/observer/execute; active_sequencer -> dispatch/drafts/inputs; acheck_budget/_charging_enabled
+# -> guards; _gate_draft_content -> drafts; dispatch_backend_{publish,email_enroll,dnc_add} ->
+# dispatch; _reserve_or_deny/start_run/hold_gate/complete_run/get_workspace_credentials/_dispatch_gate2
+# -> execute. admission: reserve_credits/fetch_run_detail/resolve_acting_agent/admit_run_creation/
+# admits_with_scope/enforce_agent_daily_cap/insert_run_row/resolve_pack_for_run -> admit; row_state ->
+# agents; workspace_scope -> agents/rows/admit. Names the root still serves live are deliberately NOT
+# listed: pack_executor._execute_pack_run (queue.py lazy-imports it at claim time), admission.admit_run
+# and admission.CostCapRefused (lifecycle.py lazy-imports them), admission.refusal_code
+# (principal_admission.py lazy-imports it) — patching the root alias is correct there.
+
+# 2026-11-23 — PI-R4.1 Batch 6.4: agent/mcp/apollo/server.py and agent/mcp/saleshandy/server.py
+# became packages. The barrels re-export every name, so `from old_module import f` keeps working —
+# but the paths below are retired ONLY because no code reads the root binding at call time any
+# more: the moved code binds them in its own submodule. Patch the submodule that USES the name:
+# apollo _meter/_allowance_remaining -> agent.mcp.apollo.server.metering (read by every metered
+# tool via metering._meter, by _cap_guard, and by transport._usage via metering._allowance_remaining).
+# Names the root still serves live are deliberately NOT listed: saleshandy._call (agent/dnc_dispatch.py
+# lazy-imports it at call time), the five saleshandy request functions (agent/email_dispatch.py and
+# agent/enroll_intents.py lazy-import them), the saleshandy read tools (agent/sequencer_tools.py reads
+# sh.<tool> at call time), and every apollo tool/constant/helper that tests only CALL through the
+# barrel — patching or calling the root alias is correct there.
+agent.mcp.apollo.server._meter
+agent.mcp.apollo.server._allowance_remaining
+
+# 2026-11-23 — PI-R4.1 Batch 6.5: gtm_core/eval_calibration.py, gtm_core/account_integrity.py and
+# gtm_core/build_eval_sheet.py became packages. The barrels re-export every name, so
+# `from old_module import f` keeps working — but the paths below are retired ONLY because no code
+# reads the root binding at call time any more: the moved code binds them in its own submodule.
+# Patch the submodule that USES the name:
+#   account_integrity.dossier_folder -> gtm_core.account_integrity.audit (audit_rows resolves the
+#     folder there; dossier.py's dossier_depth also binds it, but the row-audit test exercises audit).
+#   build_eval_sheet.SHEET_FIELDS -> gtm_core.build_eval_sheet.outputs (write_golden_set reads it).
+# Names the root still serves live are deliberately NOT listed: eval_calibration.is_calibrated
+# (gtm_core/lanes/router.py reads `eval_calibration.is_calibrated` at call time) and
+# account_integrity.filter_by_verdict (gtm_core/prospect_readiness.py lazy-imports it from the root
+# at call time) — patching the root alias is correct there. Every other name tests only CALL through
+# the barrel is likewise not retired.
+gtm_core.account_integrity.dossier_folder
+gtm_core.build_eval_sheet.SHEET_FIELDS
+
+# 2026-11-23 — PI-R4.1 Batch 6.6: gtm_core/messaging_intake.py, gtm_core/email_compliance.py and
+# gtm_core/send_cards.py became packages. The barrels re-export every name, so
+# `from old_module import f` keeps working — but the paths below are retired ONLY because no code
+# reads the root binding at call time any more: the moved code binds them in its own submodule.
+# Patch the submodule that USES the name:
+#   messaging_intake._stage_seats -> gtm_core.messaging_intake.staging (_stage_doc_sections /
+#     stage_intake read it there; the corrupt-TOML test calls the helper itself).
+#   email_compliance._preflight -> gtm_core.email_compliance.cli (main's set_defaults binds
+#     cli._preflight, so a root patch never intercepts `ec.main([...])`).
+#   send_cards._process_send_cell -> gtm_core.send_cards.apply (send_cards_apply reads it there).
+# Names the root still serves live are deliberately NOT listed: email_compliance.normalize_market
+# (messaging/resolve.py and linters/outreach/rules_derivation.py read it through the module at call
+# time), email_compliance.read_target_markets/check_markets (preflight_report.py reads them through
+# the module at call time), send_cards.main (lanes/cli.py lazy-imports it), send_cards.check_gate2_preview
+# (agent/gate_actions.py and pack_executor/drafts.py lazy-import it), messaging_intake.stage_intake /
+# describe_product_readiness / export_profile_to_markdown and every check_* / extract_* the tests
+# call through the module alias — patching or calling the root alias is correct there.
+gtm_core.messaging_intake._stage_seats
+gtm_core.email_compliance._preflight
+gtm_core.send_cards._process_send_cell
+
+# 2026-11-23 — PI-R4.1 Batch 6.9: gtm_core/gtm_distill.py, gtm_core/prospects_state.py,
+# gtm_core/brandkit.py and gtm_core/hooks.py became packages. The barrels re-export every name,
+# so `from old_module import f` keeps working — but the paths below are retired ONLY because no
+# code reads the root binding at call time any more: the moved code binds them in its own
+# submodule. Patch the submodule that USES the name:
+#   gtm_distill._classify_axis / _STRUCTURAL_PREFIXES / detectable_lift ->
+#     gtm_core.gtm_distill.learnings (promote_candidates reads the classifier and the power
+#     function there; _classify_axis reads the prefix set there).
+# Names the root still serves live are deliberately NOT listed: prospects_state.load_latest
+# (signal_backfill.py, run_summary.py, signal_obs/review.py and signal_obs/extract.py read it
+# through the root at call time), prospects_state.set_status (reply_mark.py reads
+# `ps.set_status` at call time), brandkit.lookup (agent/publish.py lazy-imports it from the
+# root), brandkit.load_brand_kit / scan_denied / design_system_denied (video_craft and the
+# design-system consumers lazy-import them from the root) — patching the root alias is correct
+# there. Tests whose consumer moved were re-pointed at the usage submodule instead:
+# test_prospects_state.py's mid-merge race patches ps.merge/ps.status.load_latest, and
+# test_brandkit.py's verify-failure control patches bk.identity.lookup.
+gtm_core.gtm_distill._classify_axis
+gtm_core.gtm_distill._STRUCTURAL_PREFIXES
+gtm_core.gtm_distill.detectable_lift
+
+# below are retired because the moved tool code binds them in its own submodule. Patch the
+# submodule whose tool the test exercises:
+#   require_task_principal -> describe / dispatch / status / artifacts / cost (per tool)
+#   read_scope_for_principal / fetch_recent_runs / fetch_run_detail -> status
+#   list_variants -> describe; admit_run -> dispatch; workspace_scope -> cost / artifacts
+# All test patch sites were re-pointed at the usage submodule in this batch.
+
+# re-exports every name; the paths below are retired because the moved code binds them in
+# its own submodule. Patch the usage submodule:
+# Class-attribute patches (bsess._BackendSession.connect) and live reads through the barrel
+# are unaffected; the alias setattr sites were re-pointed in this batch.
+
+# 2026-11-23 — PI-R4.1 Batch 6.10a: gtm_core/gating.py became a package. The barrel re-exports
+# every name; the paths below are retired because the moved code binds them in its own submodule.
+# Patch the usage submodule: stub_list -> gating.stubs (stub_carve) / gating.leaks
+# (find_leaked_content); _skills_by_name -> gating.stubs. The test_gating_policy.py alias
+# setattr sites were re-pointed in this batch.
+gtm_core.gating.stub_list
+gtm_core.gating._skills_by_name
+
+# 2026-11-23 — PI-R4.1 Batch 6.10a: agent/__main__.py's CLI body became agent/main_cli/.
+# The thin entrypoint re-exports every name. Retired (dead) root bindings: the moved code
+# reads its own submodule import. Patch the usage submodule:
+#   _pack_gate_decision -> agent.main_cli.cli (main calls it there)
+#   profile_lock -> agent.main_cli.runner (_run_once takes the lock there)
+#   datetime -> agent.main_cli.pipeline / agent.main_cli.pack (per caller)
+# NOT retired: agent.__main__._run_pack — agent/signal_dispatch.py lazy-imports it from the
+# root at call time, so the optout-poll tripwire patch on the root is still live; and
+# agent.__main__.profiles.profile_dir (a module-attribute patch through the re-exported module).
+agent.__main__._pack_gate_decision
+agent.__main__.profile_lock
+agent.__main__.datetime
+agent.__main__._run_pipeline
+agent.__main__._run_once
+
+# The barrel re-exports every name; the paths below are retired because the moved code binds
+# them in its own submodule. Patch the usage submodule:
+#   publish_run_event -> lifecycle.chaining (the chaining tests call _trigger_post_run_chaining)
+#   _trigger_post_run_chaining -> lifecycle.transitions (complete_run reads it there)
+#   send_gate_push -> lifecycle.gates (hold_gate reads it there); NOT listed below:
+#     the seam harness still patches the barrel binding to satisfy the seams exact-match.
+# The test patch sites were re-pointed in this batch.
+
+# 2026-11-23 — PI-R4.1 Batch 6.10a: gtm_core/linters/outreach/rules_derivation.py became a
+# package. _FIGURE_RE is read by _figures in rules_derivation.claims; the mutation suite's
+# matcher patches were re-pointed there. The barrel re-export is dead for the moved code.
+gtm_core.linters.outreach.rules_derivation._FIGURE_RE
+
+# 2026-11-23 — PI-R4.1 Batch 6.10b: the approved-gate dispatch and terminal-outcome code moved
+# from pack_executor/execute.py into pack_executor/_execute_helpers.py. execute.py no longer
+# binds the names below; the moved code reads them in _execute_helpers (which imports them
+# from dispatch / drafts / lifecycle / outcomes). Patch the usage submodule:
+#   _dispatch_gate2, _promote_gate_draft, complete_run, resume_run, rewrite_pending_content,
+#   _complete_approved_gate, _fail_from_outcome -> pack_executor._execute_helpers
+# The ws_r8 / gate-outcome / fake-runs patch sites and the _protocol1 seam registry were
+# re-pointed in this batch. NOT retired: execute._fail_run / _reserve_or_deny / hold_gate /
+# get_workspace_credentials — execute.py still binds and reads them on its own paths.

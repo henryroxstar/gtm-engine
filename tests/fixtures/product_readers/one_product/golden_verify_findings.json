@@ -1,0 +1,15 @@
+{
+  "findings": {
+    "send-list drift": [
+      "send-list-drift: 'Northwind Example' (a-1) has verdict=send in latest.json with no matching row in ready-to-load.csv \u2014 re-run consolidate",
+      "send-list-drift: 'Contoso Example' (a-2) has verdict=send in latest.json with no matching row in ready-to-load.csv \u2014 re-run consolidate"
+    ],
+    "ledger suppression": [
+      "unsuppressed-drop: 'Fabrikam Example' <cy@fabrikam.example> has verdict=drop but no matching suppression-ledger row \u2014 a dropped account must be durably suppressed"
+    ],
+    "run-state staleness": [
+      "stale-stage: 'signal_hunt' has been running since 2026-09-01T00:02:10+00:00 with no completed_at \u2014 the run that started it may have died mid-stage"
+    ]
+  },
+  "unreadable": []
+}

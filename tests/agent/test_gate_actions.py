@@ -261,3 +261,68 @@ def test_non_enroll_gate_reads_the_plan_draft_never_an_enroll_draft(tmp_path):
 def test_enroll_draft_path_refuses_a_run_id_that_is_not_a_bare_name(tmp_path, run_id):
     with pytest.raises(ValueError):
         gate_actions.enroll_draft_path(_cfg(tmp_path), PROFILE, run_id)
+
+
+def test_t30b_n28_two_runs_same_week_promote_own_draft_and_refuse_tampered_draft(tmp_path):
+    """PRD-080 BL-R23 part 1 / N-28 / T30(b):
+    Two runs on one profile in the same ISO week each resolve and promote their
+    own plan draft without overwriting or stealing the other's; and if a stored
+    draft on disk differs from what the gate showed (`expected_content`),
+    promotion refuses with `PlanDraftError`."""
+    cfg = _cfg(tmp_path)
+    run_a = "run-aaaa-1111"
+    run_b = "run-bbbb-2222"
+    items_a = [{"id": "item-from-run-a", "platform": "linkedin", "slot": "mon", "status": "draft"}]
+    items_b = [{"id": "item-from-run-b", "platform": "linkedin", "slot": "thu", "status": "draft"}]
+
+    path_a = gate_actions.plan_draft_path(cfg, PROFILE, run_a, week="2026-32")
+    path_b = gate_actions.plan_draft_path(cfg, PROFILE, run_b, week="2026-32")
+    path_a.parent.mkdir(parents=True, exist_ok=True)
+    raw_a = json.dumps(items_a)
+    raw_b = json.dumps(items_b)
+    path_a.write_text(raw_a, encoding="utf-8")
+    path_b.write_text(raw_b, encoding="utf-8")
+
+    # Each run's gate resolves its own draft, never the other's.
+    found_a = gate_actions.gate_draft(cfg, PROFILE, run_id=run_a, enroll=False)
+    found_b = gate_actions.gate_draft(cfg, PROFILE, run_id=run_b, enroll=False)
+    assert found_a == (path_a, "plan")
+    assert found_b == (path_b, "plan")
+
+    # Promoting run A promotes run A's draft and leaves run B's draft untouched.
+    plan_json_a = gate_actions.promote_plan_draft(
+        cfg, PROFILE, run_id=run_a, draft_path=path_a, expected_content=raw_a
+    )
+    assert plan_json_a.name == "2026-32-plan.json"
+    assert [i["id"] for i in json.loads(plan_json_a.read_text())] == ["item-from-run-a"]
+    assert not path_a.exists()
+    assert path_b.exists(), "Run B's draft must survive Run A's promotion"
+
+    # If Run B's stored draft on disk changes after the gate showed `raw_b`,
+    # promotion must refuse and leave the draft on disk.
+    path_b.write_text(
+        json.dumps([{"id": "tampered-after-gate", "platform": "x", "slot": "fri"}]),
+        encoding="utf-8",
+    )
+    with pytest.raises(gate_actions.PlanDraftError, match="differs from what the gate showed"):
+        gate_actions.promote_plan_draft(
+            cfg, PROFILE, run_id=run_b, draft_path=path_b, expected_content=raw_b
+        )
+    _, err = gate_actions.promote_gate_draft(
+        cfg,
+        PROFILE,
+        "plan",
+        None,
+        draft_path=path_b,
+        run_id=run_b,
+        expected_content=raw_b,
+    )
+    assert err is not None and "differs from what the gate showed" in err
+
+    # Restore Run B's original bytes; now Run B promotes its own draft cleanly.
+    path_b.write_text(raw_b, encoding="utf-8")
+    plan_json_b = gate_actions.promote_plan_draft(
+        cfg, PROFILE, run_id=run_b, draft_path=path_b, expected_content=raw_b
+    )
+    assert [i["id"] for i in json.loads(plan_json_b.read_text())] == ["item-from-run-b"]
+    assert not path_b.exists()

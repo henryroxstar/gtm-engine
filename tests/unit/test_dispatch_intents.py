@@ -202,7 +202,16 @@ def test_f4_8_both_stores_and_both_dispatchers_use_the_single_decision_function(
 def _cli(tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
     import os
 
-    env = {**os.environ, "GTM_CONTENT_ROOT": str(tmp_path)}
+    from gtm_core.person_token import mint_person_gate_token
+
+    secret = "test-dispatch-intents-cli-secret!"
+    tok = mint_person_gate_token("operator", secret=secret)
+    env = {
+        **os.environ,
+        "GTM_CONTENT_ROOT": str(tmp_path),
+        "GTM_GATE_TOKEN_SECRET": secret,
+        "GTM_PERSON_TOKEN": tok,
+    }
     return subprocess.run(
         [
             sys.executable,
@@ -247,6 +256,22 @@ def test_cli_resolve_rejects_an_unknown_batch_and_a_bad_combination(tmp_path):
     asyncio.run(store.record_outcome(a.batch_id, "unknown"))
     assert _cli(tmp_path, "resolve", a.batch_id).returncode != 0  # must say which resolution
     assert _cli(tmp_path, "resolve", a.batch_id, "--sent", "--not-sent").returncode != 0
+
+
+def test_cli_refuses_an_empty_or_foreign_sent_recipients_file_and_releases_nobody(tmp_path):
+    """A partial answer that names nobody (an empty file) or someone outside the batch would release
+    recipients who may have got the send: refused, as the API refuses it, and the batch stays open."""
+    store = _store(tmp_path)
+    a = asyncio.run(store.claim(SEQ, keys("pat@acme.example", "sam@acme.example"), tool="import"))
+    asyncio.run(store.record_outcome(a.batch_id, "unknown"))
+    for content in ("", "email\n", "pat@acme.exmaple\n"):
+        listed = tmp_path / "sent.txt"
+        listed.write_text(content)
+        r = _cli(tmp_path, "resolve", a.batch_id, "--sent-recipients", str(listed))
+        assert r.returncode != 0, (content, r.stdout)
+        assert "nothing changed" in r.stderr, r.stderr
+    assert a.batch_id in _cli(tmp_path, "--unresolved").stdout
+    assert not asyncio.run(_store(tmp_path).claim(SEQ, keys("pat@acme.example"), tool="import")).ok
 
 
 def test_f4_12_reconcile_after_a_restore_lists_sends_the_ledger_forgot_and_holds_dispatch(tmp_path):
@@ -326,3 +351,100 @@ def test_the_cli_stamps_itself_as_the_actor(tmp_path):
         for x in (tmp_path / "example" / "dispatch-intents.jsonl").read_text().splitlines()
     ]
     assert [r for r in rows if r["kind"] == "resolve"][0]["by"] == "cli"
+
+
+# ── T4h (PRD-081 GE-R3), the file store: no hash-on-write, and a redaction per recipient ────────
+
+
+def _old_shape_claim(led: Ledgers, batch: str, recipient: str) -> None:
+    """A claim exactly as the code before D8 wrote it (D8 changes no row shape: no hash-on-write)."""
+    led.append_dispatch(
+        {
+            "kind": "claim",
+            "batch_id": batch,
+            "scope": SEQ,
+            "tool": "add_leads_to_sequence",
+            "recipients": [recipient],
+            "label": None,
+            "provider": "saleshandy",
+        }
+    )
+    led.append_dispatch({"kind": "outcome", "batch_id": batch, "state": "dispatched"})
+
+
+def test_t4h_a_claim_written_before_the_change_still_refuses_a_repeat(tmp_path):
+    store = _store(tmp_path)
+    _old_shape_claim(store._led, "b-old", "dana.renner@forgeworks.example")
+    result = asyncio.run(
+        store.claim(SEQ, [di.recipient_key("Dana.Renner@forgeworks.example")], tool="t")
+    )
+    assert not result.ok and result.code == "already_dispatched"
+
+
+def test_t4h_two_recipients_of_one_sequence_are_each_redacted(tmp_path, monkeypatch):
+    from gtm_core import keyed_hash
+    from gtm_core.erasure import Subject, erase_files
+    from gtm_core.ledger_verify import verify_chain
+
+    monkeypatch.setenv(keyed_hash.MASTER_ENV, "k" * 48)
+    store = _store(tmp_path)
+    people = ["dana.renner@forgeworks.example", "robin.nakamura@forgeworks.example"]
+    for n, person in enumerate(people):
+        _old_shape_claim(store._led, f"b{n}", person)
+    _old_shape_claim(store._led, "b-keep", "sam.renner@halyards.example")
+    log = tmp_path.parent / f"{tmp_path.name}-log" / "local" / "erasure-log.jsonl"
+    for n, person in enumerate(people):
+        erase_files(
+            tmp_path,
+            Subject(email=person),
+            workspace_id="local",
+            erasure_log=log,
+            erasure_id=f"er-000000000000010{n}",
+        )
+    ledger = tmp_path / "example" / "dispatch-intents.jsonl"
+    rows = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
+    placeholders = [r["recipients"][0] for r in rows if r["kind"] == "claim"][:2]
+    assert placeholders[0].startswith("erased:er-0000000000000100:") and placeholders[1].startswith(
+        "erased:er-0000000000000101:"
+    )
+    assert len(set(placeholders)) == 2, "one placeholder per row"
+    assert verify_chain(ledger, erasure_log=log).ok
+    kept = asyncio.run(store.claim(SEQ, ["sam.renner@halyards.example"], tool="t"))
+    assert not kept.ok and kept.code == "already_dispatched", "the rest keep the guard"
+
+
+def test_t4h_a_second_erasure_of_one_batch_line_escalates_and_writes_nothing(tmp_path, monkeypatch):
+    """D7's one-record-per-line rule: a line already redacted for one person cannot be recorded
+    again for another, so the job refuses and escalates to a person rather than write."""
+    from gtm_core import keyed_hash
+    from gtm_core.erasure import ErasureEscalation, Subject, erase_files
+
+    monkeypatch.setenv(keyed_hash.MASTER_ENV, "k" * 48)
+    store = _store(tmp_path)
+    store._led.append_dispatch(
+        {
+            "kind": "claim",
+            "batch_id": "b1",
+            "scope": SEQ,
+            "recipients": ["dana.renner@forgeworks.example", "robin.nakamura@forgeworks.example"],
+        }
+    )
+    log = tmp_path.parent / f"{tmp_path.name}-log" / "local" / "erasure-log.jsonl"
+    erase_files(
+        tmp_path,
+        Subject(email="dana.renner@forgeworks.example"),
+        workspace_id="local",
+        erasure_log=log,
+        erasure_id="er-0000000000000200",
+    )
+    ledger = tmp_path / "example" / "dispatch-intents.jsonl"
+    before = (ledger.read_bytes(), log.read_bytes())
+    with pytest.raises(ErasureEscalation):
+        erase_files(
+            tmp_path,
+            Subject(email="robin.nakamura@forgeworks.example"),
+            workspace_id="local",
+            erasure_log=log,
+            erasure_id="er-0000000000000201",
+        )
+    assert (ledger.read_bytes(), log.read_bytes()) == before

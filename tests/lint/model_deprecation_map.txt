@@ -8,6 +8,7 @@
 # Maintenance: when a provider announces a retirement, add a row here (monthly review).
 # format:  <model-id>  <retirement-date-ISO>  <note / successor>
 #
-deepseek-chat                 2026-07-24  alias retires; pin to deepseek-v4-flash
+deepseek-chat                 2026-07-24  alias retires; pin to deepseek-flash
 claude-3-5-sonnet-20240620    2025-10-22  retired; use a claude-sonnet-4-x id
 claude-3-opus-20240229        2025-06-30  retired; use a claude-opus-4-x id
+deepseek-v4-flash             2026-09-10  retired (name temporarily routed to V4.1 Flash); use deepseek-flash

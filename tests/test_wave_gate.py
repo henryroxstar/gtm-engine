@@ -628,3 +628,135 @@ def test_a_record_written_before_the_field_existed_still_loads(tmp_path):
 )
 def test_emails_are_folded_deduped_and_filtered(raw):
     assert wg._emails(raw) == ("dana@northwind.example",)
+
+
+def test_a_report_appended_after_a_cut_off_line_is_read_by_the_gate(tmp_path):
+    """LW-T4a (PRD-091): a cut-off last line must not swallow the next wave report."""
+    path = wg.outcomes_jsonl("acme", tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    w1 = wg.WaveReport(wave="w1", date="2026-08-20", sends=40, opt_outs=0)
+    fragment = b'{"kind": "wave_report", "wave": "w2", "da'
+    path.write_bytes((json.dumps(w1.to_record()) + "\n").encode("utf-8") + fragment)
+
+    w3 = wg.WaveReport(wave="w3", date="2026-08-27", sends=40, positive_replies=2, opt_outs=4)
+    written, _ = wg.append_report(w3, "acme", content_root=tmp_path)
+    assert written is True
+
+    reports = wg.read_reports("acme", content_root=tmp_path)
+    assert [r.wave for r in reports] == ["w1", "w3"]
+    counted, _ = wg.optout_reconciliation("acme", content_root=tmp_path)
+    assert counted == 4
+    ok, msg = wg.check(
+        "acme", content_root=tmp_path, ack_high_optout=True, ack_unreconciled_optouts=True
+    )
+    assert ok and "w3" in msg
+    assert fragment in path.read_bytes().splitlines()
+
+    w4 = wg.WaveReport(wave="w4", date="2026-09-03", sends=30, positive_replies=1, opt_outs=0)
+    written2, _ = wg.append_report(w4, "acme", content_root=tmp_path)
+    assert written2 is True
+    assert [r.wave for r in wg.read_reports("acme", content_root=tmp_path)] == ["w1", "w3", "w4"]
+
+
+def test_two_writers_of_one_wave_and_date_write_one_row(tmp_path, monkeypatch):
+    """LW-T4b (PRD-091): the idempotency check runs under the file lock."""
+    import threading
+
+    real_read = wg.read_reports
+    lock = threading.Lock()
+    arrived = 0
+    both = threading.Event()
+
+    def slow_read(profile, content_root=None):
+        nonlocal arrived
+        with lock:
+            arrived += 1
+            if arrived >= 2:
+                both.set()
+        if not both.is_set():
+            both.wait(timeout=0.5)
+        return real_read(profile, content_root)
+
+    monkeypatch.setattr(wg, "read_reports", slow_read)
+    report = wg.WaveReport(wave="w1", date="2026-08-20", sends=30)
+    results: list[bool] = []
+    res_lock = threading.Lock()
+
+    def worker():
+        written, _ = wg.append_report(report, "acme", content_root=tmp_path)
+        with res_lock:
+            results.append(written)
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
+
+    assert set(results) == {True, False}
+    assert len(real_read("acme", content_root=tmp_path)) == 1
+
+
+def test_a_wave_report_reaches_the_disk_before_append_report_returns(tmp_path, monkeypatch):
+    """LW-T4i (PRD-091): wave_gate.append_report fsyncs only when it writes, and outcomes does not."""
+    import os
+    import stat
+
+    from gtm_core import outcomes as oc
+
+    real_fsync = os.fsync
+    synced_file_inodes: list[tuple[int, int]] = []
+    synced_dir_inodes: list[tuple[int, int]] = []
+
+    def spy_fsync(fd: int) -> None:
+        st = os.fstat(fd)
+        if stat.S_ISDIR(st.st_mode):
+            synced_dir_inodes.append((st.st_dev, st.st_ino))
+        else:
+            synced_file_inodes.append((st.st_dev, st.st_ino))
+        real_fsync(fd)
+
+    monkeypatch.setattr(os, "fsync", spy_fsync)
+
+    w1 = wg.WaveReport(wave="w1", date="2026-08-20", sends=30)
+    written, gate_path = wg.append_report(w1, "acme", content_root=tmp_path)
+    assert written is True
+    gate_st = os.stat(gate_path)
+    dir_st = os.stat(gate_path.parent)
+    assert synced_file_inodes == [(gate_st.st_dev, gate_st.st_ino)]
+    assert synced_dir_inodes == [(dir_st.st_dev, dir_st.st_ino)]
+
+    synced_file_inodes.clear()
+    synced_dir_inodes.clear()
+    written_dup, _ = wg.append_report(w1, "acme", content_root=tmp_path)
+    assert written_dup is False
+    assert synced_file_inodes == []
+    assert synced_dir_inodes == []
+
+    oc.append_outcome(tmp_path, "acme", {"channel": "email", "outcome": "sent"})
+    assert synced_file_inodes == []
+    assert synced_dir_inodes == []
+
+
+@pytest.mark.parametrize("sep", ["\u2028", "\u2029"], ids=["U+2028", "U+2029"])
+def test_raw_unicode_line_separator_does_not_break_read_reports_or_dedupe(tmp_path, sep):
+    """Raw U+2028/U+2029 inside a JSONL record must not split the row on read or bypass dedupe."""
+    path = wg.outcomes_jsonl("acme", tmp_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    report = wg.WaveReport(
+        wave="w1",
+        date="2026-08-20",
+        sends=40,
+        positive_replies=2,
+        source=f"line1{sep}line2",
+    )
+    path.write_text(json.dumps(report.to_record(), ensure_ascii=False) + "\n", encoding="utf-8")
+
+    reports = wg.read_reports("acme", content_root=tmp_path)
+    assert len(reports) == 1
+    assert reports[0].source == f"line1{sep}line2"
+
+    written, _ = wg.append_report(report, "acme", content_root=tmp_path)
+    assert written is False
+    assert len(wg.read_reports("acme", content_root=tmp_path)) == 1

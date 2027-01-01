@@ -5,10 +5,14 @@ review: 90d
 ---
 # Partner programme — this company's answers
 
+Write only what is **true for your company**. We already know how partnerships usually work.
+
+<!-- operator -->
 **Tenant facts only.** The generic method — the three partner shapes, what a consulting partner
 wants, the questions they will ask, the honest holding position — lives with the skill, in
 `consulting-partner-mapping/references/partner-motions.md`. Do not restate it here. This file records
 only what is **true for this company**, which is the part that varies and the part that goes stale.
+<!-- /operator -->
 
 Replace the bracketed placeholders. Where an answer does not exist yet, leave it **UNDECIDED** — that
 is a real, usable state, not an unfinished one.

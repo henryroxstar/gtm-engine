@@ -109,7 +109,7 @@ def pack_harness(monkeypatch):
         yield content_root
 
     monkeypatch.setattr("agent.pipeline.profile_lock", _noop_lock)
-    monkeypatch.setattr("agent.__main__.profile_lock", _noop_lock)
+    monkeypatch.setattr("agent.main_cli.runner.profile_lock", _noop_lock)
     return ran
 
 

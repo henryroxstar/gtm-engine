@@ -42,12 +42,25 @@ GTM_CORE = REPO / "gtm_core"
 SKILLS = REPO / "plugin" / "skills"
 
 #: Modules whose PURPOSE is removing tenant data. Short on purpose — see the module docstring.
-DESTRUCTIVE_MODULES: frozenset[str] = frozenset({"gtm_core.retention_sweep", "gtm_core.snapshots"})
+DESTRUCTIVE_MODULES: frozenset[str] = frozenset(
+    {
+        "gtm_core.retention_sweep",
+        "gtm_core.snapshots",
+        "gtm_core.profile_delete",
+        "gtm_core.product_copies",
+    }
+)
 
 #: Destructive modules an operator invokes directly. These are roots we expect to be destructive,
 #: so they are exempt as roots — they are never exempt as a *destination* from another root.
 OPERATOR_OWNED: frozenset[str] = frozenset(
-    {"gtm_core.retention_sweep", "gtm_core.snapshots", "gtm_core.signal_sources"}
+    {
+        "gtm_core.retention_sweep",
+        "gtm_core.snapshots",
+        "gtm_core.signal_sources",
+        "gtm_core.profile_delete",
+        "gtm_core.product_copies",
+    }
 )
 
 #: Modules that are NAMED like a read and must stay one. ``violations()`` already checks every
@@ -58,7 +71,15 @@ OPERATOR_OWNED: frozenset[str] = frozenset(
 #: ``gtm_core.scorecard`` scores accounts. It deletes, archives, moves and truncates nothing, and
 #: it will be called from ``score``-shaped steps, which is exactly the shape the 2026-09-20
 #: incident wore: a build step that had quietly grown a purge.
-ASSERTED_CLEAN: frozenset[str] = frozenset({"gtm_core.scorecard", "gtm_core.prospects_verify"})
+ASSERTED_CLEAN: frozenset[str] = frozenset(
+    {
+        "gtm_core.scorecard",
+        "gtm_core.prospects_verify",
+        "gtm_core.profile_readiness",
+        "gtm_core.icp_gates",
+        "gtm_core.gtm_capacity",
+    }
+)
 
 _CITED = re.compile(r"-m\s+(gtm_core(?:\.[A-Za-z_]\w*)*)")
 

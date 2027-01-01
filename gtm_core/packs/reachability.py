@@ -3,8 +3,8 @@
 Pure computation over ``packs.toml`` + the pack graphs it activates — proves "a disabled
 pack's skills are unreachable" as a testable property.
 
-**Wired into enforcement since Track A A1 (2026-08-09)**, on backend pack-mode runs, via two
-levers fed from ``backend/services/runs/pack_executor.py::_execute_pack_run``:
+**Wired into enforcement since Track A A1 (2026-08-09)**, on pack-mode runs, via two
+levers fed from the pack executor:
 
   1. ``agent/session.py:build_agent_options`` passes this set as the SDK ``skills=`` allowlist
      — unlisted skills are hidden from the model and rejected by the Skill tool (the primary,
@@ -16,15 +16,31 @@ levers fed from ``backend/services/runs/pack_executor.py::_execute_pack_run``:
 Fail-closed: no ``packs.toml`` ⇒ empty set ⇒ nothing reachable. Unscoped paths (VPS
 cron/Telegram, ``allowed_skills=None``) are byte-identical to before this landed.
 
-Tests: ``tests/backend/test_reachability_enforcement.py``.
+Tests: pack reachability contract suite.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from .loader import load_pack_graph
 from .tenant import load_pack_activation
+
+
+def skills_for_packs(packs_root: Path, packs: Sequence[str]) -> frozenset[str]:
+    """Union of skill names referenced by the given packs."""
+    skills: set[str] = set()
+    for pack_name in packs:
+        graphs_dir = packs_root / pack_name / "graphs"
+        if not graphs_dir.is_dir():
+            continue
+        for graph_path in sorted(graphs_dir.glob("*.toml")):
+            graph = load_pack_graph(graph_path)
+            if graph.internal:  # operator-only: never part of what a tenant's runs may reach
+                continue
+            skills.update(n.skill for n in graph.nodes if n.skill is not None)
+    return frozenset(skills)
 
 
 def active_skills_for_profile(
@@ -45,17 +61,49 @@ def active_skills_for_profile(
         return frozenset()
 
     activation = load_pack_activation(activation_path)
-    skills: set[str] = set()
-    for pack_name in activation.active:
+    return skills_for_packs(packs_root, list(activation.active))
+
+
+def mcp_servers_for_packs(
+    packs_root: Path,
+    packs: Sequence[str],
+    *,
+    variant: str | None = None,
+) -> frozenset[str]:
+    """Union of ``mcp_servers`` declared by non-internal nodes in the given packs."""
+    from gtm_core.paths import _safe_segment
+
+    servers: set[str] = set()
+    for pack_name in packs:
+        _safe_segment(pack_name, "pack")
         graphs_dir = packs_root / pack_name / "graphs"
         if not graphs_dir.is_dir():
             continue
         for graph_path in sorted(graphs_dir.glob("*.toml")):
             graph = load_pack_graph(graph_path)
-            if graph.internal:  # operator-only: never part of what a tenant's runs may reach
+            if graph.internal:
                 continue
-            skills.update(n.skill for n in graph.nodes if n.skill is not None)
-    return frozenset(skills)
+            if variant is not None and graph.variant != variant:
+                continue
+            for node in graph.nodes:
+                if node.mcp_servers:
+                    servers.update(node.mcp_servers)
+    return frozenset(servers)
+
+
+def active_mcp_servers_for_profile(
+    profiles_root: Path, profile: str, packs_root: Path
+) -> frozenset[str]:
+    """Union of ``mcp_servers`` declared by every pack ``profile`` has activated."""
+    from gtm_core.paths import _safe_segment
+
+    _safe_segment(profile, "profile")
+    activation_path = profiles_root / profile / "packs.toml"
+    if not activation_path.is_file():
+        return frozenset()
+
+    activation = load_pack_activation(activation_path)
+    return mcp_servers_for_packs(packs_root, list(activation.active))
 
 
 def entitled_skills_for_profile(

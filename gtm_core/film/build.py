@@ -53,15 +53,31 @@ def _key(obj: Any) -> str:
 
 
 class Build:
-    def __init__(self, film: Film, kit: dict[str, Any], repo_root: Path) -> None:
+    def __init__(
+        self,
+        film: Film,
+        kit: dict[str, Any],
+        repo_root: Path,
+        *,
+        section: str | None = None,
+        only_shots: list[str] | None = None,
+    ) -> None:
         self.film, self.kit, self.repo = film, kit, repo_root
-        self.out = film.out
-        self.lex = voice.lexicon(kit)
-        self.disclosure = (kit.get("disclosure") or {}).get("line")
+        self.section, self.out, self.r = section, film.out, film.ratio_tag
+        self.only_shots = set(only_shots) if only_shots else None
+        self.lex, self.disclosure = voice.lexicon(kit), (kit.get("disclosure") or {}).get("line")
         self.cache_p = self.out / "_cache.json"
         self.cache = json.loads(self.cache_p.read_text()) if self.cache_p.exists() else {}
-        self.r = film.ratio_tag
         self.report: dict[str, Any] = {}
+
+    @property
+    def active_shots(self) -> list[dict[str, Any]]:
+        s = self.film.shots
+        if self.section:
+            s = [x for x in s if x.get("section") == self.section]
+        if self.only_shots:
+            s = [x for x in s if x["id"] in self.only_shots]
+        return s
 
     # -- helpers -----------------------------------------------------------------------------
     def _fresh(self, name: str, key: str, target: Path) -> bool:
@@ -80,34 +96,47 @@ class Build:
 
     # -- stages ------------------------------------------------------------------------------
     def voice(self) -> None:
+        if self.film.data.get("mode") == "beat":
+            self.report["voice"] = "beat-mode (skipped)"
+            return
         problems = voice.check_film(self.film, self.lex)
         if problems:
             raise FilmError("the script carries respellings:\n  - " + "\n  - ".join(problems))
         self.report["voice"] = voice.prep(self.film, self.lex)["prepped"]
 
     def plan(self) -> None:
-        p = timeline.plan(self.film, voice.line_lengths(self.film))
-        if p["total_s"] < p["voice_total_s"] - 0.05:
-            raise FilmError(
-                f"the picture ({p['total_s']} s) ends before the voice ({p['voice_total_s']} s); "
-                f"footage too short for its lines (s over): {p['unresolved_s']}. Give a "
-                "neighbouring graphic more room, add a cutaway, or pin a length with dur_s"
+        if self.film.data.get("mode") == "beat":
+            from .beat_timeline import solve_beat_timeline
+
+            p = solve_beat_timeline(
+                shots=self.active_shots,
+                bpm=self.film.data.get("bpm", 120.0),
+                downbeat_s=self.film.data.get("downbeat_s", 0.0),
+                beats=self.film.data.get("beats"),
             )
+        else:
+            p = timeline.plan(self.film, voice.line_lengths(self.film))
+            if p["total_s"] < p["voice_total_s"] - 0.05:
+                raise FilmError(
+                    f"the picture ({p['total_s']} s) ends before the voice ({p['voice_total_s']} s); "
+                    f"footage too short for its lines (s over): {p['unresolved_s']}. Give a "
+                    "neighbouring graphic more room, add a cutaway, or pin a length with dur_s"
+                )
         (self.out / "plan.json").write_text(json.dumps(p, indent=1))
         self.report["plan"] = {
             "total_s": p["total_s"],
-            "unused": p["unused"],
-            "off_shot_lines": p["off_shot_lines"],
+            "unused": p.get("unused", 0.0),
+            "off_shot_lines": p.get("off_shot_lines", []),
         }
 
     def graphics(self) -> None:
         g = self.film.data.get("graphics", {})
         dur = {p["id"]: p["dur"] for p in self._plan()["shots"]}
         jobs = []
-        for shot in self.film.shots:
-            if shot["kind"] != "graphic" or shot.get("file"):
-                continue
+        for shot in self.active_shots:
             sid = shot["id"]
+            if shot["kind"] != "graphic" or shot.get("file") or sid not in dur:
+                continue
             if shot.get("graphic_doc"):
                 script = json.loads(self.film.resolve(shot["graphic_doc"]).read_text())
                 for sc in script["scenes"]:
@@ -151,9 +180,15 @@ class Build:
             self._mark(f"mc:{sid}", key)
         self.report["graphics"] = done
 
-    def clips(self) -> None:
-        from ..video_finish.compose import split_screen
+    def _vf_modules(self):
+        try:
+            from ..video_finish import audio, compose, ffmpeg
+        except ImportError as exc:
+            raise FilmError("gtm_core.video_finish is not installed in this build") from exc
+        return compose, ffmpeg, audio
 
+    def clips(self) -> None:
+        split_screen = self._vf_modules()[0].split_screen
         work = self.out / "_work" / "clips"
         work.mkdir(parents=True, exist_ok=True)
         done = []
@@ -219,8 +254,8 @@ class Build:
         self.report["clips"] = done
 
     def picture(self) -> None:
-        from ..video_finish.ffmpeg import _probe_fps
-
+        vf_ff = self._vf_modules()[1]
+        _probe_fps, _probe_frame_count = vf_ff._probe_fps, vf_ff._probe_frame_count
         plan = self._plan()
         segs = captions_plan.caption_segments(self.film, plan, self.disclosure)
         shots_p = self.out / "shots.json"
@@ -265,14 +300,19 @@ class Build:
             )
         )
         ok = {b["shot_id"] for b in burned["burned"]}
-        seg_list = [
-            {
-                "path": str(self.out / "captioned" / f"{s['id']}-captioned.mp4")
+        seg_list = []
+        for s in final["shots"]:
+            p = (
+                self.out / "captioned" / f"{s['id']}-captioned.mp4"
                 if s["id"] in ok
-                else str(self.out / s["file"])
-            }
-            for s in final["shots"]
-        ]
+                else self.out / s["file"]
+            )
+            seg_list.append({"path": str(p)})
+            exp = self.film.shot(s["id"]).get("expected_frames") or self.film.shot(s["id"]).get(
+                "frame_count"
+            )
+            if exp is not None and p.is_file() and _probe_frame_count(p) != exp:
+                raise FilmError(f"Shot {s['id']} frame count mismatch: expected {exp}")
         seg_p = self.out / "_work" / "segments.json"
         seg_p.write_text(json.dumps({"segments": seg_list}, indent=1))
         bitrate = self.film.data.get("stitch_bitrate", "12M")
@@ -295,10 +335,9 @@ class Build:
         self.report["picture"] = {"burned": len(ok), "shots": len(final["shots"])}
 
     def audio(self) -> None:
-        from ..video_finish.audio import build_music_bed, duck_music_bed
-        from ..video_finish.ffmpeg import _probe_duration
-
-        work = self.out / "_work" / "mix"
+        _, vf_ff, vf_aud = self._vf_modules()
+        build_music_bed, duck_music_bed = vf_aud.build_music_bed, vf_aud.duck_music_bed
+        _probe_duration, work = vf_ff._probe_duration, self.out / "_work" / "mix"
         work.mkdir(parents=True, exist_ok=True)
         picture = self.out / f"joined-{self.r}.mp4"
         vo = self.out / "voice-track.m4a"
@@ -382,6 +421,13 @@ class Build:
             str(self.out),
         )
         final = self.out / f"{self.film.data['slug']}-{self.r}-final.mp4"
+        # PI-R4.3 latent-bug fix: a ``write_render_manifest(self.out, synthetic=True,
+        # identity_used=[...])`` call stood here, but that writer takes a ``RenderManifest``
+        # plus ``out_dir=`` — the call raised ``TypeError`` on every finish. A narrated
+        # graphics film has no provider prompt/storyboard/cost to record, so no valid
+        # synthetic render manifest exists for it; its disclosure travels in the finish
+        # spec, and ``video_finish`` reads an absent render manifest as the real-footage
+        # case. The removed call also ran AFTER the finish pass that would have read it.
         lint = _py(
             "gtm_core.video_lint",
             str(final),
@@ -400,9 +446,9 @@ class Build:
         plan = self._plan()
         final = self.out / f"{self.film.data['slug']}-{self.r}-final.mp4"
         rows = []
-        for shot in self.film.shots:
-            p = next(x for x in plan["shots"] if x["id"] == shot["id"])
-            if p["line_onset"] is None:
+        for shot in self.active_shots:
+            p = next((x for x in plan["shots"] if x["id"] == shot["id"]), None)
+            if not p or p.get("line_onset") is None:
                 continue
             on, ln = p["line_onset"], p["line_len"]
             speakers = {sp for sp, _ in shot.get("turns") or []}
@@ -420,12 +466,13 @@ class Build:
             )
         sheet = self.out / f"review-lines-{self.r}.jpg"
         line_sheet(final, sheet, rows=rows)
+        s_out = str(self.out)
         soft = _py(
             "gtm_core.video_lint.sharpness",
             "--shots",
-            str(self.out / "shots.json"),
+            f"{s_out}/shots.json",
             "--base-dir",
-            str(self.out),
+            s_out,
             "--json",
         )
         self.report["review"] = {
@@ -436,11 +483,17 @@ class Build:
 
 
 def run(
-    film: Film, kit: dict[str, Any], *, repo_root: Path, start: str = "voice", stop: str = "review"
+    film: Film,
+    kit: dict[str, Any],
+    *,
+    repo_root: Path,
+    start: str = "voice",
+    stop: str = "review",
+    section: str | None = None,
+    only_shots: list[str] | None = None,
 ) -> dict[str, Any]:
-    b = Build(film, kit, repo_root)
-    b.out.mkdir(parents=True, exist_ok=True)
-    (b.out / "_work").mkdir(exist_ok=True)
+    b = Build(film, kit, repo_root, section=section, only_shots=only_shots)
+    (b.out / "_work").mkdir(parents=True, exist_ok=True)
     for stage in STAGES[STAGES.index(start) : STAGES.index(stop) + 1]:
         getattr(b, stage)()
     return b.report

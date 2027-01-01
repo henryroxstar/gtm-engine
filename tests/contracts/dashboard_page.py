@@ -31,7 +31,9 @@ def block(html: str, marker: str) -> str:
     if at == -1:
         return ""
     start = html.rindex("<", 0, at)
-    tag = re.match(r"<(\w+)", html[start:]).group(1)
+    tag_m = re.match(r"<(\w+)", html[start:])
+    assert tag_m is not None
+    tag = tag_m.group(1)
     depth = 0
     for mt in re.finditer(rf"<(/?){tag}\b[^>]*>", html[start:]):
         depth += -1 if mt.group(1) else 1

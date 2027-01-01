@@ -1,0 +1,510 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 468" width="100%" height="100%" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">How GTM Engine Works — From Company Profile to Verified Deliverables</title>
+  <desc id="hero-desc">Step-by-step animated architecture flow: 1. Company Profile (Brand, ICP, Live Signals) feeds 2. Workflow Packs (prospecting, marketing, video, solution-architecture), which pass through 3. Human Approval Gate before reaching 4. Deliverables, with outcomes-sync feeding back into the profile.</desc>
+
+  <defs>
+    <style>
+      .font-sans {
+        font-family: 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      }
+      .font-mono {
+        font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+      }
+
+      /* Palette roles (strictly matching docs/assets/DIAGRAM-STYLE.md) */
+      .canvas-bg { fill: #ffffff; }
+      .stage-frame { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.5; }
+      .card-struct { fill: #ffffff; stroke: #475569; stroke-width: 1.5; }
+      .card-emph { fill: #e2e8f0; stroke: #0f172a; stroke-width: 1.75; }
+      .card-gate { fill: #fef3c7; stroke: #b45309; stroke-width: 2.25; }
+      .card-pass { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.5; stroke-dasharray: 5 4; }
+
+      .pill-dark { fill: #0f172a; }
+      .pill-slate { fill: #e2e8f0; stroke: #475569; stroke-width: 1; }
+      .pill-gate { fill: #b45309; }
+      .pill-gate-soft { fill: #fef3c7; stroke: #b45309; stroke-width: 1.5; }
+
+      .txt-h1 { fill: #0f172a; font-size: 16px; font-weight: 800; }
+      .txt-sub { fill: #475569; font-size: 12px; font-weight: 600; }
+      .txt-stage { fill: #ffffff; font-size: 10.5px; font-weight: 800; letter-spacing: 0.06em; }
+      .txt-stage-sub { fill: #475569; font-size: 11px; font-weight: 600; }
+
+      .txt-card-title { fill: #0f172a; font-size: 13px; font-weight: 800; }
+      .txt-card-sub { fill: #475569; font-size: 11px; font-weight: 600; }
+      .txt-skills { fill: #1e293b; font-size: 10.5px; font-weight: 600; }
+      .txt-badge { fill: #1e293b; font-size: 9.5px; font-weight: 700; }
+
+      .txt-gate-title { fill: #0f172a; font-size: 14px; font-weight: 800; }
+      .txt-gate-sub { fill: #b45309; font-size: 11px; font-weight: 700; }
+      .txt-gate-body { fill: #1e293b; font-size: 10.5px; font-weight: 600; }
+
+      /* Connector tracks */
+      .track-base { fill: none; stroke: #cbd5e1; stroke-width: 2; stroke-linecap: round; }
+      .track-flow {
+        fill: none;
+        stroke: #475569;
+        stroke-width: 2;
+        stroke-dasharray: 6 6;
+        stroke-linecap: round;
+        animation: dash-march 1.2s linear infinite;
+      }
+      .track-flow-gate {
+        fill: none;
+        stroke: #b45309;
+        stroke-width: 2.25;
+        stroke-dasharray: 6 6;
+        stroke-linecap: round;
+        animation: dash-march 1.2s linear infinite;
+      }
+      .track-loop {
+        fill: none;
+        stroke: #475569;
+        stroke-width: 2;
+        stroke-dasharray: 7 5;
+        stroke-linecap: round;
+        animation: dash-march-reverse 1.4s linear infinite;
+      }
+
+      @keyframes dash-march {
+        to { stroke-dashoffset: -24; }
+      }
+      @keyframes dash-march-reverse {
+        to { stroke-dashoffset: 24; }
+      }
+
+      /* 8-second step-by-step stage highlight choreography */
+      .stage-1-glow {
+        animation: pulse-stage-1 8s ease-in-out infinite;
+      }
+      .pack-1-glow {
+        animation: pulse-pack-1 8s ease-in-out infinite;
+      }
+      .pack-2-glow {
+        animation: pulse-pack-2 8s ease-in-out infinite;
+      }
+      .pack-3-glow {
+        animation: pulse-pack-3 8s ease-in-out infinite;
+      }
+      .pack-4-glow {
+        animation: pulse-pack-4 8s ease-in-out infinite;
+      }
+      .gate-box-glow {
+        animation: pulse-gate-box 8s ease-in-out infinite;
+      }
+      .gate-halo {
+        fill: none;
+        stroke: #b45309;
+        stroke-width: 2.5;
+        opacity: 0;
+        animation: pulse-gate-halo 8s ease-out infinite;
+      }
+      .gate-approve-pill {
+        animation: pulse-approve-pill 8s ease-in-out infinite;
+      }
+      .out-1-glow {
+        animation: pulse-out-1 8s ease-in-out infinite;
+      }
+      .out-2-glow {
+        animation: pulse-out-2 8s ease-in-out infinite;
+      }
+      .out-3-glow {
+        animation: pulse-out-3 8s ease-in-out infinite;
+      }
+      .out-4-glow {
+        animation: pulse-out-4 8s ease-in-out infinite;
+      }
+      .loop-pill-glow {
+        animation: pulse-loop-pill 8s ease-in-out infinite;
+      }
+
+      /* Stage 1 active: 0% - 22% */
+      @keyframes pulse-stage-1 {
+        0%, 20% { stroke: #0f172a; stroke-width: 2.5; fill: #e2e8f0; }
+        28%, 95% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+        100% { stroke: #0f172a; stroke-width: 2.5; fill: #e2e8f0; }
+      }
+
+      /* Stage 2 Packs cascade: 24% - 54% */
+      @keyframes pulse-pack-1 {
+        0%, 20% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+        26%, 46% { stroke: #0f172a; stroke-width: 2.5; fill: #e2e8f0; }
+        54%, 100% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+      }
+      @keyframes pulse-pack-2 {
+        0%, 23% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+        29%, 48% { stroke: #0f172a; stroke-width: 2.5; fill: #e2e8f0; }
+        56%, 100% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+      }
+      @keyframes pulse-pack-3 {
+        0%, 26% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+        32%, 50% { stroke: #0f172a; stroke-width: 2.5; fill: #e2e8f0; }
+        58%, 100% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+      }
+      @keyframes pulse-pack-4 {
+        0%, 29% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+        35%, 52% { stroke: #0f172a; stroke-width: 2.5; fill: #e2e8f0; }
+        60%, 100% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+      }
+
+      /* Stage 3 Human Gate active: 48% - 72% */
+      @keyframes pulse-gate-box {
+        0%, 45% { stroke-width: 2.25; }
+        52%, 68% { stroke-width: 3.5; }
+        75%, 100% { stroke-width: 2.25; }
+      }
+      @keyframes pulse-gate-halo {
+        0%, 47% { opacity: 0; }
+        52% { opacity: 0.75; }
+        68% { opacity: 0; }
+        100% { opacity: 0; }
+      }
+      @keyframes pulse-approve-pill {
+        0%, 48% { opacity: 0.45; }
+        54%, 70% { opacity: 1; }
+        78%, 100% { opacity: 0.45; }
+      }
+
+      /* Stage 4 Deliverables active: 66% - 88% */
+      @keyframes pulse-out-1 {
+        0%, 63% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+        70%, 86% { stroke: #0f172a; stroke-width: 2.5; fill: #e2e8f0; }
+        92%, 100% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+      }
+      @keyframes pulse-out-2 {
+        0%, 65% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+        72%, 87% { stroke: #0f172a; stroke-width: 2.5; fill: #e2e8f0; }
+        93%, 100% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+      }
+      @keyframes pulse-out-3 {
+        0%, 67% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+        74%, 88% { stroke: #0f172a; stroke-width: 2.5; fill: #e2e8f0; }
+        94%, 100% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+      }
+      @keyframes pulse-out-4 {
+        0%, 60% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+        68%, 86% { stroke: #0f172a; stroke-width: 2.5; fill: #e2e8f0; }
+        92%, 100% { stroke: #475569; stroke-width: 1.5; fill: #ffffff; }
+      }
+
+      /* Outcomes feedback loop active: 82% - 98% */
+      @keyframes pulse-loop-pill {
+        0%, 78% { stroke: #475569; stroke-width: 1.5; fill: #f8fafc; }
+        84%, 96% { stroke: #0f172a; stroke-width: 2.5; fill: #e2e8f0; }
+        100% { stroke: #475569; stroke-width: 1.5; fill: #f8fafc; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .track-flow, .track-flow-gate, .track-loop,
+        .stage-1-glow, .pack-1-glow, .pack-2-glow, .pack-3-glow, .pack-4-glow,
+        .gate-box-glow, .gate-halo, .gate-approve-pill,
+        .out-1-glow, .out-2-glow, .out-3-glow, .out-4-glow, .loop-pill-glow {
+          animation: none !important;
+        }
+        .motion-packet { display: none !important; }
+      }
+    </style>
+
+    <!-- Arrowhead markers -->
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#b45309"/>
+    </marker>
+
+    <!-- Motion paths for glowing travelling packets -->
+    <!-- Stage 1 -> Stage 2 (4 pack lanes) -->
+    <path id="m-s1-p1" d="M 232 153 C 260 153, 264 143, 294 143"/>
+    <path id="m-s1-p2" d="M 232 243 C 260 243, 264 211, 294 211"/>
+    <path id="m-s1-p3" d="M 232 243 C 260 243, 264 279, 294 279"/>
+    <path id="m-s1-p4" d="M 232 333 C 260 333, 264 347, 294 347"/>
+
+    <!-- Stage 2 -> Stage 3 (Gate + Pass-through) -->
+    <path id="m-p1-gate" d="M 630 143 L 686 143"/>
+    <path id="m-p2-gate" d="M 630 211 L 686 211"/>
+    <path id="m-p3-gate" d="M 630 279 L 686 279"/>
+    <path id="m-p4-pass" d="M 630 347 L 686 347"/>
+
+    <!-- Stage 3 -> Stage 4 (Deliverables) -->
+    <path id="m-gate-o1" d="M 836 143 L 892 143"/>
+    <path id="m-gate-o2" d="M 836 211 L 892 211"/>
+    <path id="m-gate-o3" d="M 836 279 L 892 279"/>
+    <path id="m-pass-o4" d="M 836 347 L 892 347"/>
+
+    <!-- Stage 4 -> Stage 1 (Outcomes Loop) -->
+    <path id="m-loop" d="M 974 394 L 974 434 Q 974 444 964 444 L 142 444 Q 132 444 132 434 L 132 396"/>
+  </defs>
+
+  <!-- Canvas background -->
+  <rect x="0" y="0" width="1080" height="468" rx="12" class="canvas-bg"/>
+
+  <!-- Top Header -->
+  <text x="540" y="27" text-anchor="middle" class="font-sans txt-h1">How GTM Engine Works — From Company Profile to Verified Deliverables</text>
+  <text x="540" y="45" text-anchor="middle" class="font-sans txt-sub">4 stages · 11 workflow packs · 80 profile-driven skills · non-bypassable human approval gate</text>
+
+  <!-- ===================================================================== -->
+  <!-- STAGE 1: COMPANY PROFILE (x=28..236, y=62..392)                       -->
+  <!-- ===================================================================== -->
+  <rect x="28" y="62" width="208" height="330" rx="12" class="stage-frame"/>
+  <rect x="42" y="74" width="180" height="24" rx="6" class="pill-dark"/>
+  <text x="132" y="90" text-anchor="middle" class="font-sans txt-stage">1 · COMPANY PROFILE</text>
+
+  <!-- Card 1.1: Brand, Voice & Style -->
+  <rect x="42" y="114" width="180" height="78" rx="8" class="card-struct stage-1-glow"/>
+  <text x="132" y="140" text-anchor="middle" class="font-sans txt-card-title">Brand, Voice &amp; Style</text>
+  <text x="132" y="160" text-anchor="middle" class="font-sans txt-card-sub">Tone, palette &amp; visual rules</text>
+  <text x="132" y="177" text-anchor="middle" class="font-mono txt-badge">profiles/&lt;company&gt;/</text>
+
+  <!-- Card 1.2: ICP, Claims & Proof -->
+  <rect x="42" y="204" width="180" height="78" rx="8" class="card-struct stage-1-glow"/>
+  <text x="132" y="230" text-anchor="middle" class="font-sans txt-card-title">ICP, Claims &amp; Proof</text>
+  <text x="132" y="250" text-anchor="middle" class="font-sans txt-card-sub">Buyers, product facts &amp; stories</text>
+  <text x="132" y="267" text-anchor="middle" class="font-mono txt-badge">skill: learn · setup</text>
+
+  <!-- Card 1.3: Live Market Signals -->
+  <rect x="42" y="294" width="180" height="78" rx="8" class="card-struct stage-1-glow"/>
+  <text x="132" y="320" text-anchor="middle" class="font-sans txt-card-title">Live Market Signals</text>
+  <text x="132" y="340" text-anchor="middle" class="font-sans txt-card-sub">Hiring, news &amp; buyer intent</text>
+  <text x="132" y="357" text-anchor="middle" class="font-mono txt-badge">skill: market-scan</text>
+
+  <!-- ===================================================================== -->
+  <!-- STAGE 2: WORKFLOW PACKS (x=284..640, y=62..392)                       -->
+  <!-- ===================================================================== -->
+  <rect x="284" y="62" width="356" height="330" rx="12" class="stage-frame"/>
+  <rect x="300" y="74" width="324" height="24" rx="6" class="pill-dark"/>
+  <text x="462" y="90" text-anchor="middle" class="font-sans txt-stage">2 · WORKFLOW PACKS (11 PACKS · 80 SKILLS)</text>
+
+  <!-- Pack Card 2.1: prospecting · inbound -->
+  <rect x="298" y="114" width="328" height="58" rx="8" class="card-struct pack-1-glow"/>
+  <text x="312" y="136" class="font-sans txt-card-title">prospecting · inbound</text>
+  <rect x="510" y="121" width="104" height="19" rx="9.5" class="pill-slate"/>
+  <text x="562" y="134" text-anchor="middle" class="font-sans txt-badge">Outbound &amp; Replies</text>
+  <text x="312" y="158" class="font-mono txt-skills">prospect → account-dossier → draft-outreach → email-sequence</text>
+
+  <!-- Pack Card 2.2: marketing · engagement -->
+  <rect x="298" y="182" width="328" height="58" rx="8" class="card-struct pack-2-glow"/>
+  <text x="312" y="204" class="font-sans txt-card-title">marketing · engagement</text>
+  <rect x="510" y="189" width="104" height="19" rx="9.5" class="pill-slate"/>
+  <text x="562" y="202" text-anchor="middle" class="font-sans txt-badge">Content &amp; Social</text>
+  <text x="312" y="226" class="font-mono txt-skills">content-radar → content-plan → content-studio → carousel-pdf</text>
+
+  <!-- Pack Card 2.3: video -->
+  <rect x="298" y="250" width="328" height="58" rx="8" class="card-struct pack-3-glow"/>
+  <text x="312" y="272" class="font-sans txt-card-title">video</text>
+  <rect x="510" y="257" width="104" height="19" rx="9.5" class="pill-slate"/>
+  <text x="562" y="270" text-anchor="middle" class="font-sans txt-badge">8 Video Lanes</text>
+  <text x="312" y="294" class="font-mono txt-skills">video-router → creator-brief → video-storyboard → video-render</text>
+
+  <!-- Pack Card 2.4: solution-architecture · planning -->
+  <rect x="298" y="318" width="328" height="58" rx="8" class="card-struct pack-4-glow"/>
+  <text x="312" y="340" class="font-sans txt-card-title">solution-architecture · planning</text>
+  <rect x="510" y="325" width="104" height="19" rx="9.5" class="pill-slate"/>
+  <text x="562" y="338" text-anchor="middle" class="font-sans txt-badge">Pre-Sales &amp; GTM</text>
+  <text x="312" y="362" class="font-mono txt-skills">solution-discovery → solution-design → poc-plan → build-deck</text>
+
+  <!-- ===================================================================== -->
+  <!-- STAGE 3: HUMAN GATE (x=688..836, y=62..392)                           -->
+  <!-- ===================================================================== -->
+  <!-- Pulse halo around the Human Gate -->
+  <rect x="684" y="58" width="156" height="258" rx="15" class="gate-halo"/>
+
+  <!-- Amber Human Gate Box (guards the 3 external-facing lanes) -->
+  <rect x="688" y="62" width="148" height="250" rx="12" class="card-gate gate-box-glow"/>
+  <rect x="702" y="74" width="120" height="24" rx="6" class="pill-gate"/>
+  <text x="762" y="90" text-anchor="middle" class="font-sans txt-stage">3 · HUMAN GATE</text>
+
+  <text x="762" y="132" text-anchor="middle" class="font-sans txt-gate-title">You Approve</text>
+  <text x="762" y="152" text-anchor="middle" class="font-sans txt-gate-sub">Before send or publish</text>
+
+  <line x1="708" y1="168" x2="816" y2="168" stroke="#b45309" stroke-width="1" stroke-dasharray="3 3"/>
+
+  <text x="762" y="190" text-anchor="middle" class="font-sans txt-gate-body">• Outreach &amp; lead list</text>
+  <text x="762" y="210" text-anchor="middle" class="font-sans txt-gate-body">• Post &amp; reply copy</text>
+  <text x="762" y="230" text-anchor="middle" class="font-sans txt-gate-body">• Storyboard frames</text>
+
+  <!-- Animated Approval Pill inside Gate -->
+  <g class="gate-approve-pill">
+    <rect x="704" y="256" width="116" height="36" rx="8" class="pill-gate"/>
+    <text x="762" y="278" text-anchor="middle" class="font-sans txt-stage">✓ APPROVED BY YOU</text>
+  </g>
+
+  <!-- Internal Docs Pass-Through Box (for Lane 4) -->
+  <rect x="688" y="318" width="148" height="58" rx="8" class="card-pass"/>
+  <text x="762" y="343" text-anchor="middle" class="font-sans txt-card-title">Internal Docs Only</text>
+  <text x="762" y="361" text-anchor="middle" class="font-sans txt-card-sub">No external gate needed</text>
+
+  <!-- ===================================================================== -->
+  <!-- STAGE 4: DELIVERABLES (x=884..1052, y=62..392)                        -->
+  <!-- ===================================================================== -->
+  <rect x="884" y="62" width="168" height="330" rx="12" class="stage-frame"/>
+  <rect x="898" y="74" width="140" height="24" rx="6" class="pill-dark"/>
+  <text x="968" y="90" text-anchor="middle" class="font-sans txt-stage">4 · DELIVERABLES</text>
+
+  <!-- Deliverable 4.1 -->
+  <rect x="896" y="114" width="144" height="58" rx="8" class="card-struct out-1-glow"/>
+  <text x="968" y="139" text-anchor="middle" class="font-sans txt-card-title">Paused Sequences</text>
+  <text x="968" y="157" text-anchor="middle" class="font-sans txt-card-sub">Staged in your sender</text>
+
+  <!-- Deliverable 4.2 -->
+  <rect x="896" y="182" width="144" height="58" rx="8" class="card-struct out-2-glow"/>
+  <text x="968" y="207" text-anchor="middle" class="font-sans txt-card-title">Posts &amp; Carousels</text>
+  <text x="968" y="225" text-anchor="middle" class="font-sans txt-card-sub">LinkedIn, X, Reddit, PDF</text>
+
+  <!-- Deliverable 4.3 -->
+  <rect x="896" y="250" width="144" height="58" rx="8" class="card-struct out-3-glow"/>
+  <text x="968" y="275" text-anchor="middle" class="font-sans txt-card-title">Short-Form Video</text>
+  <text x="968" y="293" text-anchor="middle" class="font-sans txt-card-sub">Captioned &amp; scored cuts</text>
+
+  <!-- Deliverable 4.4 -->
+  <rect x="896" y="318" width="144" height="58" rx="8" class="card-struct out-4-glow"/>
+  <text x="968" y="343" text-anchor="middle" class="font-sans txt-card-title">Solution &amp; Decks</text>
+  <text x="968" y="361" text-anchor="middle" class="font-sans txt-card-sub">SAD, POC plan, battlecard</text>
+
+  <!-- ===================================================================== -->
+  <!-- CONNECTORS & ANIMATED FLOW STREAMS                                    -->
+  <!-- ===================================================================== -->
+  <!-- Stage 1 -> Stage 2 connectors -->
+  <path d="M 222 153 C 258 153, 262 143, 294 143" class="track-base"/>
+  <path d="M 222 243 C 258 243, 262 211, 294 211" class="track-base"/>
+  <path d="M 222 243 C 258 243, 262 279, 294 279" class="track-base"/>
+  <path d="M 222 333 C 258 333, 262 347, 294 347" class="track-base"/>
+
+  <path d="M 222 153 C 258 153, 262 143, 292 143" class="track-flow"/>
+  <path d="M 222 243 C 258 243, 262 211, 292 211" class="track-flow"/>
+  <path d="M 222 243 C 258 243, 262 279, 292 279" class="track-flow"/>
+  <path d="M 222 333 C 258 333, 262 347, 292 347" class="track-flow"/>
+  <polygon points="297,143 289,138.5 289,147.5" fill="#475569"/>
+  <polygon points="297,211 289,206.5 289,215.5" fill="#475569"/>
+  <polygon points="297,279 289,274.5 289,283.5" fill="#475569"/>
+  <polygon points="297,347 289,342.5 289,351.5" fill="#475569"/>
+
+  <!-- Stage 2 -> Stage 3 connectors -->
+  <path d="M 626 143 L 682 143" class="track-base"/>
+  <path d="M 626 211 L 682 211" class="track-base"/>
+  <path d="M 626 279 L 682 279" class="track-base"/>
+  <path d="M 626 347 L 682 347" class="track-base"/>
+
+  <path d="M 626 143 L 682 143" class="track-flow-gate"/>
+  <path d="M 626 211 L 682 211" class="track-flow-gate"/>
+  <path d="M 626 279 L 682 279" class="track-flow-gate"/>
+  <path d="M 626 347 L 682 347" class="track-flow"/>
+  <polygon points="687,143 679,138.5 679,147.5" fill="#b45309"/>
+  <polygon points="687,211 679,206.5 679,215.5" fill="#b45309"/>
+  <polygon points="687,279 679,274.5 679,283.5" fill="#b45309"/>
+  <polygon points="687,347 679,342.5 679,351.5" fill="#475569"/>
+
+  <!-- Stage 3 -> Stage 4 connectors -->
+  <path d="M 836 143 L 890 143" class="track-base"/>
+  <path d="M 836 211 L 890 211" class="track-base"/>
+  <path d="M 836 279 L 890 279" class="track-base"/>
+  <path d="M 836 347 L 890 347" class="track-base"/>
+
+  <path d="M 836 143 L 890 143" class="track-flow-gate"/>
+  <path d="M 836 211 L 890 211" class="track-flow-gate"/>
+  <path d="M 836 279 L 890 279" class="track-flow-gate"/>
+  <path d="M 836 347 L 890 347" class="track-flow"/>
+  <polygon points="895,143 887,138.5 887,147.5" fill="#b45309"/>
+  <polygon points="895,211 887,206.5 887,215.5" fill="#b45309"/>
+  <polygon points="895,279 887,274.5 887,283.5" fill="#b45309"/>
+  <polygon points="895,347 887,342.5 887,351.5" fill="#475569"/>
+
+  <!-- Bottom Closed-Loop Outcomes Track (Stage 4 -> Stage 1) -->
+  <path d="M 974 392 L 974 434 Q 974 444 964 444 L 142 444 Q 132 444 132 434 L 132 399" class="track-base"/>
+  <path d="M 974 392 L 974 434 Q 974 444 964 444 L 142 444 Q 132 444 132 434 L 132 399" class="track-loop"/>
+  <polygon points="132,393 127.5,401 136.5,401" fill="#475569"/>
+
+  <!-- Outcomes Loop Center Label Pill -->
+  <rect x="298" y="427" width="484" height="30" rx="15" class="card-struct loop-pill-glow"/>
+  <text x="540" y="446" text-anchor="middle" class="font-mono txt-skills">outcomes-sync · content-outcomes-sync  →  winning hooks &amp; replies feed the next run</text>
+
+  <!-- ===================================================================== -->
+  <!-- SEQUENTIAL TRAVELLING SIGNAL PACKETS (8s cycle)                       -->
+  <!-- ===================================================================== -->
+  <g class="motion-packet">
+    <!-- Phase A (1.1s - 2.3s): Stage 1 -> Stage 2 -->
+    <circle r="5" fill="#0f172a" stroke="#e2e8f0" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.14;0.28;1" calcMode="linear">
+        <mpath href="#m-s1-p1"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.13;0.15;0.27;0.29;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="5" fill="#0f172a" stroke="#e2e8f0" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.16;0.30;1" calcMode="linear">
+        <mpath href="#m-s1-p2"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.15;0.17;0.29;0.31;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="5" fill="#0f172a" stroke="#e2e8f0" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.18;0.32;1" calcMode="linear">
+        <mpath href="#m-s1-p3"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.17;0.19;0.31;0.33;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="5" fill="#0f172a" stroke="#e2e8f0" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.20;0.34;1" calcMode="linear">
+        <mpath href="#m-s1-p4"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.19;0.21;0.33;0.35;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+
+    <!-- Phase B (3.5s - 4.5s): Stage 2 -> Stage 3 (Gate) -->
+    <circle r="5.5" fill="#b45309" stroke="#fef3c7" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.44;0.54;1" calcMode="linear">
+        <mpath href="#m-p1-gate"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.43;0.45;0.53;0.55;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="5.5" fill="#b45309" stroke="#fef3c7" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.46;0.56;1" calcMode="linear">
+        <mpath href="#m-p2-gate"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.45;0.47;0.55;0.57;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="5.5" fill="#b45309" stroke="#fef3c7" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.48;0.58;1" calcMode="linear">
+        <mpath href="#m-p3-gate"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.47;0.49;0.57;0.59;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="5" fill="#0f172a" stroke="#e2e8f0" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.48;0.58;1" calcMode="linear">
+        <mpath href="#m-p4-pass"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.47;0.49;0.57;0.59;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+
+    <!-- Phase C (5.1s - 6.0s): Stage 3 -> Stage 4 (Deliverables) -->
+    <circle r="5.5" fill="#b45309" stroke="#fef3c7" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.64;0.74;1" calcMode="linear">
+        <mpath href="#m-gate-o1"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.63;0.65;0.73;0.75;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="5.5" fill="#b45309" stroke="#fef3c7" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.66;0.76;1" calcMode="linear">
+        <mpath href="#m-gate-o2"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.65;0.67;0.75;0.77;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="5.5" fill="#b45309" stroke="#fef3c7" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.68;0.78;1" calcMode="linear">
+        <mpath href="#m-gate-o3"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.67;0.69;0.77;0.79;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="5" fill="#0f172a" stroke="#e2e8f0" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.60;0.70;1" calcMode="linear">
+        <mpath href="#m-pass-o4"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.59;0.61;0.69;0.71;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+
+    <!-- Phase D (6.4s - 7.8s): Stage 4 -> Stage 1 (Outcomes Loop) -->
+    <circle r="6" fill="#0f172a" stroke="#e2e8f0" stroke-width="2">
+      <animateMotion dur="8s" repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes="0;0.80;0.98;1" calcMode="linear">
+        <mpath href="#m-loop"/>
+      </animateMotion>
+      <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes="0;0.79;0.81;0.97;0.99;1" dur="8s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+</svg>

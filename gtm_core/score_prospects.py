@@ -189,7 +189,7 @@ def score_and_rank_prospects_with_dropped(
     publish_threshold: int = DEFAULT_PUBLISH_THRESHOLD,
     tier_a_thresholds: dict[str, int] | None = None,
     ceilings: dict[str, int] | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Score every candidate; return (published, dropped, unscored) — three buckets.
 
     `published` (Tier A/B) is ranked. `dropped` (below the publish threshold) keeps

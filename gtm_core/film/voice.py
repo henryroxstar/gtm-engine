@@ -116,7 +116,13 @@ def prep(film: Film, lex: dict[str, str], *, adopt: bool = False) -> dict[str, A
     """
     req_p, voiced_p, raw_dir = _paths(film)
     req, voiced = _read(req_p), _read(voiced_p)
-    settings = None
+    try:
+        from ..video_finish.voice_prep import prep_line, preset
+    except ImportError as exc:
+        raise FilmError(
+            "voice-prep needs gtm_core.video_finish, which this build does not ship"
+        ) from exc
+    base = preset(film.data["voice"].get("engine", "default"), film.data["voice"].get("prep"))
     refused, done = [], []
     for shot in film.shots:
         if not shot.get("turns"):
@@ -125,28 +131,26 @@ def prep(film: Film, lex: dict[str, str], *, adopt: bool = False) -> dict[str, A
         turns = tts_turns(film, shot, lex)
         h, raw = _hash(turns), raw_dir / f"{sid}.mp3"
         wav = film.out / "voice" / f"{sid}.wav"
+        # A shot's own ``voice_prep`` (e.g. ``{"phone": true}``) layers over the film's settings;
+        # a change to either re-preps the take, since the pace and sound are part of the line.
+        settings = {**base, **(shot.get("voice_prep") or {})}
         if not raw.exists():
             refused.append(f"{sid}: no take at {raw}")
             continue
         raw_mtime = raw.stat().st_mtime
         rec = voiced.get(sid, {})
-        if rec.get("hash") == h and rec.get("raw_mtime") == raw_mtime and wav.exists():
+        if (
+            rec.get("hash") == h
+            and rec.get("raw_mtime") == raw_mtime
+            and rec.get("settings") == settings
+            and wav.exists()
+        ):
             continue
         asked = req.get(sid, {})
         fresh = asked.get("hash") == h and raw_mtime >= asked.get("requested_at", float("inf"))
         if rec.get("hash") != h and not (fresh or adopt):
             refused.append(f"{sid}: its words changed since this take was made; voice it again")
             continue
-        try:
-            from ..video_finish.voice_prep import prep_line, preset
-        except ImportError as exc:
-            raise FilmError(
-                "voice-prep needs gtm_core.video_finish, which this build does not ship"
-            ) from exc
-        if settings is None:
-            settings = preset(
-                film.data["voice"].get("engine", "default"), film.data["voice"].get("prep")
-            )
         info = prep_line(raw, wav, settings=settings)
         voiced[sid] = {"hash": h, "raw_mtime": raw_mtime, "tts_turns": turns, **info}
         done.append(sid)
@@ -159,4 +163,6 @@ def prep(film: Film, lex: dict[str, str], *, adopt: bool = False) -> dict[str, A
 
 def line_lengths(film: Film) -> dict[str, float]:
     voiced = _read(_paths(film)[1])
-    return {sid: rec["raw_speech_s"] for sid, rec in voiced.items()}
+    # A shot whose words were moved off it keeps its old record; it must not get a line again.
+    speaking = {s["id"] for s in film.shots if s.get("turns")}
+    return {sid: rec["raw_speech_s"] for sid, rec in voiced.items() if sid in speaking}

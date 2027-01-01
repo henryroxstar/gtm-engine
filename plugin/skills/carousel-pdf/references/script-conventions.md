@@ -102,7 +102,7 @@ Good: "Your agent just processed a $50K payment. Did you approve that?"
 Match the spelling/language conventions in `profiles/<active>/knowledge/company.md`. For a British-English brand: `organisations`, `authorised`, `recognise`, `personalised`, `favour`, `optimise`.
 
 ### Never invent stats
-Every number must come from `profiles/<active>/knowledge/`. If no stat exists, use a qualitative claim or a verbatim quote from `profiles/<active>/knowledge/case-studies.md`.
+Every number must come from `profiles/<active>/knowledge/`. If no stat exists, use a qualitative claim or a verbatim quote from `case-studies.md` (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`).
 
 ### Bold emphasis
 Use `<strong>` only for the 3–5 words that carry the most weight on the card. Not for decoration.
@@ -163,7 +163,7 @@ Add one plain sentence of alt text for the cover (what it shows + the takeaway) 
 - One follow-up only — never three messages
 - **Manual fulfilment only** — never wire the DM to an automation tool (account-level penalty risk)
 - Match the recipient's industry to the closest case-study shape in
-  `profiles/<active>/knowledge/case-studies.md` (e.g. regulated multi-party workflows,
+  `case-studies.md` (resolved above; e.g. regulated multi-party workflows,
   healthcare data exchange, payments, platform builders) and reference that story
 
 ---
@@ -173,7 +173,7 @@ Add one plain sentence of alt text for the cover (what it shows + the takeaway) 
 Auto-pick based on topic angle:
 
 The words are exemplars — prefer a word from the active company's own product vocabulary
-(`profiles/<active>/knowledge/product.md`) when one is more on-theme.
+(`product.md`, resolved with `python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) when one is more on-theme.
 
 | Trigger | Best for |
 |---|---|

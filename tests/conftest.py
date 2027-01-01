@@ -24,11 +24,8 @@ currently a no-op — it exists to stay that way.
 
 from __future__ import annotations
 
-import asyncio
-import os
-import sys
+import importlib.util
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 
@@ -36,8 +33,21 @@ import pytest
 # __init__.py") would need the same sys.path-timing care this guard exists to sidestep,
 # and the point is to be trivially auditable, not clever. Extend when a new top-level
 # package is added to the repo (or a new PyPI dependency the SDK/workers import bare).
+_ALL_CANDIDATE_PACKAGES = frozenset(
+    {
+        "agent",
+        "backend",
+        "cockpit",
+        "gtm_core",
+        "mcp_server",
+        "mcp",
+        "plugin",
+        "scripts",
+    }
+)
+_REPO = Path(__file__).resolve().parent.parent
 _SHADOWABLE_PACKAGE_NAMES = frozenset(
-    {"agent", "backend", "cockpit", "gtm_core", "mcp_server", "mcp", "plugin", "scripts"}
+    name for name in _ALL_CANDIDATE_PACKAGES if name == "mcp" or (_REPO / name).is_dir()
 )
 
 
@@ -60,30 +70,13 @@ assert not _violations, (
 )
 
 
-# ── Live-DB test tier fixtures (Phase 1 — tenant isolation) ──────────────────────
-# These back the ``@pytest.mark.dbtest`` suites (tests/backend/test_rls_live.py and
-# tests/mcp_server/test_mcp_rls_live.py). They connect to a REAL Postgres so FORCE RLS
-# + the non-owner ``gtm_api`` role + the SECURITY DEFINER auth bootstraps are exercised
-# the way production runs them — the rest of the suite mocks ``workspace_scope``, which
-# by construction cannot prove RLS actually isolates tenants. Defined at the tests/ root
-# so BOTH the backend and mcp_server dbtest packages share one session-scoped ``live_db``.
-#
-# Opt-in by env: set ``GTM_TEST_PG_ADMIN_DSN`` to a superuser/owner DSN (the ``backend-db``
-# job in ci.yml provisions a ``postgres:16`` service and sets it). Without it every dbtest
-# SKIPS, so the fast mocked tier and the stdlib-only CI ``tests`` job are untouched.
-# ``asyncpg`` is imported lazily (importorskip) for the same reason.
-
-# Resolve ``import backend.database`` / ``import mcp_server.*`` without a full editable
-# install — the live-DB CI job installs only pytest + asyncpg, and those code paths need
-# no Agent SDK.
-_REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
-
 # ── Private-tree-only tests (the OSS carve is a genuinely different tree) ────────
 # `scripts/oss-export.sh` carves a public cut of this repo: only `profiles/_template`
-# ships, `scripts/` is reduced to `bootstrap.sh`, `.claude/` and `docs/prds/` are
-# withheld, and `docker-compose.yml` is swapped for the `oss/overlays/` version. Some
+# ships, `scripts/` is reduced to `bootstrap.sh`, `backend/`, `mcp_server/`, `systemd/`
+# and `docs/prds/` are withheld, `.claude/` and `deploy/` ship only a small public set
+# from `oss/overlays/`, and `docker-compose.yml` is swapped for the overlay version. A
+# test that runs a private hook or operator script, or scans `backend/`, is in the same
+# position as the census tests below. Some
 # contract tests assert over a census that only the private tree has — "at least three
 # committed tenant profiles", "some profile activates the `inbound` pack", "the two
 # SHIPPING_DOCS arrays agree" (one of them lives in the un-carved oss-export.sh). Those
@@ -100,6 +93,10 @@ if str(_REPO_ROOT) not in sys.path:
 # test that fails in the carve because the shipped artifact is wrong — an overlay that
 # has drifted behind the file it shadows is a real public defect, and skipping it there
 # is how the drift ships.
+#
+# Nothing at PR time tells you a test needs this marker. The nightly `oss-carve` workflow
+# runs the real export against `dev` and reports an unmarked one the next morning.
+_REPO_ROOT = Path(__file__).resolve().parents[1]
 _OSS_EXPORT_SCRIPT = _REPO_ROOT / "scripts" / "oss-export.sh"
 IS_PUBLIC_CUT = not _OSS_EXPORT_SCRIPT.exists()
 
@@ -116,96 +113,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(skip)
 
 
-_ADMIN_ENV = "GTM_TEST_PG_ADMIN_DSN"
-_API_PASSWORD = "gtm_api_test_pw"  # nosec B105 — throwaway test-role password, not a secret
-_TENANT_TABLES = (
-    "workspaces",
-    "workspace_members",
-    "subscriptions",
-    "profiles",
-    "api_keys",
-    "encrypted_credentials",
-    "cost_records",
-    "runs",
-    "unified_metering_log",
-    "push_tokens",
-    "entitlement_sync_events",
-    "cost_reservations",
-    "run_nodes",
-    "run_blocks",
-    "run_artifacts",
-    "agents",
-    "run_gates",
-    "run_events",
-    "webhook_events",
-    "headless_signals",
-    "provider_pool_shares",
-)
-# NB: this list is hand-maintained and has drifted — the tenant_* tables (V031-V036),
-# prepaid_wallets/unified_credit_ledger (V037/V038) and workspace_publish_settings are
-# absent. TRUNCATE ... CASCADE on `workspaces` reaches them through their FKs, so it is
-# not currently a leak, but a future table with no workspaces FK would not be cleaned.
-# tests/contracts/test_every_tenant_table_has_rls.py derives its own list from the
-# schema for exactly this reason.
-
-
-def _swap_userinfo(dsn: str, user: str, password: str) -> str:
-    """Rewrite a DSN's user:password, preserving host/port/db."""
-    p = urlsplit(dsn)
-    host = p.hostname or "localhost"
-    port = f":{p.port}" if p.port else ""
-    return urlunsplit((p.scheme, f"{user}:{password}@{host}{port}", p.path, p.query, p.fragment))
-
-
-@pytest.fixture(scope="session")
-def live_db() -> dict[str, str]:
-    """Migrate an ephemeral Postgres once; return the owner + gtm_api DSNs.
-
-    Skips the entire dbtest tier unless ``GTM_TEST_PG_ADMIN_DSN`` is set.
-    """
-    admin_dsn = os.getenv(_ADMIN_ENV)
-    if not admin_dsn:
-        pytest.skip(f"live-DB tier: set {_ADMIN_ENV} (owner-role DSN) to run")
-    asyncpg = pytest.importorskip("asyncpg")
-
-    os.environ["POSTGRES_GTMAPI_PASSWORD"] = _API_PASSWORD
-    os.environ.setdefault("ENV", "test")
-    from backend.database import ensure_runtime_role_password, migrate
-
-    async def _setup() -> None:
-        pool = await asyncpg.create_pool(admin_dsn, min_size=1, max_size=2)
-        try:
-            await migrate(pool)
-            await ensure_runtime_role_password(pool)
-        finally:
-            await pool.close()
-
-    asyncio.run(_setup())
-    return {
-        "admin_dsn": admin_dsn,
-        "api_dsn": _swap_userinfo(admin_dsn, "gtm_api", _API_PASSWORD),
-    }
-
-
-@pytest.fixture
-def clean_db(live_db: dict[str, str]) -> dict[str, str]:
-    """Function-scoped: truncate all user + tenant rows before each dbtest."""
-    asyncpg = pytest.importorskip("asyncpg")
-
-    async def _truncate() -> None:
-        pool = await asyncpg.create_pool(live_db["admin_dsn"], min_size=1, max_size=1)
-        try:
-            async with pool.acquire() as c:
-                await c.execute(
-                    "TRUNCATE users, " + ", ".join(_TENANT_TABLES) + " RESTART IDENTITY CASCADE"
-                )
-        finally:
-            await pool.close()
-
-    asyncio.run(_truncate())
-    return live_db
-
-
 @pytest.fixture
 def one_product_profiles(tmp_path: Path) -> Path:
     """A private, writable copy of ``tests/fixtures/one_product/profiles`` (fictional tenants).
@@ -219,3 +126,65 @@ def one_product_profiles(tmp_path: Path) -> Path:
     dest = tmp_path / "profiles"
     shutil.copytree(Path(__file__).parent / "fixtures" / "one_product" / "profiles", dest)
     return dest
+
+
+@pytest.fixture
+def live_company(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every company reads as live (PRD-075 A1-R15) for a test whose database is a fake.
+
+    The worker claim and admission refuse a company with no ``profiles`` row, so a fake connection that
+    holds no rows would refuse every run. A fake test is about something else, so it states the answer to
+    "is this company live" here, once, instead of modelling rows and folders. The real predicate is held
+    by ``tests/backend/test_profile_liveness_live.py`` against a real Postgres.
+    """
+
+    async def live(conn, workspace_id, profile, profiles_root):
+        return "live"
+
+    monkeypatch.setattr("backend.profile_live.row_state", live)
+    monkeypatch.setattr("backend.services.runs.admission.agents.row_state", live)
+
+
+@pytest.fixture
+def isolation_lifted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every workspace may run in process mode (PRD-086 HS-R6, ``086-D13``) for a test about something else.
+
+    pytest runs with ``ENV`` unset, which is hardened, and in process mode with no
+    ``GTM_UNISOLATED_WORKSPACE_IDS``, so admission and the worker's first claim refuse every run ``403
+    hosted_isolation_unavailable``. A suite that admits or claims runs to test another rule states the
+    answer to "may this workspace run unisolated" here, once. Never autouse: a test of hardened behaviour
+    must meet the rule. The rule itself is held by ``tests/backend/test_hosted_isolation_admission.py``.
+
+    The public cut ships no ``backend/``, so it has no admission to lift and this is a no-op there.
+    """
+    if importlib.util.find_spec("backend") is None:
+        return
+    monkeypatch.setattr(
+        "backend.services.runs.principal_admission.isolation_refusal", lambda *a, **k: None
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_inherited_git_location(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A test that makes its own repository must not inherit the one the caller is inside.
+
+    Run from a git hook (the pre-push gate), the environment carries ``GIT_DIR`` and friends; a test that
+    runs ``git init`` or ``git clone`` in a temp folder then works on the hook's repository, or none.
+    Tests that need a git location set it themselves.
+    """
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _reset_gtm_settings_cache():
+    """Ensure cached startup Settings never leaks across tests that monkeypatch os.environ."""
+    import sys
+
+    settings_mod = sys.modules.get("gtm_core.settings")
+    if settings_mod is not None:
+        settings_mod._cached_settings = None
+    yield
+    settings_mod = sys.modules.get("gtm_core.settings")
+    if settings_mod is not None:
+        settings_mod._cached_settings = None

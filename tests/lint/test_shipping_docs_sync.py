@@ -59,10 +59,14 @@ _PRIVATE_DOC_PREFIXES = ("prds/",)
 
 
 def _docs_cited_by_skills() -> set[str]:
-    """Every `docs/<name>.md` a skill body_template.md tells the agent to read (relative to docs/),
+    """Every `docs/<name>.md` a skill body_template.md or references/ tells the agent to read (relative to docs/),
     excluding the documented-private `docs/prds/**` tree."""
     cited: set[str] = set()
-    for body in (REPO / "plugin" / "skills").glob("*/body_template.md"):
+    files = [
+        *(REPO / "plugin" / "skills").glob("*/body_template.md"),
+        *(REPO / "plugin" / "skills").glob("*/references/**/*.md"),
+    ]
+    for body in files:
         text = body.read_text(encoding="utf-8")
         for m in re.finditer(r"\bdocs/([A-Za-z0-9_./-]+\.md)\b", text):
             rel = m.group(1)
@@ -121,5 +125,5 @@ def test_every_skill_cited_doc_is_a_shipping_doc():
 def test_x_tweet_patterns_catalog_is_registered():
     """Anchor for this specific addition — the general
     sync tests above would already catch a regression, but this names the expectation directly."""
-    assert "x-tweet-patterns.md" in _debrand_shipping_docs()
-    assert "x-tweet-patterns.md" in _oss_export_shipping_docs()
+    assert "playbooks/x-tweet-patterns.md" in _debrand_shipping_docs()
+    assert "playbooks/x-tweet-patterns.md" in _oss_export_shipping_docs()

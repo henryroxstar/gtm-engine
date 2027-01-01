@@ -12,9 +12,16 @@ from .base import GTMSkill
 SKILL = GTMSkill(
     name="seo-audit",
     capability_tier=Tier.CORE,
-    version="0.1.0",
+    version="0.2.0",
     phase="3D",
     description=(
-        'Audit a target domain, investigate technical crawl issues, analyze ranking pages, evaluate search intent, and deliver an actionable data-backed SEO report. Trigger when the user says "audit SEO for [URL]", "SEO audit of [domain]", "crawl [site] for SEO issues", or "technical SEO review".'
+        'Audit technical SEO, indexation, page health. Not for AI search/AEO. Open before any answer on Google indexing, rankings or site faults, even general. Trigger when the user says "audit SEO for [URL]".'
     ),
+    fallback_note=(
+        "When `openseo` MCP tools are unavailable, inspect public pages and sitemaps using "
+        "`WebSearch` plus `firecrawl` or `web_extract` (never `WebFetch`), and use `chrome` MCP "
+        "for rendered DOM schema checks. Mark any unmeasured traffic or backlink metric `unverified`."
+    ),
+    latency_class="marathon",
+    recommended_role="brain_radar",
 )

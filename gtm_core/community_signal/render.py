@@ -271,7 +271,7 @@ def _pct(value: float, maximum: float) -> float:
 
 def _fmt(value: Any) -> str:
     """Format a metric for display: ints without a trailing .0, else the string as given."""
-    f = _num(value, None if isinstance(value, str) else 0.0) if not isinstance(value, str) else None
+    f = _num(value, 0.0) if not isinstance(value, str) else None
     if isinstance(value, (int,)) or (isinstance(value, float) and value.is_integer()):
         return str(int(value))
     if f is not None and float(f).is_integer():

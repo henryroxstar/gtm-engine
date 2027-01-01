@@ -35,9 +35,8 @@ no Agent-SDK imports:
 
    "skill floor" is ``gating.commercial_floor(skill.name)``, NOT a fixed rung per
    tier. The two axes are independent by design: ``airq-scan`` is technically
-   PRODUCTION and commercially free, ``prospect`` is technically CORE and
-   commercially "pro". A hardcoded per-tier ladder here silently disagreed with
-   gating.toml on all three of those cases until 2026-08-25.
+   PRODUCTION and commercially free. A hardcoded per-tier ladder here silently
+   disagreed with gating.toml until 2026-08-25.
 
    Security note (plan fix #5): the plugin tier lock is a *product* boundary,
    not a security control. Real protection comes from PIPELINE/PRODUCTION
@@ -55,6 +54,7 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from .skills.base import GTMSkill
 
+from .secret_names import env_present  # also sees a key the operator shell was started without
 from .tiers import Tier
 
 # ── Entitlement ───────────────────────────────────────────────────────────────
@@ -64,8 +64,8 @@ class Entitlement(str, Enum):
     """What a caller is entitled to.
 
     FREE     — plugin user or unauthenticated / unsubscribed backend user.
-    PRO      — paid tier 1: CORE + PIPELINE.
-    PRO_PLUS — paid tier 2: CORE + PIPELINE + PRODUCTION.
+    PRO      — a paid rung above FREE.
+    PRO_PLUS — the highest rung.
     NONE     — entitlement not yet resolved (treated as FREE by the resolver).
     """
 
@@ -259,34 +259,31 @@ class Capabilities:
 
     def banner(self) -> str:
         """One-line mode banner for skill output."""
-        connectors = []
-        if self.has_news_db:
-            connectors.append("news-db")
-        if self.has_firecrawl:
-            connectors.append("firecrawl")
-        if self.has_vibe:
-            connectors.append("vibe")
-        if self.has_google:
-            connectors.append("google")
-        if self.has_publish:
-            connectors.append("publish-webhook")
-        if self.has_telegram:
-            connectors.append("telegram")
-        if self.has_elevenlabs:
-            connectors.append("elevenlabs")
-        if self.has_higgsfield:
-            connectors.append("higgsfield")
-        if self.has_gemini:
-            connectors.append("gemini-image")
-        degraded = []
-        if self.radar_via_web:
-            degraded.append("radar→web")
-        if self.prospect_via_web:
-            degraded.append("prospect→web")
-        if self.events_via_browser:
-            degraded.append("events→browser")
-        if self.publish_is_manual:
-            degraded.append("publish→manual")
+        connectors = [
+            label
+            for flag, label in (
+                (self.has_news_db, "news-db"),
+                (self.has_firecrawl, "firecrawl"),
+                (self.has_vibe, "vibe"),
+                (self.has_google, "google"),
+                (self.has_publish, "publish-webhook"),
+                (self.has_telegram, "telegram"),
+                (self.has_elevenlabs, "elevenlabs"),
+                (self.has_higgsfield, "higgsfield"),
+                (self.has_gemini, "gemini-image"),
+            )
+            if flag
+        ]
+        degraded = [
+            label
+            for flag, label in (
+                (self.radar_via_web, "radar→web"),
+                (self.prospect_via_web, "prospect→web"),
+                (self.events_via_browser, "events→browser"),
+                (self.publish_is_manual, "publish→manual"),
+            )
+            if flag
+        ]
         parts = [f"[{self.mode.upper()} MODE]", f"content: {self.content_root}"]
         if connectors:
             parts.append("connectors: " + ", ".join(connectors))
@@ -319,8 +316,8 @@ def probe(repo_root=None) -> Capabilities:
     content_root = resolve_content_root(repo_root)
     profiles_root = resolve_profiles_root(repo_root)
 
-    has_news_db = bool(os.getenv("NEWS_DB_DSN"))
-    has_firecrawl = bool(os.getenv("FIRECRAWL_API_KEY"))
+    has_news_db = env_present("NEWS_DB_DSN")
+    has_firecrawl = env_present("FIRECRAWL_API_KEY")
     # Vibe Prospecting is an OAuth MCP connector (plugin/.mcp.json) — it has no API
     # key, so connection state isn't visible to this process's environment. This is
     # a manual flag: set VIBE_PROSPECTING_CONNECTED=true once the connector is
@@ -331,10 +328,10 @@ def probe(repo_root=None) -> Capabilities:
         bool(os.getenv("HERMES_PUBLISH_URL"))
         and os.getenv("HERMES_PUBLISH_ENABLED", "false").lower() == "true"
     )
-    has_telegram = bool(os.getenv("TELEGRAM_BOT_TOKEN"))
-    has_elevenlabs = bool(os.getenv("ELEVENLABS_API_KEY"))
-    has_higgsfield = bool(os.getenv("HIGGSFIELD_API_KEY"))
-    has_gemini = bool(os.getenv("GEMINI_API_KEY"))
+    has_telegram = env_present("TELEGRAM_BOT_TOKEN")
+    has_elevenlabs = env_present("ELEVENLABS_API_KEY")
+    has_higgsfield = env_present("HIGGSFIELD_API_KEY")
+    has_gemini = env_present("GEMINI_API_KEY")
 
     # Mode: VPS if Telegram cockpit is wired up and news DB or publish is present
     mode = "vps" if (has_telegram and (has_news_db or has_publish)) else "local"
@@ -400,31 +397,29 @@ FOUNDER_WORDS: dict[str, tuple[str, str]] = {
         "Image rendering and visual analysis",
         "Settings → Connectors → Add custom connector",
     ),
+    "OpenSEO (DataForSEO)": ("Live SEO/SERP telemetry", "DATAFORSEO_API_KEY"),
 }
 
 
-def _probe_tool(name: str) -> bool:  # noqa: PLR0911 — one early return per connector probe
+_TOOL_ENV_VARS: dict[str, str] = {
+    "RocketReach": "ROCKETREACH_API_KEY",
+    "Firecrawl": "FIRECRAWL_API_KEY",
+    "Saleshandy": "SALESHANDY_API_KEY",
+    "Syften": "SYFTEN_API_KEY",
+    "Google": "GOOGLE_OAUTH_CLIENT_ID",
+    "Telegram Cockpit": "TELEGRAM_BOT_TOKEN",
+    "ElevenLabs": "ELEVENLABS_API_KEY",
+    "Higgsfield": "HIGGSFIELD_API_KEY",
+    "Gemini": "GEMINI_API_KEY",
+    "OpenSEO (DataForSEO)": "DATAFORSEO_API_KEY",
+}
+
+
+def _probe_tool(name: str) -> bool:
     if name == "Vibe Prospecting":
         return os.getenv("VIBE_PROSPECTING_CONNECTED", "false").strip().lower() == "true"
-    if name == "RocketReach":
-        return bool(os.getenv("ROCKETREACH_API_KEY"))
-    if name == "Firecrawl":
-        return bool(os.getenv("FIRECRAWL_API_KEY"))
-    if name == "Saleshandy":
-        return bool(os.getenv("SALESHANDY_API_KEY"))
-    if name == "Syften":
-        return bool(os.getenv("SYFTEN_API_KEY"))
-    if name == "Google":
-        return bool(os.getenv("GOOGLE_OAUTH_CLIENT_ID"))
-    if name == "Telegram Cockpit":
-        return bool(os.getenv("TELEGRAM_BOT_TOKEN"))
-    if name == "ElevenLabs":
-        return bool(os.getenv("ELEVENLABS_API_KEY"))
-    if name == "Higgsfield":
-        return bool(os.getenv("HIGGSFIELD_API_KEY"))
-    if name == "Gemini":
-        return bool(os.getenv("GEMINI_API_KEY"))
-    return False
+    env_var = _TOOL_ENV_VARS.get(name)
+    return env_present(env_var) if env_var else False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -485,11 +480,10 @@ def resolve_effective(
     (i.e. by ``gtm_core/gating.toml``), never by a per-tier ladder written here.
     Before 2026-08-25 this function hardcoded "PIPELINE needs pro, PRODUCTION needs
     pro_plus", which disagreed with the policy file the run path actually enforces
-    (``backend/routers/runs.py`` -> ``resolve_graph_entitlement``,
+    (run admission -> ``resolve_graph_entitlement``,
     ``gtm_core.packs.reachability.entitled_skills_for_profile``) in both directions:
-    it denied a PRO workspace the creator pack's PRODUCTION skills that gating.toml
-    prices at "pro", and it denied a FREE workspace the commercially-free
-    ``airq-scan`` / ``knowledge-refresh`` / ``outcomes-sync``.
+    it denied a workspace PRODUCTION skills that gating.toml priced within its plan, and
+    denied a FREE workspace skills the policy file makes free.
     """
     tier = skill.capability_tier
 

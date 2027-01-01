@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from typing import TypeGuard
 
 from gtm_core import capture_manifest
 from gtm_core.signal_obs import switch
@@ -25,7 +26,7 @@ from gtm_core.signal_obs import switch
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
 
-def valid_run_id(value: object) -> bool:
+def valid_run_id(value: object) -> TypeGuard[str]:
     """True for a run id that is safe as the ``<id>`` in ``manifest-<id>.json``."""
     return isinstance(value, str) and _RUN_ID.fullmatch(value) is not None
 
@@ -73,7 +74,9 @@ def _capture_manifest_gate(cfg, profile: str, run_inputs: Mapping[str, object]):
 
 
 #: One builder per admitted scope: ``(cfg, profile, run_inputs) -> gate``.
-BUILDERS: dict[str, Callable[..., object]] = {"capture_manifest": _capture_manifest_gate}
+BUILDERS: dict[str, Callable[..., capture_manifest.CaptureGate]] = {
+    "capture_manifest": _capture_manifest_gate
+}
 
 
 def build_scope_gate(scope: str, cfg, profile: str, run_inputs: Mapping[str, object] | None):

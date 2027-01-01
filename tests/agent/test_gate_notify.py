@@ -342,6 +342,24 @@ def test_optout_alert_enrolled_address_is_html_escaped(monkeypatch):
     assert "x&lt;b&gt;@y.example" in text and "x<b>@" not in text
 
 
+def test_a_provider_add_whose_local_ledger_write_failed_is_not_reported_as_a_failed_add(
+    monkeypatch,
+):
+    """The provider holds the address. Saying "it did not work ... approval follows" sends the
+    operator to add it again by hand and hides that the local gates do not see it yet."""
+    from agent.dnc_dispatch import DncDispatchOutcome
+
+    outcome = DncDispatchOutcome(
+        ok=True,
+        status="added_ledger_failed",
+        detail="OSError: disk full",
+        added=("jordan@brackenhealth.example",),
+    )
+    text = _alias_text(monkeypatch, outcome, enrolled=None)
+    assert "did not work" not in text and "approval request follows" not in text
+    assert "Do Not Contact list" in text and "ledger" in text and "disk full" in text
+
+
 def test_optout_alert_wording_is_unchanged_when_enrolled_is_the_sender(monkeypatch):
     from agent.dnc_dispatch import DncDispatchOutcome
 

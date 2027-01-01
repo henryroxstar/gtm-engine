@@ -19,6 +19,7 @@ import glob as _glob
 import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import TypeGuard
 
 
 def matching(root: Path, globs: list[str]) -> list[str]:
@@ -37,7 +38,7 @@ def record(root: Path, name_globs: tuple[str, ...]) -> dict:
     return {"name_globs": sorted(name_globs), "names": matching(root, list(name_globs))}
 
 
-def _strings(value) -> bool:
+def _strings(value: object) -> TypeGuard[list[str]]:
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 

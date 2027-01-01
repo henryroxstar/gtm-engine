@@ -14,6 +14,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 _spec = importlib.util.spec_from_file_location("pii_check", ROOT / "tests/lint/pii_check.py")
+assert _spec and _spec.loader
 pii_check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pii_check)
 

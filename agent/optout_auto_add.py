@@ -23,6 +23,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from gtm_core.keyed_hash import short_tag
 from gtm_core.optout_sets import optout_key
 from gtm_core.optout_watch import OptOutMatch, message_sender, message_ts, record_optout_event
 from gtm_core.signals import build_signal
@@ -41,6 +42,7 @@ async def handle_optout(
     escalate: Callable[..., Awaitable[bool]],
     *,
     enrolled: str | None = None,
+    company_live: bool = True,
 ) -> bool:
     """Record and alert one opt-out; True when it is fully handled and needs no gate.
 
@@ -50,21 +52,37 @@ async def handle_optout(
 
     ``enrolled`` (a differing enrolled address, from :func:`record_enrolled_alias`) is only
     NAMED in the alert — it is never added here. Passed on only when set.
+
+    ``company_live=False`` (PRD-075 D29): the company is being deleted or its folder is gone. The add
+    still happens, but the dispatcher records it to the workspace ledger only.
     """
     from agent.dnc_dispatch import enabled as dnc_enabled
+    from agent.sequencer_cfg import active_sequencer
+    from gtm_core.sequencers import resolve_capability
+
+    provider = active_sequencer(cfg, profile)
+    cap = resolve_capability(provider, "dnc_write_add")
 
     alias = {"enrolled": enrolled} if enrolled else {}
-    if not (match.clear and match.email and dnc_enabled()):
+    if not (match.clear and match.email and dnc_enabled() and cap.granted):
         escalated = await escalate(cfg, profile, match, **alias)
-        record_optout_event(ledgers, match, escalated=escalated)
+        extra: dict[str, Any] = {"provider": provider}
+        if match.clear and match.email and dnc_enabled() and not cap.granted:
+            extra["auto_dnc_status"] = "unverified_capability"
+        record_optout_event(ledgers, match, escalated=escalated, **extra)
+        await _record_local_suppression(cfg, profile, ledgers, match.email, company_live)
         return False
-    record_optout_event(ledgers, match, escalated=None)
-    outcome = await _auto_add(cfg, ledgers, match.email)
+    record_optout_event(ledgers, match, escalated=None, provider=provider)
+    outcome = await _auto_add(cfg, ledgers, match.email, company_live)
+    handled = outcome_handled(outcome)
+    if not handled:
+        await _record_local_suppression(cfg, profile, ledgers, match.email, company_live)
     escalated = await escalate(cfg, profile, match, auto_outcome=outcome, **alias)
     ledgers.append_history(
         {
             "event": "optout_auto_add",
             "skill": "optout-watch",
+            "provider": provider,
             "email": match.email,
             "thread_id": match.thread_id,
             "status": outcome.status,
@@ -72,19 +90,65 @@ async def handle_optout(
             "escalated": escalated,
         }
     )
-    return outcome.ok and outcome.status == "added"
+    return handled
 
 
-async def _auto_add(cfg: Any, ledgers: Any, email: str):
+async def _record_local_suppression(
+    cfg: Any, profile: str, ledgers: Any, email: str, company_live: bool = True
+) -> None:
+    """Write a detected opt-out to the company and workspace suppression ledgers immediately."""
+    import asyncio
+
+    from agent.dnc_dispatch import _system_history
+    from agent.dnc_ledger_repair import record_failure
+    from gtm_core import suppression
+
+    addr = optout_key(email)
+    root = getattr(cfg, "content_root", None)
+    if not addr or not profile or root is None:
+        return
+    entries = [
+        suppression.Suppression(email=addr, reason="dnc-optout", note="detected by optout-watch")
+    ]
+    try:
+        await asyncio.to_thread(
+            suppression.record_optouts,
+            profile,
+            root,
+            entries,
+            company_live=company_live,
+            history=None if company_live else _system_history(cfg),
+        )
+    except Exception as exc:  # noqa: BLE001 — local failure records repair row, never aborts sweep
+        detail = f"{type(exc).__name__}: {str(exc)[:160]}"
+        logger.error("optout_auto_add: local suppression write failed: %s", detail)
+        record_failure(cfg, ledgers, [addr], company_live=company_live, error=detail)
+
+
+def outcome_handled(outcome: Any) -> bool:
+    """The provider holds the address. ``added_ledger_failed`` counts: the add succeeded, the
+    ``dnc_added`` row exists (so it is no longer an open candidate), and the alert tells the operator
+    the local ledger needs repair. Calling it unhandled would raise a second approval for an address
+    already on the provider's list."""
+    return bool(outcome.ok and outcome.status in ("added", "added_ledger_failed"))
+
+
+async def _auto_add(cfg: Any, ledgers: Any, email: str, company_live: bool = True):
     """The dispatcher never raises by contract; this catch is for an import-time surprise."""
     from agent.dnc_dispatch import DncDispatchOutcome, dispatch_approved_dnc_add
 
     try:
         return await dispatch_approved_dnc_add(
-            cfg, ledgers, draft={"addresses": [email]}, approved_by=APPROVED_BY
+            cfg,
+            ledgers,
+            draft={"addresses": [email]},
+            approved_by=APPROVED_BY,
+            company_live=company_live,
         )
     except Exception as exc:  # noqa: BLE001 — a failed add falls back to the human gate
-        logger.warning("optout_auto_add: automatic DNC add failed for %s", email, exc_info=True)
+        logger.warning(
+            "optout_auto_add: automatic DNC add failed for %s", short_tag(email), exc_info=True
+        )
         return DncDispatchOutcome(ok=False, status="dnc_add_failed", detail=type(exc).__name__)
 
 

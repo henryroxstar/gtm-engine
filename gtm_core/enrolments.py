@@ -12,12 +12,8 @@ import datetime
 import json
 from pathlib import Path
 
+from .append_only import append
 from .paths import _safe_segment
-
-try:  # pragma: no cover - Windows has no fcntl
-    import fcntl
-except ImportError:  # pragma: no cover
-    fcntl = None  # type: ignore[assignment]
 
 _FIELDS = ("signal_class", "premise_via", "source_id")
 
@@ -75,13 +71,11 @@ def record(content_root: Path, profile: str, draft: dict, *, now: str | None = N
             "email": email,
             "sequence_id": str(draft.get("sequence_id") or ""),
             "cell_id": str(cell),
+            # Which sequencer the person went into. A row written before this field existed reads as Saleshandy.
+            "provider": str(draft.get("provider") or "saleshandy").strip().casefold(),
             **{k: str(given.get(k) or "") for k in _FIELDS},
             "dispatched_at": stamp,
         }
         lines.append(json.dumps(rec, ensure_ascii=False))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        if fcntl is not None:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-        fh.write("\n".join(lines) + "\n")
+    append(path, "\n".join(lines) + "\n", torn="terminate", fsync=False)
     return len(lines)

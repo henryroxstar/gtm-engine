@@ -904,8 +904,10 @@ def test_inverting_the_classifier_breaks_the_routing(monkeypatch):
 
     real = gd._classify_axis
     flip = {"icp": "message", "message": "icp"}
+    # Batch 6.9: patch the submodule where promote_candidates READS the classifier — the
+    # package root only re-exports it.
     monkeypatch.setattr(
-        gd, "_classify_axis", lambda t, **kw: flip.get(real(t, **kw), real(t, **kw))
+        gd.learnings, "_classify_axis", lambda t, **kw: flip.get(real(t, **kw), real(t, **kw))
     )
     line = "\n".join(_remedy_lines(_note("ciso", icp_terms={"ciso"})))
     assert "hook-matrix.md" in line, "the inversion must actually change the routing"
@@ -927,7 +929,7 @@ def test_the_structural_class_changes_what_the_operator_is_told(monkeypatch):
     with_class = _note("cell:base:x")
     assert "(structural)" in with_class
 
-    monkeypatch.setattr(gd, "_STRUCTURAL_PREFIXES", frozenset())
+    monkeypatch.setattr(gd.learnings, "_STRUCTURAL_PREFIXES", frozenset())
     assert gd._classify_axis("cell:base:x") == "unknown"
     without_class = _note("cell:base:x")
     assert "(unknown)" in without_class
@@ -992,7 +994,7 @@ def test_the_mde_comes_from_gtm_core_power(monkeypatch):
         seen.append((n, baseline))
         return 3.2
 
-    monkeypatch.setattr(gd, "detectable_lift", _spy)
+    monkeypatch.setattr(gd.learnings, "detectable_lift", _spy)
     gd.promote_candidates(_summary("ciso", 5, 1))
     assert seen, "the distiller computed an MDE without asking gtm_core.power"
 
@@ -1014,7 +1016,7 @@ def test_forcing_powered_true_breaks_the_watch_test(monkeypatch):
     """§R18 control: if everything is powered, the watch classification is meaningless."""
     import gtm_core.gtm_distill as gd
 
-    monkeypatch.setattr(gd, "detectable_lift", lambda n, b: 1.0)
+    monkeypatch.setattr(gd.learnings, "detectable_lift", lambda n, b: 1.0)
     assert gd.promote_candidates(_summary("ciso", 5, 1))[0]["direction"] != "watch"
 
 

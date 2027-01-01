@@ -98,3 +98,18 @@ def test_an_unknown_trigger_drops_only_the_person():
     assert "a-trigger-from-another-build" not in HOLD_QUESTION
     entry = _suppress("x@brightpath.example", "brightpath.example", "a-trigger-from-another-build")
     assert dec.retires_account(entry) is False
+
+
+def test_the_suppression_lands_under_the_content_root_it_was_given(root, tmp_path, monkeypatch):
+    """``apply`` is handed a content root: the suppression ledger is written under it, never under
+    whatever ``GTM_CONTENT_ROOT`` this process happens to have."""
+    from gtm_core.prospect_paths import suppression_ledger
+
+    elsewhere = tmp_path / "elsewhere"
+    monkeypatch.setenv("GTM_CONTENT_ROOT", str(elsewhere))
+    plan = dec.plan_apply(
+        [_suppress("second@brightpath.example", "brightpath.example", "duplicate-contact")], {}
+    )
+    dec.apply(plan, PROFILE, "2026-09-24", root)
+    assert "second@brightpath.example" in suppression_ledger(PROFILE, root).read_text()
+    assert not elsewhere.exists(), "nothing is written under another content root"

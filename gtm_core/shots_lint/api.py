@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import PurePosixPath
 
 try:
@@ -7,7 +8,7 @@ try:
 except ImportError:  # pragma: no cover — storyboard is withheld in the OSS carve
     globals()["MAX_EDIT_DEPTH"] = 4
 
-    def edit_depths(entries: object) -> dict[str, int]:  # pragma: no cover; type: ignore[misc]
+    def edit_depths(entries: list) -> dict[str, int]:  # pragma: no cover; type: ignore[misc]
         return {}
 
 
@@ -69,6 +70,119 @@ from .timing import (
     _lint_vo_duration_parity,
 )
 from .transition import TRANSITION_MAX_S, _lint_transition
+from .vfx import _lint_vfx
+
+
+def _lint_scaffold(doc: dict, errors: list[str]) -> None:
+    scaffold = doc.get("style_scaffold")
+    if isinstance(scaffold, dict):
+        for key in ("look", "provider_model"):
+            if not str(scaffold.get(key, "")).strip():
+                errors.append(f"style_scaffold.{key} is missing or empty")
+        look = scaffold.get("look", "")
+        if isinstance(look, str) and look:
+            _lint_negation(look, "style_scaffold.look", errors)
+    elif scaffold is not None:
+        errors.append("style_scaffold is not an object")
+
+
+def _lint_forbidden_names(
+    shot: dict, doc: dict, prefix: str, visual: str, forbidden_names, errors: list[str]
+) -> None:
+    combined = f"{shot.get('prompt', '')} {visual} {shot.get('motion_prompt', '')}"
+    binds = shot.get("identity_bindings") or doc.get("identity_bindings") or {}
+    has_id = isinstance(binds, dict) and ("soul_id" in binds or "avatar_id" in binds)
+    for name in forbidden_names:
+        if name and not has_id and re.search(rf"\b{re.escape(name)}\b", combined, re.I):
+            errors.append(
+                f"{prefix} prompt names forbidden reference entity {name!r} without an approved identity binding handle"
+            )
+
+
+def _lint_one_shot(
+    shot,
+    i,
+    doc,
+    errors,
+    warnings,
+    *,
+    live_action,
+    voice_grade,
+    voice_id,
+    vo_source,
+    known_elements,
+    forbidden_names,
+    depth_by_path,
+    disclosed,
+) -> float:
+    prefix = f"shot[{i}]"
+    if not isinstance(shot, dict):
+        errors.append(f"{prefix} is not an object")
+        return 0.0
+
+    camera = str(shot.get("camera", "") or "")
+    visual = str(shot.get("visual", "") or "")
+    if not camera.strip():
+        errors.append(f"{prefix} missing required field `camera`")
+    if not visual.strip():
+        errors.append(f"{prefix} missing required field `visual`")
+
+    if forbidden_names:
+        _lint_forbidden_names(shot, doc, prefix, visual, forbidden_names, errors)
+
+    shot_duration = 0.0
+    duration = shot.get("duration_s")
+    if not isinstance(duration, (int, float)) or duration <= 0:
+        errors.append(f"{prefix} duration_s must be a number > 0")
+    else:
+        shot_duration = float(duration)
+        if duration > _MAX_CONFIRMED_CEILING_S:
+            warnings.append(
+                f"{prefix} duration_s={duration} exceeds every confirmed provider "
+                f"ceiling ({_MAX_CONFIRMED_CEILING_S}s — provider-duration-ceilings.md); "
+                "the provider will clamp it and desync this file's stated timing"
+            )
+
+    role = shot.get("role", "presenter")
+    if role not in _VALID_ROLES:
+        errors.append(f"{prefix} role {role!r} is not one of {sorted(_VALID_ROLES)}")
+
+    if camera.strip():
+        _lint_camera(camera, prefix, errors, warnings)
+
+    _lint_motion_prompt(shot, prefix, errors, warnings)
+    _lint_vo_duration_parity(shot, prefix, errors, warnings)
+    _lint_speech_cue(shot, prefix, errors)
+    _lint_no_in_frame_text(shot, prefix, errors)
+    _lint_cross_shot_reference(shot, prefix, warnings)
+    _lint_expression(shot, prefix, errors, warnings)
+    _lint_end_frame_role(shot, prefix, errors)
+    _lint_elements_exist(shot, prefix, warnings, known=known_elements)
+    _lint_capture_fields_mode(shot, prefix, errors, live_action=live_action)
+    _lint_lockoff_for_composites(shot, prefix, warnings, live_action=live_action)
+    _lint_keyframe_motion_prompt(shot, prefix, warnings)
+    _lint_reference_edit_depth(shot, prefix, warnings, depth_by_path=depth_by_path)
+    _lint_presenter_engine(shot, prefix, errors, disclosed=disclosed, live_action=live_action)
+    _lint_audio_bed(shot, prefix, errors)
+    _lint_overlay(shot, prefix, errors, warnings)
+    _lint_transition(shot, prefix, errors, first=i == 1)
+    _lint_vfx(shot, prefix, errors, warnings, live_action=live_action)
+    _lint_screen_ui(shot, prefix, errors)
+    # Both voice rules govern a SYNTHESISED voice: one refuses an instant clone, the other
+    # refuses a spoken line nothing will say. On this lane the operator is the voice — there
+    # is no clone to grade and no TTS to be missing — so applying them would refuse every
+    # valid live-action script on a profile with no clone, which is most of them.
+    if not live_action:
+        if voice_grade is not None:
+            _lint_voice_grade(shot, prefix, errors, voice_grade=voice_grade)
+        if voice_id is not None:
+            _lint_spoken_has_a_voice(shot, prefix, errors, voice_id=voice_id, vo_source=vo_source)
+
+    for field_name in _NEGATION_SCANNED_SHOT_FIELDS:
+        value = shot.get(field_name)
+        if isinstance(value, str) and value:
+            _lint_negation(value, f"{prefix}.{field_name}", errors)
+    return shot_duration
 
 
 def lint_shotlist(
@@ -79,6 +193,7 @@ def lint_shotlist(
     disclosure_line: str | None = None,
     storyboard: dict | None = None,
     known_elements: set[str] | None = None,
+    forbidden_names: list[str] | tuple[str, ...] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Return ``(errors, warnings)`` for a parsed shot-list document.
 
@@ -113,20 +228,17 @@ def lint_shotlist(
     if not isinstance(doc, dict):
         return (["shot list is not a JSON object"], warnings)
 
+    if "departures" in doc:
+        warnings.append(
+            "top-level `departures` in shot list ignored; brand departures are only granted via "
+            "an admitted style-override.json"
+        )
+
     for key in ("source_item", "total_duration_s", "style_scaffold", "shots"):
         if key not in doc:
             errors.append(f"missing required top-level field `{key}`")
 
-    scaffold = doc.get("style_scaffold")
-    if isinstance(scaffold, dict):
-        for key in ("look", "provider_model"):
-            if not str(scaffold.get(key, "")).strip():
-                errors.append(f"style_scaffold.{key} is missing or empty")
-        look = scaffold.get("look", "")
-        if isinstance(look, str) and look:
-            _lint_negation(look, "style_scaffold.look", errors)
-    elif scaffold is not None:
-        errors.append("style_scaffold is not an object")
+    _lint_scaffold(doc, errors)
 
     # A shot list may DECLARE that the finished render will carry the tenant's synthetic-media
     # disclosure line. What it buys here is that the presenter engine resolves before any spend
@@ -167,70 +279,21 @@ def lint_shotlist(
 
     duration_total = 0.0
     for i, shot in enumerate(shots, 1):
-        prefix = f"shot[{i}]"
-        if not isinstance(shot, dict):
-            errors.append(f"{prefix} is not an object")
-            continue
-
-        camera = str(shot.get("camera", "") or "")
-        visual = str(shot.get("visual", "") or "")
-        if not camera.strip():
-            errors.append(f"{prefix} missing required field `camera`")
-        if not visual.strip():
-            errors.append(f"{prefix} missing required field `visual`")
-
-        duration = shot.get("duration_s")
-        if not isinstance(duration, (int, float)) or duration <= 0:
-            errors.append(f"{prefix} duration_s must be a number > 0")
-        else:
-            duration_total += float(duration)
-            if duration > _MAX_CONFIRMED_CEILING_S:
-                warnings.append(
-                    f"{prefix} duration_s={duration} exceeds every confirmed provider "
-                    f"ceiling ({_MAX_CONFIRMED_CEILING_S}s — provider-duration-ceilings.md); "
-                    "the provider will clamp it and desync this file's stated timing"
-                )
-
-        role = shot.get("role", "presenter")
-        if role not in _VALID_ROLES:
-            errors.append(f"{prefix} role {role!r} is not one of {sorted(_VALID_ROLES)}")
-
-        if camera.strip():
-            _lint_camera(camera, prefix, errors, warnings)
-
-        _lint_motion_prompt(shot, prefix, errors, warnings)
-        _lint_vo_duration_parity(shot, prefix, errors, warnings)
-        _lint_speech_cue(shot, prefix, errors)
-        _lint_no_in_frame_text(shot, prefix, errors)
-        _lint_cross_shot_reference(shot, prefix, warnings)
-        _lint_expression(shot, prefix, errors, warnings)
-        _lint_end_frame_role(shot, prefix, errors)
-        _lint_elements_exist(shot, prefix, warnings, known=known_elements)
-        _lint_capture_fields_mode(shot, prefix, errors, live_action=live_action)
-        _lint_lockoff_for_composites(shot, prefix, warnings, live_action=live_action)
-        _lint_keyframe_motion_prompt(shot, prefix, warnings)
-        _lint_reference_edit_depth(shot, prefix, warnings, depth_by_path=depth_by_path)
-        _lint_presenter_engine(shot, prefix, errors, disclosed=disclosed, live_action=live_action)
-        _lint_audio_bed(shot, prefix, errors)
-        _lint_overlay(shot, prefix, errors, warnings)
-        _lint_transition(shot, prefix, errors, first=i == 1)
-        _lint_screen_ui(shot, prefix, errors)
-        # Both voice rules govern a SYNTHESISED voice: one refuses an instant clone, the other
-        # refuses a spoken line nothing will say. On this lane the operator is the voice — there
-        # is no clone to grade and no TTS to be missing — so applying them would refuse every
-        # valid live-action script on a profile with no clone, which is most of them.
-        if not live_action:
-            if voice_grade is not None:
-                _lint_voice_grade(shot, prefix, errors, voice_grade=voice_grade)
-            if voice_id is not None:
-                _lint_spoken_has_a_voice(
-                    shot, prefix, errors, voice_id=voice_id, vo_source=vo_source
-                )
-
-        for field_name in _NEGATION_SCANNED_SHOT_FIELDS:
-            value = shot.get(field_name)
-            if isinstance(value, str) and value:
-                _lint_negation(value, f"{prefix}.{field_name}", errors)
+        duration_total += _lint_one_shot(
+            shot,
+            i,
+            doc,
+            errors,
+            warnings,
+            live_action=live_action,
+            voice_grade=voice_grade,
+            voice_id=voice_id,
+            vo_source=vo_source,
+            known_elements=known_elements,
+            forbidden_names=forbidden_names,
+            depth_by_path=depth_by_path,
+            disclosed=disclosed,
+        )
 
     _lint_shot_mix(shots, errors, warnings, live_action=live_action)
     _lint_caption(shots, errors, warnings)
@@ -312,15 +375,25 @@ def active_rules() -> list[dict[str, str]]:
     import ast
     import inspect
 
-    tree = ast.parse(inspect.getsource(lint_shotlist))
-    names = sorted(
-        {
+    # PI-R4.1: the per-shot rules now run inside the _lint_one_shot dispatcher that lint_shotlist
+    # calls, so follow that local dispatcher too — otherwise the registry would drop every per-shot
+    # rule. The registry publishes the IMPORTED rule helpers (each rule module owns its rules);
+    # _lint_* functions defined locally here (_lint_one_shot, _lint_scaffold, _lint_forbidden_names)
+    # are dispatchers/wrappers around inline logic, not plan-time rules, so they do not publish.
+    found: set[str] = set()
+    for fn in (lint_shotlist, _lint_one_shot):
+        tree = ast.parse(inspect.getsource(fn))
+        found |= {
             node.func.id
             for node in ast.walk(tree)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and node.func.id.startswith("_lint_")
         }
+    names = sorted(
+        n
+        for n in found
+        if (rule := globals().get(n)) is not None and getattr(rule, "__module__", None) != __name__
     )
 
     rules = []

@@ -36,13 +36,19 @@ from . import knowledge_meta as km
 #   resolve_knowledge <topic>                — the CLI form (arg may or may not carry an extension)
 #   knowledge/<dir>/...                       — a DIRECTORY reference ("read every file under
 #                                               knowledge/guidance/") — credits the whole subtree
-_KNOWLEDGE_PATH = re.compile(r"knowledge/([A-Za-z0-9][A-Za-z0-9_/-]*)\.(?:md|txt)\b")
+_KNOWLEDGE_PATH = re.compile(r"knowledge/([A-Za-z0-9][A-Za-z0-9_/-]*)\.(?:md|txt|toml)\b")
 _RESOLVE = re.compile(r"resolve_knowledge(?:\.py)?\s+([A-Za-z0-9][A-Za-z0-9_/.-]*)")
 _KNOWLEDGE_DIR = re.compile(r"knowledge/([a-z0-9-]+)/")
 _TOPIC_OK = re.compile(r"^[a-z0-9][a-z0-9_/-]*$")
 
 #: A directory reference is recorded as the pseudo-topic ``"<dir>/*"`` in a skill's topic set.
 _DIR_SUFFIX = "/*"
+
+#: Optional profile-specific knowledge topics that skills legitimately read when present, without
+#: requiring a placeholder copy inside ``profiles/_template/knowledge/`` (PRD-111 PD-R6).
+OPTIONAL_PROFILE_TOPICS: frozenset[str] = frozenset(
+    {"strategic-accounts", "commercial/pricing", "funnel-yields"}
+)
 
 
 def _repo_root() -> Path:
@@ -64,7 +70,7 @@ def usage_doc_path(repo_root: Path | None = None) -> Path:
 def _normalize(raw: str) -> str | None:
     """A raw capture → a canonical topic key (extension stripped), or None if it's a placeholder."""
     topic = raw.strip()
-    for ext in (".md", ".txt"):
+    for ext in (".md", ".txt", ".toml"):
         if topic.endswith(ext):
             topic = topic[: -len(ext)]
     return topic if _TOPIC_OK.match(topic) else None
@@ -133,7 +139,9 @@ def render(skills_root: Path, template_knowledge_dir: Path) -> str:
     referenced_exact = {t for t in referenced if not t.endswith(_DIR_SUFFIX)}
     baseline = template_managed_topics(template_knowledge_dir)
     orphans = [t for t in baseline if t not in referenced]
-    dangling = sorted(referenced_exact - _provided_stems(template_knowledge_dir))
+    dangling = sorted(
+        referenced_exact - _provided_stems(template_knowledge_dir) - OPTIONAL_PROFILE_TOPICS
+    )
     no_dep = sorted(s for s, topics in scan.items() if not topics)
 
     lines = [
@@ -245,7 +253,7 @@ def _provided_stems(knowledge_dir: Path) -> set[str]:
     if not knowledge_dir.is_dir():
         return stems
     for f in knowledge_dir.rglob("*"):
-        if not f.is_file() or f.suffix not in (".md", ".txt"):
+        if not f.is_file() or f.suffix not in (".md", ".txt", ".toml"):
             continue
         rel = f.relative_to(knowledge_dir).as_posix()
         parts = rel.split("/")

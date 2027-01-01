@@ -366,3 +366,26 @@ def test_the_gate_is_stricter_than_the_status_pages_open_scope(tmp_path: Path) -
     manifests = _load_manifests(PROFILE, tmp_path)
     assert [m["status"] in OPEN_STATUSES for m in manifests] == [False]
     assert campaign_gate(PROFILE, tmp_path).blocks_apply is True
+
+
+def test_by_product_roster_export_is_guarded(tmp_path: Path) -> None:
+    """A second product's roster export is a campaign's record exactly like a top-level one: a
+    manifest that names it keeps it, and its unnamed sibling is archived."""
+    folder = tmp_path / PROFILE / "prospects" / "by-product" / "beta-ledger"
+    folder.mkdir(parents=True)
+    roster = folder / "prospects-20260801-hubspot.csv"
+    other = folder / "prospects-20260715-hubspot.csv"
+    for path in (roster, other):
+        path.write_text("email\njules.marsh@tailspinhealth.example\n", encoding="utf-8")
+        stamp = NOW.timestamp() - 10 * 86400
+        os.utime(path, (stamp, stamp))
+    _campaign(
+        tmp_path,
+        "spring-outbound",
+        'status = "closed"\nroster_globs = ["by-product/beta-ledger/prospects-20260801-*.csv"]',
+    )
+
+    res = sweep_stale_pii(PROFILE, apply=True, force=True, content_root=tmp_path, now=NOW)
+
+    assert roster.exists() and not other.exists()
+    assert [(p, "spring-outbound" in why) for p, why in res.guarded] == [(roster, True)]

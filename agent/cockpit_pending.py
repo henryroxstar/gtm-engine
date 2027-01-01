@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from agent.cockpit_state import (
+from agent.cockpit_io import (
     _STR_MAP,
     NOTICE_CORRUPT_PENDING,
     NOTICE_FOREIGN_PENDING,

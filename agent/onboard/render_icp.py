@@ -60,13 +60,10 @@ def _render_icp_md(icp: dict, settings: dict | None = None) -> str:
 
 {personas_text}
 
-## Scoring & gates  *(the `prospect` skill reads this)*
+## Scoring & gates
 
-> Starting rubric below — tuned defaults derived from your ICP that you can adjust. The generic
-> scoring **machinery** (order of ops, heat axis, Tier-A ordering, per-run distribution, default
-> thresholds) lives in `plugin/skills/prospect/references/gates-and-scoring.md`; the **criteria
-> below are yours** and override any example shown there. If the rubric grows large, move it to
-> its own `knowledge/buyer-intent-signals.md` and link it here.
+> This is how companies are checked and ranked for you. It starts from what you told us about who you
+> sell to. The **criteria below are yours**: change any of them.
 
 **Segments:** {segments}. **Publish ≥ 6; Tier-A ≥ 12 of 18.**
 
@@ -75,13 +72,13 @@ def _render_icp_md(icp: dict, settings: dict | None = None) -> str:
 **Gate B — Disqualifiers (fail ALL to survive):** wrong stage or setting, no reachable champion,
 a hard constraint you cannot meet.
 
-**Gate C — Firmographic floor:** company size {size} · HQ or material ops in a PROFILE `target_market`.
+**Gate C — Firmographic floor:** company size {size} · HQ or material ops in one of your markets.
 
 **Rubric (out of 18):** fit-to-persona (6) · buying-signal strength (6) · reachability (3) ·
 recency of trigger (3) — adjust the weights once you know which signals actually predict a buy.
-The "why now" trigger list that feeds the recency axis lives in [`buyer-journey.md`](buyer-journey.md) §A.
+The "why now" trigger list that feeds the recency axis is in your buyer journey, section A.
 
-**Heat (topic-intent, after the rubric):** intent topics live in `market-scan-config.md`; +2 either
+**Heat (topic-intent, after the rubric):** the topics are in what to watch in your market; +2 either
 feed / +1 both, capped at 18. No feed connected → heat = 0; Tier-A is fit + 🆕 new-in-role + 🔥 recency.
 """
 
@@ -115,6 +112,70 @@ def _render_competitors_md(competitors: list) -> str:
     return f"# Competitive Landscape\n\n{body}\n"
 
 
+def _competitor_tier(bucket: str) -> str:
+    """Map the draft's free-text bucket onto a ``competitors.toml`` tier.
+
+    Only an explicitly direct bucket becomes ``direct``, because that tier is the competitor
+    gate's one hard stop (``gtm_core.competitor_index.DIRECT_TIER``); every other tier is a
+    warning a person can reframe. No bucket stays ``unknown`` rather than being guessed.
+    """
+    import re
+
+    b = bucket.strip().lower()
+    if not b:
+        return "unknown"
+    # The word "direct", not the substring: "Indirect alternatives" must stay a warning, and so
+    # must categories that merely start with the word ("Direct mail tools", "Direct sales").
+    if re.search(r"\bdirect\b(?!\s+(mail|sales|marketing|selling))", b):
+        return "direct"
+    if any(word in b for word in ("diy", "yourself", "status", "manual", "in-house")):
+        return "status-quo"
+    return "adjacent"
+
+
+def _render_competitors_toml(competitors: list, today: str) -> str:
+    """The machine-readable registry, from the same draft list as ``competitors.md``.
+
+    Every skill and gate that checks an account against the company's competitors reads this
+    file, not the Markdown. It used to come from the ``_template`` skeleton, so every new tenant
+    was checked against two fictional rivals. An empty draft yields an empty registry: no
+    placeholder ever stands in for a competitor nobody named. Model text is untrusted (§R5), so
+    every string is emitted as an escaped TOML basic string with control characters removed.
+    """
+    import json
+    import re
+
+    def q(value: object) -> str:
+        # A lone surrogate in model output would make the UTF-8 write fail; replace it instead.
+        text = str(value).encode("utf-8", "replace").decode("utf-8")
+        return json.dumps(re.sub(r"[\x00-\x1f\x7f]", "", text).strip(), ensure_ascii=False)
+
+    lines = [
+        "schema = 1",
+        f"reviewed = {q(today)}",
+        "",
+        "# Drafted once at onboarding from your website (and rivals a buyer would weigh), not",
+        "# checked against the competitors' own sites. Later edits in the Competitors card change",
+        "# your competitors page, not this list: edit this list directly to change what the competitor",
+        "# check reads. No web addresses yet, so accounts are matched by competitor name only.",
+    ]
+    for c in competitors:
+        name = (c.get("name") or "").strip()
+        if not name:
+            continue
+        lines += [
+            "",
+            "[[competitor]]",
+            f"name = {q(name)}",
+            f"tier = {q(_competitor_tier(c.get('bucket') or ''))}",
+            f"first_seen = {q(today)}",
+            f"last_reviewed = {q(today)}",
+            'status = "active"',
+            f"note = {q(c.get('differentiator') or '')}",
+        ]
+    return "\n".join(lines) + "\n"
+
+
 def _render_pillars_md(pillars: list) -> str:
     items = "\n".join(f"- {p}" for p in pillars)
     return f"# Content Pillars\n\n{items}\n"
@@ -144,10 +205,9 @@ def _render_buyer_journey_md(icp: dict, buyer_journey: dict | None) -> str:
 def _render_buyer_journey_full(icp: dict, bj: dict) -> str:
     parts: list[str] = [
         "# Buyer Journey, Triggers & Objections\n",
-        "> Derived by profile-onboard from your personas and the industry context in your source.\n"
+        "> Worked out from your personas and the industry context in your source.\n"
         "> This is **inferred** reasoning, not site-stated fact — review the ⚠️ items in section D\n"
-        "> before you rely on it. Persona pains/goals live in "
-        "[`icp-personas.md`](icp-personas.md); this file is the connective tissue between them.\n",
+        "> before you rely on it. What each buyer wants is described under who you sell to.\n",
     ]
 
     triggers = bj.get("triggers", [])
@@ -213,8 +273,8 @@ def _render_buyer_journey_skeleton(icp: dict) -> str:
         goals = ", ".join(p.get("goals", [])) or "_none captured_"
         persona_blocks.append(
             f"### {p['title']}\n"
-            f"- **Pains (from icp-personas.md):** {pains}\n"
-            f"- **Goals (from icp-personas.md):** {goals}\n"
+            f"- **Pains (from who you sell to):** {pains}\n"
+            f"- **Goals (from who you sell to):** {goals}\n"
             "- **Why-now triggers:** _What events make this persona buy now? "
             "(funding, hiring wave, new-in-role, regulation, peer adoption, an RFP.)_\n"
             "- **Journey stages & objections:** _The questions they ask and the objections they "
@@ -227,8 +287,7 @@ def _render_buyer_journey_skeleton(icp: dict) -> str:
         "# Buyer Journey, Triggers & Objections\n\n"
         "> Skeleton built from your personas. The pains and goals below are real (from your draft),\n"
         "> but the triggers, journey stages, and objections are things only your sales team knows —\n"
-        "> so this is a fill-in template, not a guess. Persona cards: "
-        "[`icp-personas.md`](icp-personas.md).\n\n"
+        "> so this is for you to fill in, not a guess.\n\n"
         "## A. Per-persona — why-now, journey, objections\n\n"
         f"{personas_text}\n"
         '## B. Confirm with your sales team (the "ask", not the "research")\n\n'

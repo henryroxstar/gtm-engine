@@ -3,12 +3,27 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
 _RGBA_COLOR_RE = re.compile(
     r"^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*(?:,\s*(?:0(?:\.\d+)?|1(?:\.0+)?|\.\d+)\s*)?\)$"
 )
+
+
+def _section(value: object) -> dict[str, object]:
+    """Return a TOML table as a string-keyed mapping, or ``{}`` when absent/not a table."""
+    if isinstance(value, dict):
+        return value
+    return {}
+
+
+def _list_section(value: object) -> list[object]:
+    """Return a TOML array as a list, or ``[]`` when absent/not an array."""
+    if isinstance(value, list):
+        return value
+    return []
 
 
 def _clean_hex(val: Any, default: str) -> str:
@@ -55,7 +70,7 @@ def _css_font_token(name: str) -> str:
 
 def _format_font_stack(
     primary_face: str,
-    stack: list[str],
+    stack: Sequence[object],
     default_tail: list[str],
     *,
     lower_first: bool = False,
@@ -99,10 +114,10 @@ def render_tokens_css(kit: dict[str, Any], *, width: int = 1080, height: int = 1
         resolve_motion,
     )
 
-    pal = kit.get("palette") if isinstance(kit.get("palette"), dict) else {}
-    status = pal.get("status") if isinstance(pal.get("status"), dict) else {}
-    families = pal.get("families") if isinstance(pal.get("families"), dict) else {}
-    typo = kit.get("typography") if isinstance(kit.get("typography"), dict) else {}
+    pal = _section(kit.get("palette"))
+    status = _section(pal.get("status"))
+    families = _section(pal.get("families"))
+    typo = _section(kit.get("typography"))
     motion = resolve_motion(kit)
     layout = resolve_layout(kit)
 
@@ -124,13 +139,13 @@ def render_tokens_css(kit: dict[str, Any], *, width: int = 1080, height: int = 1
     computed_toa = contrasting_text_color(accent)
     text_on_accent = _clean_hex(pal.get("text_on_accent"), computed_toa)
 
-    teal_fam = families.get("teal") if isinstance(families.get("teal"), dict) else {}
+    teal_fam = _section(families.get("teal"))
     ice = _clean_hex(teal_fam.get("highlight"), secondary)
 
-    orange_fam = families.get("orange") if isinstance(families.get("orange"), dict) else {}
-    green_fam = families.get("green") if isinstance(families.get("green"), dict) else {}
-    purple_fam = families.get("purple") if isinstance(families.get("purple"), dict) else {}
-    pink_fam = families.get("pink") if isinstance(families.get("pink"), dict) else {}
+    orange_fam = _section(families.get("orange"))
+    green_fam = _section(families.get("green"))
+    purple_fam = _section(families.get("purple"))
+    pink_fam = _section(families.get("pink"))
 
     product_lines: list[str] = []
     if orange_fam.get("primary"):
@@ -154,7 +169,7 @@ def render_tokens_css(kit: dict[str, Any], *, width: int = 1080, height: int = 1
         ]
     )
 
-    ds = kit.get("design_system") if isinstance(kit.get("design_system"), dict) else {}
+    ds = _section(kit.get("design_system"))
     panel_style = str(ds.get("panel_style") or "").strip().lower()
     elevation_panel = (
         "none" if panel_style == "glass-hairline" else "0 12px 32px rgba(0, 0, 0, 0.28)"
@@ -181,8 +196,8 @@ def render_tokens_css(kit: dict[str, Any], *, width: int = 1080, height: int = 1
     ink_light = _clean_hex(pal.get("ink_light"), "#000000")
     rule_light = _clean_hex(pal.get("rule_light"), "#e2e5ea")
 
-    fb_stack = typo.get("fallback_stack") if isinstance(typo.get("fallback_stack"), list) else []
-    mono_stack = typo.get("mono_stack") if isinstance(typo.get("mono_stack"), list) else []
+    fb_stack = _list_section(typo.get("fallback_stack"))
+    mono_stack = _list_section(typo.get("mono_stack"))
     display_font = _format_font_stack(
         str(typo.get("display") or typo.get("headline") or "Inter"),
         fb_stack,

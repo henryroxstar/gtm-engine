@@ -17,4 +17,6 @@ SKILL = GTMSkill(
     description=(
         'Scan news and discovery items, cluster stories by content pillars, rank angles, and generate dated digests and candidate hooks. Trigger when the user says "run content radar", "what\'s trending for content", "scan the news for content", "what should we post about", "content radar", or "refresh the radar".'
     ),
+    local_visibility="pack_stage",
+    recommended_role="brain_radar",
 )

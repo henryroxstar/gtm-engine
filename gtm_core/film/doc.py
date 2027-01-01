@@ -51,10 +51,12 @@ def shot_list(
     emphasis = film.captions.get("emphasis") or []
     shots = []
     for n, shot in enumerate(film.shots, start=1):
+        if shot["id"] not in by:
+            continue
         p = by[shot["id"]]
         entry = copy.deepcopy(shot.get("meta", {}))
         entry.update({"id": shot["id"], "n": n, "duration_s": p["dur"]})
-        entry.setdefault("role", _DEFAULT_ROLE[p["kind"]])
+        entry.setdefault("role", _DEFAULT_ROLE.get(p["kind"], "screen"))
         entry["file"] = shot_file(film, shot, p["kind"], overlaid=overlaid)
         if segs.get(shot["id"]):
             entry["caption_segments"] = segs[shot["id"]]
@@ -67,13 +69,13 @@ def shot_list(
     lines = [
         {
             "line": spoken_text(shot),
-            "voice_onset_s": by[shot["id"]]["line_onset"],
-            "len_s": by[shot["id"]]["line_len"],
+            "voice_onset_s": by[shot["id"]].get("line_onset", 0.0),
+            "len_s": by[shot["id"]].get("line_len", 0.0),
             "file": os.path.relpath(film.out / "voice" / f"{shot['id']}.wav", repo_root),
-            "lead_in_s": film.timing["lead_s"],
+            "lead_in_s": film.timing.get("lead_s", 0.0),
         }
         for shot in film.shots
-        if by[shot["id"]]["line_onset"] is not None
+        if shot["id"] in by and by[shot["id"]].get("line_onset") is not None
     ]
     doc = copy.deepcopy(film.data.get("shot_list", {}))
     doc.update({"total_duration_s": plan["total_s"], "narration": {"lines": lines}, "shots": shots})
@@ -85,6 +87,8 @@ def cue_sheet(film: Film, plan: dict[str, Any]) -> dict[str, Any]:
     by = {p["id"]: p for p in plan["shots"]}
     cues = []
     for c in film.data.get("sfx", []):
+        if c.get("shot") not in by:
+            continue
         p = by[c["shot"]]
         if "word" in c:
             words = len(spoken_text(film.shot(c["shot"])).split())
@@ -153,6 +157,7 @@ def sync_script_md(md: str, film: Film, plan: dict[str, Any]) -> str:
     if not m:
         md = md.rstrip() + "\n\n## Beats\n"
         m = re.search(r"^## Beats\s*$", md, re.MULTILINE)
+    assert m is not None  # the appended "## Beats" header always matches on its own line
     nxt = re.search(r"^## ", md[m.end() :], re.MULTILINE)
     end = m.end() + nxt.start() if nxt else len(md)
     md = md[: m.end()] + "\n\n" + beats + "\n\n" + md[end:]

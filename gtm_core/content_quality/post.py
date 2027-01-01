@@ -96,7 +96,7 @@ def _text_post_check(
     checks["hook_quality_advisory"] = has_concrete_anchor and has_zero_context
     if not checks["hook_quality_advisory"]:
         warnings.append(
-            "hook lacks a concrete anchor or is not self-contained (see docs/hook-craft.md)"
+            "hook lacks a concrete anchor or is not self-contained (see docs/playbooks/hook-craft.md)"
         )
 
     proceed = not blocking
@@ -156,6 +156,88 @@ def _find_video_manifests(content_root: Path, profile: str, item_id: str) -> dic
     return out
 
 
+def _read_render_identity(render_path, checks, blocking) -> tuple[set, bool]:
+    # Read identity_used directly from the raw JSON rather than through load_render()/
+    # RenderManifest — that dataclass is the STRICT shape a future write_render_manifest()
+    # caller would produce, but no render-<ratio>.json shipped in this repo has ever gone
+    # through that writer (they are hand-authored by the video-render skill's prose
+    # instructions, per that module's own docstring) — confirmed 2026-08-17 to be missing
+    # required fields (slug, asset_path) and using different key names (local_path instead
+    # of asset_path) even after tolerating extra keys. A strict parse here would make this
+    # check unreachable for every real asset, exactly as the id-matching bug in
+    # _find_video_manifests did. identity_used is the one field this function actually
+    # needs, so read it directly and tolerate everything else about the file's shape.
+    if render_path is not None:
+        try:
+            render_data = json.loads(render_path.read_text(encoding="utf-8"))
+            raw_identity = render_data.get("identity_used")
+            if isinstance(raw_identity, list):
+                identity_used = {str(v) for v in raw_identity}
+                checks["render_manifest_valid"] = True
+            else:
+                identity_used = set()
+                checks["render_manifest_valid"] = False
+                blocking.append(
+                    "render manifest invalid: identity_used missing or not a list "
+                    f"(got {type(raw_identity).__name__ if raw_identity is not None else 'absent'})"
+                )
+        except (OSError, json.JSONDecodeError) as exc:
+            identity_used = set()
+            checks["render_manifest_valid"] = False
+            blocking.append(f"render manifest invalid: {exc}")
+        render_exists = True
+    else:
+        identity_used = set()
+        checks["render_manifest_valid"] = None
+        render_exists = False
+    return identity_used, render_exists
+
+
+def _check_caption_safe_area(captions, ratio, checks, blocking) -> None:
+    screens = captions.get("screens", []) if isinstance(captions, dict) else []
+    if ratio in SAFE_AREAS and isinstance(captions, dict):
+        area = SAFE_AREAS[ratio]
+        frame = captions.get("frame")
+        if isinstance(frame, (list, tuple)) and len(frame) == 2:
+            frame_w, frame_h = int(frame[0]), int(frame[1])
+            x0 = round(area.left * frame_w)
+            x1 = frame_w - round(area.right * frame_w)
+            y0 = round(area.top * frame_h)
+            y1 = frame_h - round(area.bottom * frame_h)
+            violations = 0
+            for screen in screens:
+                box = screen.get("box", {})
+                if not isinstance(box, dict):
+                    continue
+                sx, sy = int(box.get("x", 0)), int(box.get("y", 0))
+                sw, sh = int(box.get("w", 0)), int(box.get("h", 0))
+                if sx < x0 or sx + sw > x1 or sy < y0 or sy + sh > y1:
+                    violations += 1
+            checks["captions_inside_safe_area"] = violations == 0
+            if violations:
+                blocking.append(f"{violations} caption screen(s) outside safe area")
+
+
+def _check_video_lint(asset_path, ratio, captions, checks, blocking, warnings) -> None:
+    checks["video_lint_v1_v4_pass"] = None
+    if asset_path is not None:
+        # _video_post_check refuses outright when the video tier is absent, so the import
+        # fallbacks (None) never reach this call.
+        assert video_probe is not None and evaluate is not None
+        try:
+            p = video_probe(asset_path)
+            findings = evaluate(p, ratio=ratio, manifest=captions)
+            errors = [f for f in findings if f.severity == ERROR]
+            checks["video_lint_v1_v4_pass"] = not errors
+            if errors:
+                for finding in errors:
+                    blocking.append(f"video lint {finding.tier}/{finding.rule}: {finding.excerpt}")
+        except Exception as exc:
+            blocking.append(f"video lint could not run: {exc}")
+    else:
+        warnings.append("video asset file not found — skipping V1-V4 lint")
+
+
 def _video_post_check(
     item: dict,
     facts: dict,
@@ -191,39 +273,7 @@ def _video_post_check(
         checks["finish_manifest_valid"] = False
         return {"proceed": False, "blocking": blocking, "warnings": warnings, "checks": checks}
 
-    # Read identity_used directly from the raw JSON rather than through load_render()/
-    # RenderManifest — that dataclass is the STRICT shape a future write_render_manifest()
-    # caller would produce, but no render-<ratio>.json shipped in this repo has ever gone
-    # through that writer (they are hand-authored by the video-render skill's prose
-    # instructions, per that module's own docstring) — confirmed 2026-08-17 to be missing
-    # required fields (slug, asset_path) and using different key names (local_path instead
-    # of asset_path) even after tolerating extra keys. A strict parse here would make this
-    # check unreachable for every real asset, exactly as the id-matching bug in
-    # _find_video_manifests did. identity_used is the one field this function actually
-    # needs, so read it directly and tolerate everything else about the file's shape.
-    if render_path is not None:
-        try:
-            render_data = json.loads(render_path.read_text(encoding="utf-8"))
-            raw_identity = render_data.get("identity_used")
-            if isinstance(raw_identity, list):
-                identity_used = {str(v) for v in raw_identity}
-                checks["render_manifest_valid"] = True
-            else:
-                identity_used = set()
-                checks["render_manifest_valid"] = False
-                blocking.append(
-                    "render manifest invalid: identity_used missing or not a list "
-                    f"(got {type(raw_identity).__name__ if raw_identity is not None else 'absent'})"
-                )
-        except (OSError, json.JSONDecodeError) as exc:
-            identity_used = set()
-            checks["render_manifest_valid"] = False
-            blocking.append(f"render manifest invalid: {exc}")
-        render_exists = True
-    else:
-        identity_used = set()
-        checks["render_manifest_valid"] = None
-        render_exists = False
+    identity_used, render_exists = _read_render_identity(render_path, checks, blocking)
 
     # Synthetic if any identity token is present (soul/element/voice/generated).
     synthetic = bool(identity_used)
@@ -242,31 +292,10 @@ def _video_post_check(
 
     # Caption / safe area and loudness from finish manifest.
     captions = finish.captions or {}
-    screens = captions.get("screens", []) if isinstance(captions, dict) else []
     ratio = _RATIO_SLUG_TO_COLON.get(finish.ratio, finish.ratio)
     checks["captions_inside_safe_area"] = None
     checks["loudness_target_met"] = None
-    if ratio in SAFE_AREAS and isinstance(captions, dict):
-        area = SAFE_AREAS[ratio]
-        frame = captions.get("frame")
-        if isinstance(frame, (list, tuple)) and len(frame) == 2:
-            frame_w, frame_h = int(frame[0]), int(frame[1])
-            x0 = round(area.left * frame_w)
-            x1 = frame_w - round(area.right * frame_w)
-            y0 = round(area.top * frame_h)
-            y1 = frame_h - round(area.bottom * frame_h)
-            violations = 0
-            for screen in screens:
-                box = screen.get("box", {})
-                if not isinstance(box, dict):
-                    continue
-                sx, sy = int(box.get("x", 0)), int(box.get("y", 0))
-                sw, sh = int(box.get("w", 0)), int(box.get("h", 0))
-                if sx < x0 or sx + sw > x1 or sy < y0 or sy + sh > y1:
-                    violations += 1
-            checks["captions_inside_safe_area"] = violations == 0
-            if violations:
-                blocking.append(f"{violations} caption screen(s) outside safe area")
+    _check_caption_safe_area(captions, ratio, checks, blocking)
 
     census = dict(finish.census) if finish.census else {}
     loudness_ok = bool(census.get("loudnorm", False)) or bool(census.get("loudness", False))
@@ -275,20 +304,7 @@ def _video_post_check(
         blocking.append("loudness target not recorded in finish census")
 
     # Video lint V1–V4.
-    checks["video_lint_v1_v4_pass"] = None
-    if asset_path is not None:
-        try:
-            p = video_probe(asset_path)
-            findings = evaluate(p, ratio=ratio, manifest=captions)
-            errors = [f for f in findings if f.severity == ERROR]
-            checks["video_lint_v1_v4_pass"] = not errors
-            if errors:
-                for finding in errors:
-                    blocking.append(f"video lint {finding.tier}/{finding.rule}: {finding.excerpt}")
-        except Exception as exc:
-            blocking.append(f"video lint could not run: {exc}")
-    else:
-        warnings.append("video asset file not found — skipping V1-V4 lint")
+    _check_video_lint(asset_path, ratio, captions, checks, blocking, warnings)
 
     # Predictor band recorded.
     checks["predictor_band_recorded"] = score_path is not None

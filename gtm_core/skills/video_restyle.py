@@ -15,9 +15,10 @@ from .base import GTMSkill
 SKILL = GTMSkill(
     name="video-restyle",
     capability_tier=Tier.PRODUCTION,
-    version="0.1.0",
+    version="0.1.1",
     phase="11",
     description=(
         'Restyle stage of the restyle-shorts video lane (routed via video-router): applies trained brand styles, palettes, and visual presets to real footage using Higgsfield Shorts Studio. Trigger when the user says "run restyle stage", "apply brand look to footage", or as the restyle stage of the video pack.'
     ),
+    local_visibility="pack_stage",
 )

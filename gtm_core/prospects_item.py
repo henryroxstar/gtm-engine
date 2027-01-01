@@ -217,6 +217,7 @@ def _number(raw: dict, field: str, where: str) -> int | float | str:
     value = raw.get(field)
     if is_blank(value):
         return ""
+    assert value is not None  # is_blank just refused None
     try:
         if isinstance(value, bool):
             raise ValueError
@@ -350,7 +351,7 @@ def normalise_item(raw: Any, row: int = 1) -> dict[str, Any]:
     item["heat"] = _heat(raw, where)
     item["intent_feeds"] = _feeds(raw, where)
     item["new_in_role"] = _flag(raw, "new_in_role", where)
-    if not item["tier"] and item["score"] != "":
+    if not item["tier"] and isinstance(item["score"], (int, float)):
         item["tier"] = "A" if item["score"] >= 8 else "B"
     _refuse(item)
 

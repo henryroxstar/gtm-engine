@@ -19,7 +19,7 @@ SKILL = GTMSkill(
     version="0.2.0",
     phase="1",
     description=(
-        'Classify and triage inbound replies by intent and priority, drafting response artifacts for human review behind Gate 3. Trigger when the user says "triage my replies", "check inbound", "who replied", "draft replies to these responses", or "what came back from outreach".'
+        'Classify inbound replies by intent and priority, drafting response artifacts behind Gate 3. Trigger when the user says "triage my replies", "check inbound", "who replied".'
     ),
     fallback_note="Without a connected inbox (`inbound_source: manual`, or the provider MCP not "
     "connected), the skill cannot pull replies automatically — ask the operator to paste the reply "

@@ -71,6 +71,23 @@ class Capability:
     ui_path: str | None
     granted: bool
     reason: str
+    #: True when the row carries ``max_age_days`` and its ``verified_on`` is older than that. A stale row
+    #: keeps the vendor FACT (``granted``) but can no longer be trusted to still READ BACK, so
+    #: ``readable_via_api`` is lowered to False and the preflight ladder falls to attestation — never PASS.
+    stale: bool = False
+
+
+def _today() -> datetime.date:
+    """Today's date; a seam so tests do not depend on the calendar."""
+    return datetime.date.today()
+
+
+def _is_stale(cap_table: dict) -> bool:
+    max_age = cap_table.get("max_age_days")
+    if max_age is None:
+        return False
+    verified = datetime.date.fromisoformat(str(cap_table["verified_on"]))
+    return (_today() - verified).days > max_age
 
 
 def _grants(value: object) -> bool:
@@ -120,6 +137,11 @@ def _validate_capability_row(provider: str, name: str, table: dict) -> None:
         datetime.date.fromisoformat(str(verified_on))
     except ValueError as exc:
         raise ValueError(f"{label}: 'verified_on' is not an ISO date: {verified_on!r}") from exc
+    max_age = table.get("max_age_days")
+    if max_age is not None and (
+        isinstance(max_age, bool) or not isinstance(max_age, int) or max_age < 1
+    ):
+        raise ValueError(f"{label}: 'max_age_days' must be a positive integer, got {max_age!r}")
     for key, value in table.items():
         if isinstance(value, str) and _SECRET_SHAPE.search(value):
             raise ValueError(
@@ -183,17 +205,23 @@ def _resolve_from_registry(registry: dict, provider: str, name: str) -> Capabili
         if granted
         else f"refused: registry supported={supported!r} (only the literal boolean true grants)"
     )
+    stale = _is_stale(cap_table)
+    readable = cap_table.get("readable_via_api")
+    if stale and readable is True:
+        readable = False
+        reason += f" — but the row is older than its max_age_days ({cap_table['max_age_days']}): attestation only"
     return Capability(
         provider=provider,
         name=name,
         supported=supported,
-        readable_via_api=cap_table.get("readable_via_api"),
+        readable_via_api=readable,
         settable_via_api=cap_table.get("settable_via_api"),
         source=cap_table.get("source"),
         verified_on=cap_table.get("verified_on"),
         ui_path=cap_table.get("ui_path"),
         granted=granted,
         reason=reason,
+        stale=stale,
     )
 
 

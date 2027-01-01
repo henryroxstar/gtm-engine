@@ -15,9 +15,15 @@ import re
 import subprocess
 import sys
 
-import outreach
 import pytest
-from outreach import ALL_RULE_IDS, RULE_CATALOGUE, RULES_VERSION, UNCATALOGUED_RULES
+
+from gtm_core.linters import outreach
+from gtm_core.linters.outreach import (
+    ALL_RULE_IDS,
+    RULE_CATALOGUE,
+    RULES_VERSION,
+    UNCATALOGUED_RULES,
+)
 
 PKG = pathlib.Path(outreach.__file__).parent
 REPO = PKG.parents[2]
@@ -35,7 +41,12 @@ def _emitted_rule_ids() -> set[str]:
     violation, and counting them would inflate the set with names that are not rules.
     """
     out: set[str] = set()
-    sources = [*sorted(PKG.glob("*.py")), REPO / "gtm_core" / "merge_hygiene" / "api.py"]
+    # PI-R4.1 Batch 6.10a: rules_render.py became a package; rglob covers its submodules
+    # (and any later split) so the inventory still reads every rule the gate can raise.
+    sources = [
+        *sorted(f for f in PKG.rglob("*.py") if "__pycache__" not in f.parts),
+        REPO / "gtm_core" / "merge_hygiene" / "api.py",
+    ]
     for path in sources:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call):
@@ -245,11 +256,12 @@ def test_persona_and_seat_have_exactly_one_implementation():
 def test_the_package_is_importable_under_exactly_one_name():
     """Two spellings of one package are two packages (2026-09-24 review, finding 12).
 
-    Every consumer reaches this package through the ``sys.path`` prologue and ``from outreach
-    import ...`` — ``gtm_core/cells.py``, ``rule_baseline.py``, ``build_eval_sheet.py``,
-    ``hook_coverage/config.py``, ``tests/injection/``. One file used ``from tests.linter.outreach
-    import ...`` instead. There is no ``__init__.py`` under ``tests/``, so BOTH resolve, into two
-    ``sys.modules`` entries with their own ``RULES_VERSION``, ``_SEAT_RULES`` and ``HEDGE_CUES``.
+    Since PI-R4.2 (2026-11-22) every consumer imports ``gtm_core.linters.outreach`` — the
+    package's canonical home. The retired spellings (``tests.linter.outreach`` and bare
+    ``outreach`` through a ``sys.path`` prologue) each resolved to their own ``sys.modules``
+    entry with its own ``RULES_VERSION``, ``_SEAT_RULES`` and ``HEDGE_CUES``; the package's
+    aliasing now folds bare ``outreach`` onto the canonical object, and this scan keeps the
+    retired spellings from creeping back.
 
     ``test_persona_and_seat_have_exactly_one_implementation`` cannot see this: it compares
     ``config.seat_of is outreach.seat_of``, which stays true while a second copy exists under
@@ -260,15 +272,16 @@ def test_the_package_is_importable_under_exactly_one_name():
 
     # Only real import statements, so a docstring or comment naming the hazard — this one, for
     # a start — is not itself a finding. Scoped to the names the merge owns: `outreach` and the
-    # two modules it replaced, all three of which ARE reached bare through the prologue and so
-    # CAN fork. `tests.linter.content_linter` has the same shape and is deliberately not covered
-    # here — it is a pre-existing sibling with its own consumers, and widening this guard onto
-    # it would fail two files this change has no business rewriting. Reported, not swept in.
+    # two modules it replaced. `content_linter` has the same shape and is deliberately not covered
+    # here — it is a sibling with its own consumers, and widening this guard onto it would fail
+    # files this change has no business rewriting. Reported, not swept in.
     owned = "outreach|outreach_pack_linter|merge_render_linter"
     spelling = re.compile(
         rf"^\s*(?:import\s+tests\.linter\.(?:{owned})\b"
         rf"|from\s+tests\.linter\s+import\b.*\b(?:{owned})\b"
-        rf"|from\s+tests\.linter\.(?:{owned})(?:\.\w+)?\s+import\b)"
+        rf"|from\s+tests\.linter\.(?:{owned})(?:\.\w+)?\s+import\b"
+        rf"|import\s+(?:{owned})\b"
+        rf"|from\s+(?:{owned})(?:\.\w+)?\s+import\b)"
     )
     hits = []
     for root in ("tests", "gtm_core", "agent", "backend", "scripts", "cockpit"):
@@ -282,18 +295,20 @@ def test_the_package_is_importable_under_exactly_one_name():
                 if spelling.match(line):
                     hits.append(f"{path.relative_to(REPO)}:{i}: {line.strip()}")
     assert not hits, (
-        "import the package as `outreach` after the sys.path prologue; these spellings fork it "
+        "import the package as `gtm_core.linters.outreach`; these retired spellings fork it "
         "into a second module object:\n" + "\n".join(hits)
     )
-    # §R18: the matcher can discriminate. The first two are the two spellings that actually
-    # shipped; the third is the correct one and must NOT match, or the guard is a ban on
-    # importing the package at all.
+    # §R18: the matcher can discriminate. The first four are the spellings that actually
+    # shipped before the relocation; the canonical one must NOT match, or the guard is a ban
+    # on importing the package at all.
     assert spelling.match("from tests.linter.outreach import seat_of")
     assert spelling.match("import tests.linter.outreach")
     assert spelling.match("from tests.linter import outreach")
     # The spelling that actually shipped before the merge, on the module `outreach` replaced.
     assert spelling.match("from tests.linter.outreach_pack_linter import (")
-    assert not spelling.match("from outreach import seat_of")
+    assert spelling.match("from outreach import seat_of")
+    assert spelling.match("import outreach")
+    assert not spelling.match("from gtm_core.linters.outreach import seat_of")
     assert not spelling.match("from .model import Violation")
     # ...and the sibling this guard deliberately leaves alone stays unflagged, so the exclusion
     # above is a property of the code and not a sentence in a comment.
@@ -312,17 +327,21 @@ def test_the_second_spelling_really_does_fork_a_module():
     import importlib
     import sys
 
-    direct = importlib.import_module("outreach_pack_linter")
-    before = set(sys.modules)
+    sys.path.insert(0, str(PKG.parent))
     try:
-        forked = importlib.import_module("tests.linter.outreach_pack_linter")
-        assert forked is not direct, (
-            "the two spellings resolved to ONE module — the hazard this guards is gone, so "
-            "delete the guard rather than leaving a check that cannot fail"
-        )
+        direct = importlib.import_module("outreach_pack_linter")
+        before = set(sys.modules)
+        try:
+            forked = importlib.import_module("gtm_core.linters.outreach_pack_linter")
+            assert forked is not direct, (
+                "the two spellings resolved to ONE module — the hazard this guards is gone, so "
+                "delete the guard rather than leaving a check that cannot fail"
+            )
+        finally:
+            for name in sorted(set(sys.modules) - before, reverse=True):
+                del sys.modules[name]
     finally:
-        for name in sorted(set(sys.modules) - before, reverse=True):
-            del sys.modules[name]
+        sys.path.remove(str(PKG.parent))
 
 
 def test_the_cli_refuses_without_a_mode():
@@ -445,7 +464,7 @@ def test_the_same_pack_without_a_profile_is_silent_on_the_registry(tmp_path):
 def test_both_modes_still_accept_a_profile(tmp_path):
     """The flag exists on `render` too, and neither mode's parser may lose it in a later
     flat-parser refactor — which is exactly how `pack` came to be missing it."""
-    from outreach.cli import build_parser
+    from gtm_core.linters.outreach.cli import build_parser
 
     ap = build_parser()
     assert ap.parse_args(["pack", "x.md", "--profile", "p"]).profile == "p"
@@ -478,7 +497,8 @@ def test_selftest_loads_the_tenant_ban_file():
     """
     if not (REPO / "scripts" / "oss-export.sh").is_file():
         pytest.skip("public cut: no tenant profile, so no tenant ban file to load")
-    from outreach import cli
+    from gtm_core.linters.outreach import cli
+    from gtm_core.linters.outreach.cli import selftests as cli_selftest
 
     bans = cli._tenant_ban_phrases()
     assert bans, "no profile ban file was read — the selftest would pass on an empty set"
@@ -495,10 +515,10 @@ def test_selftest_loads_the_tenant_ban_file():
     assert planted_pack != cli._GOOD, "the plant did not apply — the control was reworded"
     original = cli._GOOD
     try:
-        cli._GOOD = planted_pack
+        cli_selftest._GOOD = planted_pack
         assert cli._selftest_pack() == 1, "a retired phrase in the pack control did not go red"
     finally:
-        cli._GOOD = original
+        cli_selftest._GOOD = original
 
     planted_spec = cli._GOOD_SPEC.replace(
         "and you may have part of this.", "and my read is you have part of this."
@@ -506,11 +526,11 @@ def test_selftest_loads_the_tenant_ban_file():
     assert planted_spec != cli._GOOD_SPEC, "the plant did not apply — the control was reworded"
     original_spec = cli._GOOD_SPEC
     try:
-        cli._GOOD_SPEC = planted_spec
+        cli_selftest._GOOD_SPEC = planted_spec
         with pytest.raises(AssertionError, match="banned-word"):
             cli._selftest_render()
     finally:
-        cli._GOOD_SPEC = original_spec
+        cli_selftest._GOOD_SPEC = original_spec
 
 
 def test_the_positive_controls_are_registry_derived():
@@ -522,10 +542,9 @@ def test_the_positive_controls_are_registry_derived():
     What is pinned is that the control a reader copies is the DERIVED shape, not the pre-registry
     one where "where did this sentence come from" had no answer.
     """
-    from outreach import cli
-    from outreach.rules_derivation import SLOT_IDS
-
     from gtm_core.hook_coverage.declared import declaration_surface
+    from gtm_core.linters.outreach import cli
+    from gtm_core.linters.outreach.rules_derivation import SLOT_IDS
 
     for name, text in (("_GOOD", cli._GOOD), ("_GOOD_SPEC", cli._GOOD_SPEC)):
         surface = declaration_surface(text)
@@ -630,7 +649,7 @@ def _probe(first: str, second: str, *, repo: pathlib.Path | None = None) -> list
     script = _FORK_PROBE.format(
         real=str(REPO),
         repo=str(root),
-        linter=str(root / "tests" / "linter"),
+        linter=str(root / "gtm_core" / "linters"),
         first=first,
         second=second,
     )
@@ -643,11 +662,11 @@ def _probe(first: str, second: str, *, repo: pathlib.Path | None = None) -> list
 
 @pytest.mark.parametrize(
     ("first", "second"),
-    [("outreach", "tests.linter.outreach"), ("tests.linter.outreach", "outreach")],
+    [("outreach", "gtm_core.linters.outreach"), ("gtm_core.linters.outreach", "outreach")],
 )
 def test_both_spellings_are_one_module_in_either_import_order(first, second):
-    """`tests/` has no `__init__.py`, so both names resolve — and without the aliasing in
-    `outreach/__init__.py` each builds its own object, with its own `RULES_VERSION`,
+    """Bare `outreach` resolves with `gtm_core/linters` on the path — and without the aliasing
+    in `outreach/__init__.py` each spelling builds its own object, with its own `RULES_VERSION`,
     `_SEAT_RULES` and vocabulary cache. Which one a consumer got would then depend on import
     ORDER, which under pytest means test order.
     """
@@ -664,16 +683,22 @@ def test_the_probe_reports_a_fork_when_the_aliasing_is_removed(tmp_path):
     """
     import shutil
 
-    linter = tmp_path / "tests" / "linter"
-    linter.parent.mkdir()
-    shutil.copytree(PKG.parent, linter, ignore=shutil.ignore_patterns("__pycache__"))
-    init = linter / "outreach" / "__init__.py"
+    # The whole gtm_core tree: the canonical spelling resolves through the copied package, and
+    # the gate's submodules import their gtm_core siblings — a partial copy would fail for a
+    # reason that has nothing to do with the aliasing.
+    shutil.copytree(
+        REPO / "gtm_core", tmp_path / "gtm_core", ignore=shutil.ignore_patterns("__pycache__")
+    )
+    init = tmp_path / "gtm_core" / "linters" / "outreach" / "__init__.py"
     text = init.read_text(encoding="utf-8")
     patched = text.replace("sys.modules.setdefault(", "dict().setdefault(")
     assert patched != text, "the aliasing call moved — this control no longer removes it"
     init.write_text(patched, encoding="utf-8")
 
-    assert _probe("outreach", "tests.linter.outreach", repo=tmp_path) == ["FORKED", "SUBFORKED"], (
+    assert _probe("outreach", "gtm_core.linters.outreach", repo=tmp_path) == [
+        "FORKED",
+        "SUBFORKED",
+    ], (
         "removing the aliasing did not fork the package — so the aliasing is not what makes "
         "the contract above true"
     )
@@ -686,7 +711,7 @@ def test_the_register_constants_mirror_the_tenant_voice_rules():
     copies of one list drift; this fails the moment they do, naming the side that moved."""
     import tomllib
 
-    from outreach.text import ARCHETYPES, JARGON_TERMS, STARTUP_MAX_WORDS
+    from gtm_core.linters.outreach.text import ARCHETYPES, JARGON_TERMS, STARTUP_MAX_WORDS
 
     # Whichever tenant profile carries the jargon table: the check is about the two copies of the list, not
     # about a tenant, so no tenant is named here.

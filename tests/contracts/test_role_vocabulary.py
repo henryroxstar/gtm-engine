@@ -24,7 +24,6 @@ assertion discriminate (``docs/RULES.md`` §R18).
 from __future__ import annotations
 
 import ast
-import sys
 from pathlib import Path
 
 import pytest
@@ -256,7 +255,7 @@ def test_a_customised_profile_has_no_unmapped_personas(profile: str) -> None:
 def test_there_is_exactly_one_seat_resolver() -> None:
     """``seat_of`` / ``persona_of`` must be DEFINED in exactly one module.
 
-    The import-from-``tests/linter`` dance in ``gtm_core.cells`` and
+    The linter import in ``gtm_core.cells`` and
     ``gtm_core.hook_coverage.config`` is deliberate and load-bearing: two implementations
     of "which seat is this person" would drift, and the drift would be invisible — the page
     would report cells the gate never checked. Moving the DATA to tenant files must not
@@ -289,8 +288,7 @@ def test_the_linter_defaults_are_the_module_defaults() -> None:
     A copy would let the two drift the moment one is edited, which is the failure this
     whole module exists to remove — one layer down.
     """
-    sys.path.insert(0, str(REPO / "tests" / "linter"))
-    import outreach as linter  # noqa: PLC0415
+    from gtm_core.linters import outreach as linter  # noqa: PLC0415
 
     assert linter._PERSONA_RULES is DEFAULT_VOCABULARY.persona_rules
     assert linter._SEAT_RULES is DEFAULT_VOCABULARY.seat_rules

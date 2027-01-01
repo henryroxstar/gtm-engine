@@ -26,6 +26,7 @@ import json
 import sys
 import tomllib
 from dataclasses import asdict, dataclass, field
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -98,6 +99,85 @@ def is_price_key(key: str) -> bool:
 def price_keys(data: dict) -> dict[str, Decimal]:
     """Every monthly price in the pack, as dotted key -> amount."""
     return {k: v for k, v in _numeric_leaves(data).items() if is_price_key(k)}
+
+
+def is_pricing_topic(topic: str) -> bool:
+    """True for a knowledge topic relpath that names a pricing pack (company-wide or per product)."""
+    return tuple(topic.replace("\\", "/").split("/")[-2:]) == PRICING_RELPATH[1:]
+
+
+def _nonempty_str(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _iso_date_str(value: object) -> bool:
+    # A string, not a TOML date: an unquoted ``as_of = 2026-01-31`` parses as datetime.date.
+    if not isinstance(value, str):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def pricing_problems(data: dict) -> list[str]:
+    """Every way ``data`` departs from the pricing-pack shape this module reads; ``[]`` = well-formed.
+
+    The shape (told to authors in ``plugin/skills/profile-deepen/references/research-waves.md``):
+    ``[meta]`` with non-empty ``source`` and ``currency`` and ``as_of`` as a quoted ISO date; at least
+    one monthly price key, none negative; every ``[tiers.<id>]`` carrying ``price_month`` or
+    ``price_month_from``; every open question its own ``[open_questions.<id>]`` table with non-empty
+    ``question``, ``evidence`` and ``status``; any ``partner.revenue_share.*_sourced`` a fraction in
+    (0, 1]. A pack that fails here would be read wrongly or raise in a quote, so the staging and
+    promote gates refuse it rather than let it reach ``profiles/``."""
+    problems: list[str] = []
+    meta = data.get("meta")
+    if not isinstance(meta, dict):
+        problems.append("missing [meta] table")
+    else:
+        for key in ("source", "currency"):
+            if not _nonempty_str(meta.get(key)):
+                problems.append(f"[meta].{key} must be a non-empty string")
+        if not _iso_date_str(meta.get("as_of")):
+            problems.append('[meta].as_of must be a quoted ISO date, e.g. as_of = "2026-01-31"')
+    prices = price_keys(data)
+    if not prices:
+        problems.append(
+            "no monthly price key (price_month, price_month_from, floor_month, addons.*)"
+        )
+    problems += [f"{key} is negative ({amount})" for key, amount in prices.items() if amount < 0]
+    tiers = data.get("tiers", {})
+    if not isinstance(tiers, dict):
+        problems.append("[tiers] must be a table of [tiers.<id>] tables")
+    else:
+        for tier, spec in tiers.items():
+            if not isinstance(spec, dict) or not (
+                "price_month" in spec or "price_month_from" in spec
+            ):
+                problems.append(f"[tiers.{tier}] needs price_month or price_month_from")
+    questions = data.get("open_questions", {})
+    if not isinstance(questions, dict):
+        problems.append("[open_questions] must be a table of [open_questions.<id>] tables")
+    else:
+        for qid, q in questions.items():
+            if not isinstance(q, dict):
+                problems.append(
+                    f"open_questions.{qid} must be a [open_questions.{qid}] table with "
+                    "question, evidence and status, not a bare value"
+                )
+                continue
+            missing = [k for k in ("question", "evidence", "status") if not _nonempty_str(q.get(k))]
+            if missing:
+                problems.append(f"[open_questions.{qid}] lacks {', '.join(missing)}")
+    partner = data.get("partner", {})
+    share = partner.get("revenue_share", {}) if isinstance(partner, dict) else {}
+    for key, val in share.items() if isinstance(share, dict) else ():
+        if key.endswith("_sourced") and not (
+            isinstance(val, int | float) and not isinstance(val, bool) and 0 < val <= 1
+        ):
+            problems.append(f"partner.revenue_share.{key} must be a fraction in (0, 1]")
+    return problems
 
 
 def _require_positive_int(value: int, label: str) -> None:

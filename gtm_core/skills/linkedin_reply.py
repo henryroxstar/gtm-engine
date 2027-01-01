@@ -15,6 +15,6 @@ SKILL = GTMSkill(
     version="0.7.2",
     phase="3C",
     description=(
-        'Draft value-first public comments and soft-sell connection notes to target LinkedIn posts in the brand voice. Trigger when the user says "reply to this LinkedIn post", "comment on this post", "draft a soft-sell reply", or "respond to this post / screenshot".'
+        'Draft value-first public comments and soft-sell connection notes for LinkedIn posts in brand voice. Trigger when the user says "reply to this LinkedIn post", "comment on this post".'
     ),
 )

@@ -1,11 +1,9 @@
 ---
 name: diagram-design
 description: >-
-  Create publication-grade, on-brand architectural SVGs, flowcharts, MEDDPICC scorecards,
-  quadrant matrices, and HTML diagram companions from Mermaid, Excalidraw, or concept specs
-  using native editorial rendering. Trigger when the user says "design diagram", "render
-  architecture diagram", "generate SVG schematic", "convert mermaid to SVG", or "make diagram
-  for [topic]".
+  Create architectural SVGs, flowcharts, and HTML companions from Mermaid, Excalidraw, or
+  specs. Trigger when the user says "design diagram", "render architecture diagram", "convert
+  mermaid to SVG".
 metadata:
   version: "0.1.0"
   phase: "3D"

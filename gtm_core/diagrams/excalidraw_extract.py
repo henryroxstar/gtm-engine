@@ -653,7 +653,7 @@ def to_json(path: Path, scene: Scene) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("file", help=".excalidraw / .excalidraw.json scene")
     parser.add_argument("--json", action="store_true", help="emit the full IR as JSON")
     parser.add_argument(

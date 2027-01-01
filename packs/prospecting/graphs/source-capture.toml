@@ -27,6 +27,7 @@ egress_scope = "capture_manifest"
 [[nodes]]
 id = "capture"
 model_role = "brain_plan"
+mcp_servers = ["firecrawl"]
 prompt = """Capture the source pages named by this run's capture manifest. Nothing else is in scope.
 
 1. Read the manifest file whose absolute path is given at the end of this prompt (the capture manifest run id there is not the pack run id). It is the only file you may read. It lists the exact URLs, the pinned scrape options and the page cap.

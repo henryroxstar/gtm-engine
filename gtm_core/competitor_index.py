@@ -46,6 +46,7 @@ from __future__ import annotations
 import logging
 import re
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -54,6 +55,7 @@ from .paths import _safe_segment, resolve_profiles_root
 from .prospects_consolidate import org_token
 
 __all__ = [
+    "COMPETITOR_TIERS",
     "DIRECT_TIER",
     "CompetitorEntry",
     "CompetitorHit",
@@ -209,9 +211,17 @@ _COMPETITORS_FILE = "competitors.toml"
 #: The one tier that is a hard stop. ``competitors.toml``'s own header defines it as
 #: "products that overlap the core wedge" — there is no framing that rescues a cold
 #: pitch to a company selling the thing you are selling, so this is not a judgement
-#: the gate defers to a human. Every other tier (``adjacent``, ``nhi-native``,
-#: ``si-channel``) genuinely can be reframed, and stays a WARN.
+#: the gate defers to a human. Every other tier in :data:`COMPETITOR_TIERS` genuinely can be
+#: reframed, and stays a WARN.
 DIRECT_TIER = "direct"
+
+#: Every tier a ``competitors.toml`` row may carry: the one home of the list. Onboarding writes
+#: ``unknown`` (no bucket given) and ``status-quo`` (the do-it-yourself default), so they belong
+#: here beside the hand-curated ones. The strict registry reader (:mod:`gtm_core.voc.registry`)
+#: refuses anything else, so a misspelt tier is caught; this module's own read stays tolerant.
+COMPETITOR_TIERS = frozenset(
+    {DIRECT_TIER, "nhi-native", "adjacent", "si-channel", "standards-body", "unknown", "status-quo"}
+)
 
 #: ``match`` values an entry may carry. ``domain`` (the default) is the exact registrable domain;
 #: ``stem`` also indexes the first label before the public suffix, for a competitor that operates
@@ -401,7 +411,7 @@ def load_competitors(profile: str, profiles_root: Path | None = None) -> dict[st
 def competitor_lookup(
     company: str,
     company_domain: str,
-    competitors: dict[str, CompetitorHit],
+    competitors: Mapping[str, CompetitorHit],
     *,
     email: str = "",
 ) -> tuple[CompetitorHit, str] | None:

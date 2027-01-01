@@ -144,7 +144,7 @@ Three rules make this credible rather than promotional:
    brochure. Opening on "not us — this is your layer" is what makes the rest believable.
 2. **Exclude what isn't technical** if the operator asks — but say so explicitly on the page, rather
    than silently dropping it.
-3. **Tag every capability claim** SHIPPED / CONDITIONAL / ROADMAP against `docs/product-accuracy.md`.
+3. **Tag every capability claim** SHIPPED / CONDITIONAL / ROADMAP against `docs/playbooks/product-accuracy.md`.
    Never state a preview or coming-soon capability as live. Name the version and beta status.
 
 Then find the **sharpest join**: the specific place where their framework *specifies in detail*

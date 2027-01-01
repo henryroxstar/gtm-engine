@@ -16,4 +16,5 @@ variant = "call-prep"
 id = "prep"
 model_role = "brain_plan"
 skill = "call-prep"
+mcp_servers = ["firecrawl", "news", "web_extract"]
 prompt = "Run the call-prep skill for the active profile against the account and meeting named in this run. Write the brief to the account's own folder under the profile's content root (content/<profile>/accounts/<account-slug>/), never the repo root."

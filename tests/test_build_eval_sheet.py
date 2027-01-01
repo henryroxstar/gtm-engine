@@ -119,7 +119,7 @@ def test_all_live_rows_consults_the_ledger_not_just_the_csv_column(profile_fixtu
     ``suppression`` column (proven by the sibling test above) is not enough; the ledger
     itself must be consulted."""
     from gtm_core.prospect_paths import suppression_ledger
-    from gtm_core.suppression import Suppression, append
+    from gtm_core.suppression import Suppression, record
 
     # chris3@cascade3.example is a normal, non-suppressed row in the fixture CSV — confirm
     # that first, so the exclusion below is provably the ledger's doing and not a fixture
@@ -128,7 +128,7 @@ def test_all_live_rows_consults_the_ledger_not_just_the_csv_column(profile_fixtu
     assert any(r["email"] == "chris3@cascade3.example" for r in before)
 
     ledger_path = suppression_ledger("demo", profile_fixture)
-    append(
+    record(
         ledger_path,
         [
             Suppression(
@@ -476,12 +476,8 @@ def test_no_recipe_names_a_rule_no_gate_can_raise():
     copy gate's own inventory (`outreach.ALL_RULE_IDS`), and the research-record gate, whose
     ids live in `gtm_core.signal_record` and are named by `RESEARCH_RECORD_RULES` — pinned
     below by a control that makes `check_record` actually emit each one."""
-    import sys
-
-    sys.path.insert(0, str(REPO / "tests" / "linter"))
-    from outreach import ALL_RULE_IDS
-
     from gtm_core.build_eval_sheet import RESEARCH_RECORD_RULES
+    from gtm_core.linters.outreach import ALL_RULE_IDS
 
     known = set(ALL_RULE_IDS) | set(RESEARCH_RECORD_RULES)
     orphans = sorted({r["rule"] for r in INJECTION_RECIPES} - known)
@@ -654,18 +650,14 @@ def test_slot_attribution_is_declared_invisible_because_a_slot_never_renders(pro
     byte-identical either way, which is exactly why no labeling sheet can carry the defect
     and why a recipe for it would be a mutation that no-ops. Declared, so the rule lands in
     `not-human-visible` (never a delete candidate) instead of `no-control` (unknown)."""
-    import sys
-
-    sys.path.insert(0, str(REPO / "tests" / "linter"))
-    from outreach.parse import parse_spec as _parse
-    from outreach.parse import render as _render
-    from outreach.rules_derivation import lint_slot_attribution
-
     from gtm_core.build_eval_sheet import (
         INJECTION_RECIPES,
         STRUCTURALLY_INVISIBLE_RULES,
         build_injected_golden_rows,
     )
+    from gtm_core.linters.outreach.parse import parse_spec as _parse
+    from gtm_core.linters.outreach.parse import render as _render
+    from gtm_core.linters.outreach.rules_derivation import lint_slot_attribution
     from gtm_core.messaging.registry import Angle
 
     angle = Angle(

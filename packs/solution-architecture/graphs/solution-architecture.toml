@@ -25,15 +25,14 @@
 # used to encode structurally (price only after scope is confirmed) now lives as prose in
 # PRESALES.md instead of as a graph edge.
 #
-# Known, unresolved debt: `gateway-runbook` is product-bound (grounded in a specific product's
-# reference architecture) yet is a mandatory node here, in a pack any tenant may activate. Tenant
-# pack overrides are monotone-stricter-only (CLAUDE.md), so a tenant has no way to opt this node
-# out; there is no fix in this graph for that today.
+# `implementation-runbook` is a mandatory node here and is product-agnostic: the product's own rules live
+# in its `references/runbook-spine.md`, and a product without one gets a generic runbook. (It used to be
+# the product-bound `gateway-runbook`, which a tenant could not opt out of.)
 #
 # No external gate — this pack produces documents, it doesn't publish or send anything. All seven
 # skills derive `free` + `oss = "public"`, so the graph's effective min_entitlement is unchanged
 # at `free` and the pack stays stub-free in the OSS carve (verified with gtm_core.gating, not
-# assumed: a node above `free` reprices the whole graph and an `oss = "private"` one would make it
+# assumed: a node above `free` raises the whole graph's floor and an `oss = "private"` one would make it
 # stub-bearing, which then needs a [carve].stub_bearing_graphs declaration AND the pinned roster).
 
 pack = "solution-architecture"
@@ -43,6 +42,7 @@ variant = "solution-architecture"
 id = "discovery"
 model_role = "brain_plan"
 skill = "solution-discovery"
+mcp_servers = ["firecrawl", "web_extract"]
 prompt = "Run the solution-discovery skill for the active account/engagement."
 
 [[nodes]]
@@ -50,6 +50,7 @@ id = "scope-check-pre"
 depends_on = ["discovery"]
 model_role = "brain_plan"
 skill = "solution-scope-check"
+mcp_servers = []
 prompt = "Run the solution-scope-check skill for the active account/engagement. It resolves its own mode from what's in the account folder — at this point in the chain, only the discovery brief exists, so it resolves pre-design."
 
 [[nodes]]
@@ -57,6 +58,7 @@ id = "demo"
 depends_on = ["scope-check-pre"]
 model_role = "brain_plan"
 skill = "demo-narrative"
+mcp_servers = []
 prompt = "Run the demo-narrative skill to design the demo flow for the active account/engagement."
 
 [[nodes]]
@@ -64,6 +66,7 @@ id = "design"
 depends_on = ["scope-check-pre"]
 model_role = "brain_plan"
 skill = "solution-design"
+mcp_servers = ["firecrawl", "web_extract"]
 prompt = "Run the solution-design skill using the discovery output."
 
 [[nodes]]
@@ -71,18 +74,21 @@ id = "scope-check-post"
 depends_on = ["design"]
 model_role = "brain_plan"
 skill = "solution-scope-check"
+mcp_servers = []
 prompt = "Run the solution-scope-check skill for the active account/engagement. It resolves its own mode from what's in the account folder — at this point in the chain, a fresh solution design exists, so it resolves post-design."
 
 [[nodes]]
 id = "runbook"
 depends_on = ["design"]
 model_role = "brain_plan"
-skill = "gateway-runbook"
-prompt = "Run the gateway-runbook skill to produce the implementation runbook."
+skill = "implementation-runbook"
+mcp_servers = []
+prompt = "Run the implementation-runbook skill to produce the implementation runbook."
 
 [[nodes]]
 id = "deck"
 depends_on = ["design"]
 model_role = "brain_plan"
 skill = "build-deck"
+mcp_servers = ["deck", "gemini_image"]
 prompt = "Run the build-deck skill to produce the solution architecture deck."

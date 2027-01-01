@@ -6,8 +6,9 @@ from pathlib import Path
 
 from ..page_inputs_guard import RefusedWrite
 from .fingerprint import code_fingerprint, code_note
-from .freshness import check_all_pages, refresh_pages
+from .freshness import check_all_pages
 from .model import LaneStateUnreadable
+from .refresh import refresh_pages
 from .render import check_fresh, render_dashboard
 from .scope import MODES
 

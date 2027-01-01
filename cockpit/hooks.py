@@ -10,14 +10,15 @@ import html
 import json
 import logging
 from pathlib import Path
+from typing import cast
 
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
 from cockpit.base import CockpitComponent
 from gtm_core import hooks as hk
 from gtm_core.paths import resolve_content_root, resolve_profiles_root
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 
 logger = logging.getLogger("cockpit.bot")
 
@@ -42,6 +43,90 @@ def _load_json(path: Path) -> dict | list:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
+
+
+def _hook_summary_lines(
+    profile: str,
+    counts: dict[str, int],
+    fatigued: list[hk.Hook],
+    promote_candidates: list[dict],
+    demote_candidates: list[dict],
+) -> list[str]:
+    lines: list[str] = [
+        f"📚 <b>Hook library — {html.escape(profile)}</b>",
+        "",
+        "<b>Counts</b>",
+    ]
+    for status in ("proven", "test", "candidate", "banned"):
+        n = counts.get(status, 0)
+        lines.append(f"• {status}: <b>{n}</b>")
+
+    if fatigued:
+        lines.extend(["", "<b>Fatigued</b> — click Revive to reset the window"])
+        for h in fatigued:
+            lines.append(
+                f"• <code>{html.escape(h.id)}</code> "
+                f"({h.max_impressions} impr / {h.fatigue_window_days}d)"
+            )
+    else:
+        lines.extend(["", "<b>Fatigued</b>: none"])
+
+    if promote_candidates:
+        lines.extend(["", "<b>Promote candidates</b>"])
+        for c in promote_candidates[:5]:
+            rate = c.get("engagement_rate")
+            base = c.get("baseline_rate")
+            lines.append(
+                f"• <code>{html.escape(c.get('hook_id', '?'))}</code> ER {rate} vs baseline {base}"
+            )
+
+    if demote_candidates:
+        lines.extend(["", "<b>Demote candidates</b>"])
+        for c in demote_candidates[:5]:
+            rate = c.get("engagement_rate")
+            base = c.get("baseline_rate")
+            lines.append(
+                f"• <code>{html.escape(c.get('hook_id', '?'))}</code> ER {rate} vs baseline {base}"
+            )
+    return lines
+
+
+def _hook_keyboard(
+    fatigued: list[hk.Hook],
+    promote_candidates: list[dict],
+    demote_candidates: list[dict],
+) -> list[list[InlineKeyboardButton]]:
+    keyboard: list[list[InlineKeyboardButton]] = []
+    for h in fatigued:
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    f"Revive {h.id}",
+                    callback_data=f"{_CB_REVIVE}{h.id}",
+                )
+            ]
+        )
+    for c in promote_candidates[:5]:
+        hid = c.get("hook_id")
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    f"Promote {hid}",
+                    callback_data=f"{_CB_PROMOTE}{hid}",
+                )
+            ]
+        )
+    for c in demote_candidates[:5]:
+        hid = c.get("hook_id")
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    f"Demote {hid}",
+                    callback_data=f"{_CB_DEMOTE}{hid}",
+                )
+            ]
+        )
+    return keyboard
 
 
 class HookUxHandlers(CockpitComponent):
@@ -82,78 +167,20 @@ class HookUxHandlers(CockpitComponent):
         promote_candidates: list[dict] = []
         demote_candidates: list[dict] = []
         if models is not None:
-            promote_candidates = _load_json(models / "promote_candidates.json") or []
-            demote_candidates = _load_json(models / "demote_candidates.json") or []
-
-        lines: list[str] = [
-            f"📚 <b>Hook library — {html.escape(profile)}</b>",
-            "",
-            "<b>Counts</b>",
-        ]
-        for status in ("proven", "test", "candidate", "banned"):
-            n = counts.get(status, 0)
-            lines.append(f"• {status}: <b>{n}</b>")
-
-        if fatigued:
-            lines.extend(["", "<b>Fatigued</b> — click Revive to reset the window"])
-            for h in fatigued:
-                lines.append(
-                    f"• <code>{html.escape(h.id)}</code> "
-                    f"({h.max_impressions} impr / {h.fatigue_window_days}d)"
-                )
-        else:
-            lines.extend(["", "<b>Fatigued</b>: none"])
-
-        if promote_candidates:
-            lines.extend(["", "<b>Promote candidates</b>"])
-            for c in promote_candidates[:5]:
-                rate = c.get("engagement_rate")
-                base = c.get("baseline_rate")
-                lines.append(
-                    f"• <code>{html.escape(c.get('hook_id', '?'))}</code> "
-                    f"ER {rate} vs baseline {base}"
-                )
-
-        if demote_candidates:
-            lines.extend(["", "<b>Demote candidates</b>"])
-            for c in demote_candidates[:5]:
-                rate = c.get("engagement_rate")
-                base = c.get("baseline_rate")
-                lines.append(
-                    f"• <code>{html.escape(c.get('hook_id', '?'))}</code> "
-                    f"ER {rate} vs baseline {base}"
-                )
-
-        keyboard: list[list[InlineKeyboardButton]] = []
-        for h in fatigued:
-            keyboard.append(
-                [
-                    InlineKeyboardButton(
-                        f"Revive {h.id}",
-                        callback_data=f"{_CB_REVIVE}{h.id}",
-                    )
-                ]
+            # The candidates files are JSON lists written by the promotion flow; _load_json is a
+            # generic reader, so assert the shape here (the `or []` fallback is unchanged).
+            promote_candidates = cast(
+                "list[dict]", _load_json(models / "promote_candidates.json") or []
             )
-        for c in promote_candidates[:5]:
-            hid = c.get("hook_id")
-            keyboard.append(
-                [
-                    InlineKeyboardButton(
-                        f"Promote {hid}",
-                        callback_data=f"{_CB_PROMOTE}{hid}",
-                    )
-                ]
+            demote_candidates = cast(
+                "list[dict]", _load_json(models / "demote_candidates.json") or []
             )
-        for c in demote_candidates[:5]:
-            hid = c.get("hook_id")
-            keyboard.append(
-                [
-                    InlineKeyboardButton(
-                        f"Demote {hid}",
-                        callback_data=f"{_CB_DEMOTE}{hid}",
-                    )
-                ]
-            )
+
+        lines = _hook_summary_lines(
+            profile, counts, fatigued, promote_candidates, demote_candidates
+        )
+
+        keyboard = _hook_keyboard(fatigued, promote_candidates, demote_candidates)
 
         await update.message.reply_text(  # type: ignore[union-attr]
             "\n".join(lines),

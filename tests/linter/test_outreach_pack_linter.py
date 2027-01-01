@@ -10,7 +10,8 @@ those two rules pass explicit fixtures.
 from __future__ import annotations
 
 import pytest
-from outreach import (
+
+from gtm_core.linters.outreach import (
     _GOOD,
     _PERSONA_RULES,
     _SEAT_RULES,
@@ -794,7 +795,7 @@ def test_a_clean_pack_still_passes(tmp_path):
 def test_a_multi_token_given_name_passes_the_greeting_rule():
     """`greeting-not-a-name` carried the same no-space bias as merge-hygiene: it told a real
     person their name was not a person's name."""
-    from outreach import _is_person_name
+    from gtm_core.linters.outreach import _is_person_name
 
     for name in ("Hui Jie", "Wei Ming", "Mary Anne", "Siti Nurhaliza", "Leonard"):
         assert _is_person_name(name), name
@@ -802,7 +803,7 @@ def test_a_multi_token_given_name_passes_the_greeting_rule():
 
 def test_placeholder_vocabulary_is_refused_per_token():
     """ "name unconfirmed" must not slip through as two ordinary words."""
-    from outreach import _is_person_name
+    from gtm_core.linters.outreach import _is_person_name
 
     for junk in ("there", "team", "unconfirmed", "name unconfirmed", "TBD", "", "a b c d"):
         assert not _is_person_name(junk), junk
@@ -811,13 +812,13 @@ def test_placeholder_vocabulary_is_refused_per_token():
 def test_a_valediction_is_part_of_the_sign_off_not_the_last_sentence():
     """ "Regards" above the name became the body's final sentence, so `cta-question` read the
     valediction as the ask and failed every body signed off that way."""
-    from outreach import VALEDICTIONS
+    from gtm_core.linters.outreach import VALEDICTIONS
 
     assert {"regards", "best", "thanks"} <= VALEDICTIONS
 
 
 def _blk(body, header="Dana Rivera, CEO"):
-    from outreach import EmailBlock
+    from gtm_core.linters.outreach import EmailBlock
 
     return EmailBlock(1, header, "Dana", "Acme", "dana@acme.example", "subject", body)
 

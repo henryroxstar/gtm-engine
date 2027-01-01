@@ -6,8 +6,10 @@ triggers: product-release,pricing
 ---
 # Competitive positioning
 
+<!-- operator -->
 Replace this file with your own. It is what `battlecard` reads; a competitor with no entry here
 gets a battlecard that says so, rather than one assembled from recollection.
+<!-- /operator -->
 
 ## The rule that governs every entry
 

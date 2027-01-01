@@ -16,7 +16,12 @@
           "format": { "type": "string", "description": "In-person, Hybrid, or Online" },
           "price": { "type": "string", "description": "Cheapest ticket price, or 'Free'" },
           "url": { "type": "string", "description": "Direct link to the event page" },
-          "host": { "type": "string", "description": "Organizer / host" }
+          "host": { "type": "string", "description": "Organizer / host" },
+          "attendee_profile": { "type": "string", "description": "Who attends: roles, seniority, sectors" },
+          "attendee_count": { "type": "string", "description": "Estimated attendance with basis, e.g. '~14,000 (organiser, 2025 edition)'" },
+          "speakers": { "type": "array", "items": { "type": "string" }, "description": "Announced speakers as 'Name (Title, Organisation)'" },
+          "ticket_tiers": { "type": "string", "description": "Cheapest and standard tiers with currency, e.g. 'Expo free; Delegate S$1,290'" },
+          "themes": { "type": "array", "items": { "type": "string" }, "description": "5-8 lowercase topic keywords" }
         },
         "required": ["name", "url"]
       }

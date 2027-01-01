@@ -6,19 +6,19 @@ description: >-
   models. Trigger when the user says "render video shots", "generate b-roll video", "render
   visual beats", or as the render stage of the video pack.
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   phase: "6"
   capability_tier: production
+  local_visibility: pack_stage
 ---
 This capability is part of the hosted GTM Engine and is not included in this copy.
 
 Tell the user in one plain sentence: "Video and visual rendering are part of the hosted
-product, so I can't do this step here. I can still write the script and the storyboard if
-that helps." Then stop. Do not improvise a replacement and do not fall back to another skill
-(an improvised substitute would spend budget on something the pack does not specify).
+product, so I can't do this step here." Then stop. Do not improvise a replacement and do not fall back to
+another skill (an improvised substitute would spend budget on something the pack does not specify).
 
 Its declared interface is above (`video-render`, tier `production`).
-Pack graph node(s) that invoke it: `video/presenter-video`, `video/short-form-video`.
+Pack graph node(s) that invoke it: `video/presenter-video`, `video/remix-video`, `video/short-form-video`.
 
 See `docs/SKILLS.md` for the full skill roster.
 Docs it draws on that ship in this distribution: `docs/reference/provider-workflows.md`.

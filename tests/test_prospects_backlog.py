@@ -253,6 +253,23 @@ def test_unknown_country_dropped_by_default_included_with_flag(tmp_path):
     assert lenient["queued"] == 2
 
 
+def test_include_unknown_country_still_works_under_a_global_market_list(tmp_path):
+    """A "global" gate blocks a blank country (PRD-081 GE-R7), but the flag that asks to enrich
+    blank-country accounts must still queue them: enrichment is how they get a country."""
+    imports = [
+        _row("Acme Bank", "acmebank.com", "united states", "Commercial Banking"),
+        _row("Noloc Bank", "noloc.com", "", "Commercial Banking"),  # blank country
+    ]
+    content_root, profiles_root = _setup(tmp_path, imports=imports, markets="[Global]")
+
+    default = pb.select_backlog("acme", content_root=content_root, profiles_root=profiles_root)
+    assert default["queued"] == 1
+    lenient = pb.select_backlog(
+        "acme", include_unknown_country=True, content_root=content_root, profiles_root=profiles_root
+    )
+    assert lenient["queued"] == 2
+
+
 def test_backlog_dedup_by_business_id_and_org_token(tmp_path):
     imports = [
         # same business_id twice, second carries stronger intent -> keep the stronger
@@ -303,3 +320,97 @@ def test_batches_without_queue_raises(tmp_path):
     content_root, _ = _setup(tmp_path, imports=[])
     with pytest.raises(FileNotFoundError):
         pb.batches("acme", content_root=content_root)
+
+
+# --- rubric_usable: can this file rank anything? (PRD 2026-10-30 R1) ------------
+
+
+def _rubric_file(tmp_path, text: str | None):
+    path = tmp_path / "icp-scoring.toml"
+    if text is not None:
+        path.write_text(text, encoding="utf-8")
+    return path
+
+
+_ONE_REAL_COHORT = '[[cohort]]\nname = "software"\nweight = 30\nkeywords = ["software"]\n'
+
+
+def test_rubric_usable_missing_file(tmp_path):
+    reason = pb.rubric_usable(_rubric_file(tmp_path, None))
+    assert reason and "ranking is missing" in reason
+
+
+def test_rubric_usable_unparseable_toml(tmp_path):
+    reason = pb.rubric_usable(_rubric_file(tmp_path, "[[cohort\nname = = 1"))
+    assert reason and "could not be read" in reason
+
+
+def test_rubric_usable_no_cohort(tmp_path):
+    assert pb.rubric_usable(_rubric_file(tmp_path, 'rubric_version = "x"\n[segment]\n'))
+
+
+def test_rubric_usable_only_the_weight_zero_general_fallback(tmp_path):
+    """Onboarding writes this when the ICP names no industry: it ranks nothing."""
+    general = '[[cohort]]\nname = "general"\nweight = 0\nkeywords = ["general"]\n'
+    assert pb.rubric_usable(_rubric_file(tmp_path, general))
+
+
+def test_rubric_usable_a_cohort_with_weight_zero(tmp_path):
+    zero = '[[cohort]]\nname = "software"\nweight = 0\nkeywords = ["software"]\n'
+    assert pb.rubric_usable(_rubric_file(tmp_path, zero))
+
+
+def test_rubric_usable_a_cohort_with_no_keywords(tmp_path):
+    bare = '[[cohort]]\nname = "software"\nweight = 30\nkeywords = []\n'
+    assert pb.rubric_usable(_rubric_file(tmp_path, bare))
+
+
+def test_rubric_usable_accepts_one_real_cohort(tmp_path):
+    assert pb.rubric_usable(_rubric_file(tmp_path, _ONE_REAL_COHORT)) is None
+
+
+def test_rubric_usable_ignores_the_draft_line_and_a_fallback_beside_a_real_cohort(tmp_path):
+    """The check never reads the `# DRAFT` line (promote leaves it), and one real cohort is enough."""
+    text = (
+        "# DRAFT from onboarding on 2026-10-30 - review before the first bulk run.\n"
+        + '[[cohort]]\nname = "general"\nweight = 0\nkeywords = ["general"]\n\n'
+        + _ONE_REAL_COHORT
+    )
+    assert pb.rubric_usable(_rubric_file(tmp_path, text)) is None
+
+
+def test_rubric_usable_a_description_keywords_only_cohort_can_rank(tmp_path):
+    """The scorer matches ``description_keywords`` on its own, so such a cohort does rank accounts."""
+    text = '[[cohort]]\nname = "payments"\nweight = 25\ndescription_keywords = ["card issuing platform"]\n'
+    assert pb.rubric_usable(_rubric_file(tmp_path, text)) is None
+
+
+def test_rubric_usable_judges_a_file_the_way_the_scorer_reads_it(tmp_path):
+    """A keyword that is not a string parses as TOML but crashes ``load_rubric``; a file that would crash
+    the scorer is not usable. So is nesting deep enough to overflow the parser's recursion."""
+    mixed = '[[cohort]]\nname = "software"\nweight = 30\nkeywords = ["software", 5]\n'
+    assert pb.rubric_usable(_rubric_file(tmp_path, mixed))
+    deep = "x = " + "[" * 5000 + "]" * 5000 + "\n"
+    assert pb.rubric_usable(_rubric_file(tmp_path, deep))
+    assert pb.rubric_usable(
+        _rubric_file(tmp_path, _ONE_REAL_COHORT + '\n[segment]\nmidmarket_floor = "x"\n')
+    )
+
+
+def test_rubric_usable_reasons_never_echo_the_file(tmp_path):
+    """Operator-edited text is untrusted (§R5): the reason is fixed words plus the file name."""
+    secret = "SENTINEL-DO-NOT-ECHO"
+    reason = pb.rubric_usable(_rubric_file(tmp_path, f'x = "{secret}"\n[[cohort\n'))
+    assert reason and secret not in reason
+
+
+def test_every_committed_rubric_is_usable():
+    from pathlib import Path
+
+    paths = sorted(
+        (Path(__file__).resolve().parents[1] / "profiles").glob("*/knowledge/icp-scoring.toml")
+    )
+    if not paths:
+        pytest.skip("no committed profile carries an icp-scoring.toml")
+    for path in paths:
+        assert pb.rubric_usable(path) is None, path

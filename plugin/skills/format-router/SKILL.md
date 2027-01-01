@@ -8,6 +8,8 @@ metadata:
   version: "0.1.0"
   phase: "3"
   capability_tier: core
+  local_visibility: pack_stage
+  latency_class: instant
 ---
 
 # Format Router
@@ -31,11 +33,18 @@ the video lane.
 - `profiles/<active>/PROFILE.md` — `monthly_tool_budget_usd` and spend so far.
 - `content/<active>/ledgers/costs.jsonl` — recent spend by skill/tool.
 - `plugin/skills/content-plan/references/retention-rubric.md` Part B for platform-objective fit.
+- `content/<active>/models/hook_performance.json` (written by `content-outcomes-sync`), if it
+  exists: under `by_hook.<hook_id>` the `funnel_diagnosis.bottleneck_stage` says which stage the hook
+  is losing at (Views, then Saves, then Profile Visits, then Shares/Comments; a stage with no
+  data is skipped, never read as zero). If the file is absent or the hook has no entry, skip the
+  promotion check in Step 3 and say so. Background:
+  [`docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md`](../../../docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md)
+  section 8 (the Tournament Method).
 
 Check fatigue before considering a hook:
 
 ```bash
-uv run python -m gtm_core.hooks fatigued --profile <active> --content-root content/<active>
+uv run python -m gtm_core.hooks fatigued --profile <active> [--product <slug>] --content-root content/<active>
 ```
 
 If the hook is listed as fatigued, stop and tell the operator it needs revival before re-use.
@@ -94,6 +103,26 @@ Apply these rules in order:
    otherwise default to the cheapest high-scoring format.
 5. **Platform fit.** Use Part B of the retention rubric to avoid pairing a format with a platform
    where the objective fit is poor (e.g. a dense carousel on X).
+6. **Promote a resonant winner to a short VFX video (recommend only).** When a hook that is not
+   fatigued has `funnel_diagnosis.bottleneck_stage == "resonant_winner"` in `hook_performance.json`
+   from its cheaper text or carousel runs, and the monthly budget has room for a `reel` / `short`,
+   recommend promoting it to a short-form VFX preset: `vfx-walkby-thesis-reveal` (the thesis line
+   as the reveal) or `vfx-symbolic-object-appear` (one object that stands for the hook). List
+   and inspect the presets with:
+
+   ```bash
+   uv run python -m gtm_core.video_presets list --profile <active>
+   ```
+
+   The VFX presets ship with the video tier. Where `gtm_core.video_presets` is not installed (the
+   open-source edition), recommend the preset by name and skip the command.
+
+   Keep the hook's Concept and Messaging (the angle and the exact words) and change only the
+   Visual pillar, so any lift in the next cycle is attributable to the format. Any other
+   `bottleneck_stage` is not a promotion signal: `hook_bottleneck`, `payoff_bottleneck` and
+   `authority_bottleneck` point at fixing the hook, so list them under skipped formats instead.
+   The promotion still obeys rule 1: if the hook does not declare `reel` or `short`, say that the
+   hook needs the format added to `hooks.toml` rather than planning it.
 
 For each selected tuple, write a `ContentItem` to the plan JSON with:
 
@@ -125,6 +154,7 @@ Show the operator:
 - Hook id and angle.
 - Selected tuples with `format`, `platform`, `modal_family`, and `band`.
 - Skipped formats with reason (fatigue, low score, budget, mix).
+- Any resonant-winner promotion recommendation: hook id, the preset, and the one pillar to upgrade.
 - Total estimated cost if all selected items render.
 - The path to the updated plan JSON.
 

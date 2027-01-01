@@ -32,7 +32,7 @@ slot_claim:  <claim-id the angle derives>
 slot_pain:   <seat the angle derives>
 slot_hedge:  voice-rules.hedge.cues
 slot_proof:  <proof-id the angle derives>
-Gate:        tests/linter/outreach_linter.py render must report 0 errors across every touch x every row
+Gate:        python -m gtm_core.outreach_lint render must report 0 errors across every touch x every row
 ```
 
 **The five `slot_*:` lines say where each sentence of the body came from.** A body has five
@@ -132,7 +132,7 @@ sending — we never guess an address.
 - [ ] Lead list looks right; anyone unverified (⚠️ above) is understood to be excluded, not sent to
 - [ ] Schedule + timezone correct
 - [ ] Compliance checks below are confirmed (address · opt-out · markets in scope)
-- [ ] Sending mailbox is warm and healthy — see `docs/email-deliverability.md`
+- [ ] Sending mailbox is warm and healthy — see `docs/playbooks/email-deliverability.md`
 - [ ] **Someone activates / resumes the sequence in the provider** ← this is the actual send switch.
       Nothing sends until a human does this — not this spec, not the skill that built it.
 
@@ -141,7 +141,7 @@ sending — we never guess an address.
 ## For the ops team — compliance preflight
 
 Checked live against the sequencer before any lead is enrolled — confirmed by whoever is activating
-the campaign, not assumed from a previous run. Full procedure: `docs/email-compliance.md`. Produced
+the campaign, not assumed from a previous run. Full procedure: `docs/playbooks/email-compliance.md`. Produced
 by `uv run python -m gtm_core.email_compliance preflight … --markdown` (exit code 1 = do not load).
 
 | Check | Source of truth | Found | Confirmed |

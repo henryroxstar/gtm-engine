@@ -150,8 +150,10 @@ def _early_exit(
             },
         )
         return ExtractReport(status, reason="the capture yielded no members", **base)
-    if not baseline and (why := _check_diff(ctx.prev, current)):
-        return _refused(why, **base)
+    if not baseline:
+        assert ctx.prev is not None  # baseline is False only when a previous capture exists
+        if why := _check_diff(ctx.prev, current):
+            return _refused(why, **base)
     return None
 
 

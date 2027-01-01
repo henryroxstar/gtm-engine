@@ -10,9 +10,12 @@ files. With a :class:`~agent.path_confinement.Confinement` the policy decides by
 Every refusal below has a positive twin on the same tool, so a refusal can't be a policy that denies
 everything. The VPS posture (no confinement) is pinned by ``test_permissions_golden.py``.
 
-What this does NOT do, stated where it can be found: the shell is a denylist, so a run that WRITES a
-script into its own tree and runs ``python script.py`` is not stopped by reading its command line — that
-is what the second layer (an OS-level boundary per run) is for.
+What this does NOT do, stated where it can be found: the shell is a denylist. While ``agent/shell_paths.py``
+refuses executing or sourcing scripts resolving inside the tenant's own ``content/`` or ``profiles/`` trees,
+refuses inline interpreter evaluation (``perl -e``, ``ruby -e``, ``node -e``/``-p``, ``awk`` ``system(``/``getline``),
+and refuses loader/interpreter env injections (``PYTHONPATH``, ``NODE_OPTIONS``, ``BASH_ENV``, ``LD_PRELOAD``),
+an unmodelled compiled binary that opens a bare filename itself is not stopped by reading its command line —
+that is what the second layer (``GTM_TENANT_LAUNCHER=1``, an OS-level boundary per run) is for.
 """
 
 from __future__ import annotations
@@ -120,13 +123,12 @@ def test_a_symlink_inside_the_workspace_to_its_own_file_is_still_fine(world):
     )
 
 
-def test_a_relative_path_resolves_against_the_runs_cwd_the_shared_repo(world, tmp_path):
-    inside = f"../data/workspaces/{WS_A}/content/acme/notes.md"
-    outside = f"../data/workspaces/{WS_B}/content/acme/notes.md"
+def test_a_relative_path_resolves_against_the_runs_cwd_the_workspace_tree(world, tmp_path):
+    outside = f"../{WS_B}/content/acme/notes.md"
     c = Confinement.for_workspace(WS_A, world.repo)
-    assert classify_tool("Read", {"file_path": inside}, confine=c) == "allow"
+    assert classify_tool("Read", {"file_path": "content/acme/notes.md"}, confine=c) == "allow"
     assert classify_tool("Read", {"file_path": outside}, confine=c) == "deny"
-    assert classify_tool("Read", {"file_path": "notes.md"}, confine=c) == "deny"  # cwd is the repo
+    assert classify_tool("Read", {"file_path": "gtm_core/secret_logic.py"}, confine=c) != "allow"
 
 
 def test_the_repos_read_only_dirs_are_readable_and_the_rest_of_the_repo_is_not(world):
@@ -142,9 +144,38 @@ def test_the_repos_read_only_dirs_are_readable_and_the_rest_of_the_repo_is_not(w
 
 
 @pytest.mark.parametrize("tool", ["Grep", "Glob", "LS"])
-def test_a_search_with_no_path_would_search_the_whole_repo_so_it_is_refused(world, tool):
+def test_a_search_with_no_path_would_search_the_whole_tree_so_it_is_refused(world, tool):
     inp = {"pattern": "x"} if tool != "LS" else {}
     assert _decide(world, tool, inp) == "deny"
+
+
+# ── A: the run works INSIDE its tree, so a skill's relative path lands where it may ──
+
+
+def test_the_cwd_is_the_workspace_tree_not_the_repo(world):
+    from gtm_core.paths import workspace_tree
+
+    assert world.confine.cwd == workspace_tree(WS_A, world.repo).resolve()
+
+
+def test_a_relative_content_write_and_profile_read_now_resolve_inside_the_tree(world):
+    assert _decide(world, "Write", {"file_path": "content/acme/prospects/latest.json"}) == "allow"
+    assert _decide(world, "Read", {"file_path": "profiles/acme/PROFILE.md"}) == "allow"
+    # the repo's own code is still not reachable by a relative spelling
+    assert _decide(world, "Read", {"file_path": "gtm_core/secret_logic.py"}) != "allow"
+
+
+def test_prepare_links_the_three_read_only_repo_dirs_and_nothing_else(world):
+    from agent.path_confinement import REPO_READ_DIRS, prepare_workspace_cwd
+
+    tree = prepare_workspace_cwd(WS_A, world.repo)
+    for d in REPO_READ_DIRS:
+        assert (tree / d).is_symlink() and (tree / d).resolve() == (world.repo / d).resolve()
+    assert not (tree / "gtm_core").exists()
+    # idempotent: a second call neither fails nor re-points the links
+    assert prepare_workspace_cwd(WS_A, world.repo) == tree
+    # a skill read THROUGH the link is a read of the repo dir, which is allowed
+    assert _decide(world, "Read", {"file_path": "plugin/skills/x/SKILL.md"}) == "allow"
 
 
 @pytest.mark.parametrize(
@@ -193,7 +224,7 @@ def test_a_write_is_allowed_only_under_its_own_content_tree(world, tool, key):
         str(world.repo / "plugin" / "skills" / "x" / "SKILL.md"),  # a repo dir
         str(world.a / "content" / "acme" / "link-to-b" / "acme" / "new.md"),  # through a symlink
         "/tmp/new.md",
-        "new.md",  # relative -> the repo
+        "new.md",  # relative -> the tree root, not its content
     ):
         assert _decide(world, tool, {key: bad}) == "deny", bad
 
@@ -254,7 +285,8 @@ def test_a_path_in_a_variable_assignment_before_a_command_is_a_path_like_any_oth
     /elsewhere. The assignment is not an operand of the program, so it used to be dropped unchecked."""
     prog = "python -m gtm_core.ledger_cli denials"
     own, other = world.a / "content", world.b / "content"
-    assert _bash(world, f"{prefix}GTM_CONTENT_ROOT={own} {prog}") == "allow"
+    # PRD-086 audit RT-F2: a hosted shell writes no tenancy name, its own root included
+    assert _bash(world, f"{prefix}GTM_CONTENT_ROOT={own} {prog}") == "deny"
     assert _bash(world, f"{prefix}GTM_CONTENT_ROOT={other} {prog}") == "deny"
     assert _bash(world, f"{prefix}GTM_PROFILES_ROOT=/etc {prog}") == "deny"
     assert _bash(world, f"{prefix}GTM_CONTENT_ROOT={own}/../../{WS_B}/content {prog}") == "deny"
@@ -295,9 +327,9 @@ def test_a_program_with_no_path_arguments_is_untouched_and_a_path_argument_is_ch
     assert _bash(world, "uv run python -m gtm_core.ledger_cli denials --profile acme") == "allow"
     assert _bash(world, "git status") == "allow"
     assert _bash(world, "git log origin/main") == "allow"  # a ref, not a path
-    assert _bash(world, "python -m gtm_core.thing --out /tmp/x") == "deny"
-    assert _bash(world, f"python -m gtm_core.thing --out={own}/x.json") == "allow"
-    assert _bash(world, f"python -m gtm_core.thing --out={world.b}/content/x.json") == "deny"
+    assert _bash(world, "python -m gtm_core.ledger_cli --out /tmp/x") == "deny"
+    assert _bash(world, f"python -m gtm_core.ledger_cli --out={own}/x.json") == "allow"
+    assert _bash(world, f"python -m gtm_core.ledger_cli --out={world.b}/content/x.json") == "deny"
     assert (
         _bash(world, f"python {world.repo}/tools/run.py") == "deny"
     )  # a script outside the read roots
@@ -312,10 +344,48 @@ def test_the_dangerous_program_floor_still_denies_inside_a_confined_run(world):
 
 
 def test_tools_that_name_no_path_are_decided_by_the_base_policy_alone(world):
-    assert _decide(world, "WebFetch", {"url": "https://example.invalid"}) == "allow"
     assert _decide(world, "mcp__worker__summarize", {"q": 1}) == "allow"
     assert _decide(world, "Skill", {"skill": "prospect"}) == "allow"
     assert _decide(world, "NotAThing", {}) == "escalate"
+
+
+def test_t16_builtin_webfetch_denied_in_hosted_prompt_and_pack_runs(world):
+    """T16 (TI-R14 A15): built-in WebFetch is denied in a hosted prompt-mode run (pack=None,
+    confine!=None) as well as a pack run, and by the hosted PreToolUse hook."""
+    pytest.importorskip("claude_agent_sdk")
+    from agent.stage_only_hook import make_hosted_promote_hook
+
+    assert (
+        classify_tool(
+            "WebFetch", {"url": "https://example.invalid"}, confine=world.confine, pack=None
+        )
+        == "deny"
+    )
+    assert (
+        classify_tool(
+            "WebFetch",
+            {"url": "https://example.invalid"},
+            confine=world.confine,
+            pack="prospecting",
+        )
+        == "deny"
+    )
+    assert (
+        classify_tool("WebFetch", {"url": "https://example.invalid"}, confine=None, pack=None)
+        == "allow"
+    )
+
+    cb = make_headless_can_use_tool(confine=world.confine)
+    res = asyncio.run(cb("WebFetch", {"url": "https://example.invalid"}, None))
+    assert type(res).__name__ == "PermissionResultDeny"
+
+    hook = make_hosted_promote_hook()
+    hook_out = asyncio.run(
+        hook(
+            {"tool_name": "WebFetch", "tool_input": {"url": "https://example.invalid"}}, "tu1", None
+        )
+    )
+    assert hook_out["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 def test_a_secret_path_inside_the_tree_is_still_refused_by_the_base_policy(world):
@@ -430,13 +500,17 @@ def test_a_lone_dash_is_stdin_not_a_path(world):
 
 def test_an_option_value_is_only_a_place_when_it_looks_like_one(world):
     own = world.a / "content/acme"
-    assert _bash(world, "python -m gtm_core.thing --profile=acme") == "allow"
+    assert _bash(world, "python -m gtm_core.ledger_cli --profile=acme") == "allow"
     assert (
-        _bash(world, f"python -m gtm_core.thing --template={world.repo}/plugin/skills/x/SKILL.md")
+        _bash(
+            world, f"python -m gtm_core.ledger_cli --template={world.repo}/plugin/skills/x/SKILL.md"
+        )
         == "allow"
     )
     assert (
-        _bash(world, f"python -m gtm_core.thing --template={world.repo}/gtm_core/secret_logic.py")
+        _bash(
+            world, f"python -m gtm_core.ledger_cli --template={world.repo}/gtm_core/secret_logic.py"
+        )
         == "deny"
     )
     assert _bash(world, f"cp --target-directory={own} {own}/notes.md") == "allow"
@@ -606,7 +680,7 @@ def test_a_slash_in_an_operand_of_a_program_that_is_not_about_files_is_not_a_pat
     assert _bash(world, "git diff main...feature/x") == "allow"
     assert _bash(world, 'echo "use A/B testing"') == "allow"
     assert _bash(world, "echo https://example.invalid/a/b") == "allow"
-    assert _bash(world, "python -m gtm_core.thing --profile acme status") == "allow"
+    assert _bash(world, "python -m gtm_core.ledger_cli --profile acme status") == "allow"
 
 
 @pytest.mark.parametrize(
@@ -868,11 +942,20 @@ def test_an_unrelated_short_flag_does_not_turn_sed_into_in_place_or_sort_into_ou
     assert _bash(world, f"sort -o {profile} {profile}") == "deny"
 
 
-@pytest.mark.parametrize("decl", ["export", "declare -x", "typeset -x", "readonly"])
+@pytest.mark.parametrize("decl", ["declare -x", "typeset -x"])
+def test_declare_or_typeset_with_x_is_refused_whatever_it_assigns(world, decl):
+    """PRD-086 HS-R2 item 3 (iii): in a hosted run ``declare``/``typeset`` with ``-x`` is a value-printing
+    builtin whatever its operand (fail closed), so even an assignment the path layer allows is refused."""
+    own = world.a / "content"
+    for cmd in (decl, f"{decl} GTM_CONTENT_ROOT={own}", f"{decl} PYTHONUNBUFFERED=1"):
+        assert _bash(world, cmd) == "deny", cmd
+
+
+@pytest.mark.parametrize("decl", ["export", "readonly"])
 def test_an_exported_assignment_is_checked_like_a_prefix_assignment(world, decl):
     """``export GTM_CONTENT_ROOT=/elsewhere; python -m gtm_core.x`` sets the same variable for the next command."""
     own, other = world.a / "content", world.b / "content"
-    assert _bash(world, f"{decl} GTM_CONTENT_ROOT={own}") == "allow"
+    assert _bash(world, f"{decl} GTM_CONTENT_ROOT={own}") == "deny"  # PRD-086 audit RT-F2
     assert _bash(world, f"{decl} GTM_CONTENT_ROOT={other}") == "deny"
     assert _bash(world, f"{decl} FOO=1 GTM_PROFILES_ROOT=/etc") == "deny"
     assert _bash(world, f"{decl} PYTHONUNBUFFERED=1") == "allow"
@@ -884,7 +967,301 @@ def test_the_content_root_a_run_points_the_tools_at_must_be_somewhere_it_may_wri
         _bash(world, f"GTM_CONTENT_ROOT={world.a}/profiles python -m gtm_core.ledger_cli denials")
         == "deny"
     )
+    # PRD-086 audit RT-F2: in a hosted run even the content root it may write is not the shell's to set
     assert (
         _bash(world, f"GTM_CONTENT_ROOT={world.a}/content python -m gtm_core.ledger_cli denials")
-        == "allow"
+        == "deny"
     )
+
+
+# ── R2 (PRD-048): a tenant run may not execute scripts from its own tree or inline eval ──
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        "python {own}/exploit.py",
+        "python3 {own}/exploit.py",
+        "python3.12 {own}/exploit.py",
+        "python3 -B {own}/exploit.py",
+        "python3 -W ignore {own}/exploit.py",
+        "python3 -X utf8 {own}/exploit.py",
+        "uv run",
+        "uv run python {own}/exploit.py",
+        "uv run --with requests python {own}/exploit.py",
+        "uv run --directory {own} python -m gtm_core.ledger_cli denials",
+        "uv run --directory={own} python -m gtm_core.ledger_cli denials",
+        "uv run --project {own} python -m gtm_core.ledger_cli denials",
+        "uv run --project={own} python -m gtm_core.ledger_cli denials",
+        "uv run --env-file {own}/.env python -m gtm_core.ledger_cli denials",
+        "uv run --env-file={own}/.env python -m gtm_core.ledger_cli denials",
+        "uv run {own}/exploit.py",
+        "perl {own}/exploit.pl",
+        "ruby {own}/exploit.rb",
+        "node {own}/exploit.js",
+        "source {own}/exploit.sh",
+        "source",
+        ". {own}/exploit.sh",
+        ".",
+        "{own}/exploit.sh",
+        "cd {own} && ./exploit.sh",
+        "cd {own} && python exploit.py",
+        "cd {own} && python -W ignore exploit.py",
+        "cd {own} && python -m exploit",
+        "cd {own} && python -mexploit",
+        "cd {own} && python -mgtm_core.ledger_cli",
+        "cd {own} && . exploit.sh",
+        "python {profile}/exploit.py",
+        "awk -f {own}/exploit.awk {own}/notes.md",
+        "sed -f {own}/exploit.sed {own}/notes.md",
+        "sed -f{own}/exploit.sed {own}/notes.md",
+        "find {own} -name '*.py' -exec python {{}} \\;",
+        "find {own} -exec {own}/exploit.sh \\;",
+        "PYTHONPATH={own} python -m gtm_core.ledger_cli denials",
+        "PYTHONSTARTUP={own}/exploit.py python -m gtm_core.ledger_cli denials",
+        "NODE_OPTIONS='--require {own}/exploit.js' python -m gtm_core.ledger_cli denials",
+        "BASH_ENV={own}/exploit.sh echo hi",
+        "export PYTHONPATH={own}",
+    ],
+)
+def test_a_tenant_run_cannot_execute_a_script_inside_its_writable_content_or_profile_tree(
+    world, template
+):
+    """T2a (R2): Writing a script into content/ or referencing profiles/ and executing it via Bash is refused."""
+    own = world.a / "content/acme"
+    profile = world.a / "profiles/acme"
+    assert _bash(world, template.format(own=own, profile=profile)) == "deny"
+
+
+def test_a_tenant_run_may_still_run_repo_modules_and_read_only_plugin_scripts(world):
+    """T2b (R2): Positive twin — legitimate -m modules, plugin scripts, and read-only awk/sed still work."""
+    own = world.a / "content/acme"
+    plugin_script = world.repo / "plugin/skills/x/scripts/helper.py"
+    plugin_script.parent.mkdir(parents=True, exist_ok=True)
+    plugin_script.write_text("print('ok')\n")
+    assert _bash(world, "python -m gtm_core.ledger_cli denials --profile acme") == "allow"
+    assert _bash(world, "uv run python -m gtm_core.ledger_cli denials --profile acme") == "allow"
+    assert _bash(world, f"python {plugin_script} {own}/notes.md") == "allow"
+    assert _bash(world, f"python3 -W ignore {plugin_script} {own}/notes.md") == "allow"
+    assert _bash(world, f"awk '{{print $1}}' {own}/notes.md") == "allow"
+    assert _bash(world, f"sed -n '1,5p' {own}/notes.md") == "allow"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "perl -e 'system(\"cat /etc/passwd\")'",
+        "perl -E 'say 1'",
+        "perl -pe 's/a/b/'",
+        "ruby -e 'puts File.read(\"/etc/passwd\")'",
+        "node -e 'console.log(1)'",
+        "node -p 'process.env'",
+        "node --eval='console.log(1)'",
+        "node --print='1+1'",
+        "node -",
+        "awk 'BEGIN { system(\"cat /etc/passwd\") }'",
+        "awk -e 'BEGIN { system(\"cat /etc/passwd\") }'",
+        "awk --source 'BEGIN { system(\"cat /etc/passwd\") }'",
+        "gawk 'BEGIN { getline x < \"/etc/passwd\"; print x }'",
+    ],
+)
+def test_inline_interpreters_and_awk_system_are_refused_in_confined_runs(world, command):
+    """T2c (R2): Inline interpreter evaluation (-e/-p/system/getline) is refused in confined runs."""
+    assert _bash(world, command) == "deny"
+
+
+def test_writable_script_exec_denial_is_recorded_with_reason_and_workspace(world):
+    """R2 telemetry: script execution refusal emits writable_script_exec_refused to denials.jsonl."""
+    pytest.importorskip("claude_agent_sdk")
+    from types import SimpleNamespace
+
+    from agent.denial_log import make_denial_sink
+    from agent.path_confinement import WRITABLE_SCRIPT_EXEC
+
+    cfg = SimpleNamespace(content_root=world.a / "content")
+    cb = make_headless_can_use_tool(
+        on_deny=make_denial_sink(cfg, "acme", "backend"), confine=world.confine
+    )
+    script = str(world.a / "content/acme/exploit.py")
+    res = asyncio.run(cb("Bash", {"command": f"python {script}"}, None))
+    assert type(res).__name__ == "PermissionResultDeny"
+    row = json.loads((world.a / "content/acme/denials.jsonl").read_text().splitlines()[-1])
+    assert row["detail"].startswith(f"{WRITABLE_SCRIPT_EXEC} (workspace {WS_A}):")
+    assert script in row["detail"]
+
+
+def test_prepare_re_points_a_link_left_by_an_earlier_checkout_location(world):
+    """The workspaces volume outlives a checkout move: a stale link must not keep a run reading
+    from, or being trusted to, a path that is no longer the repo."""
+    from agent.path_confinement import prepare_workspace_cwd
+
+    tree = prepare_workspace_cwd(WS_A, world.repo)
+    link = tree / "plugin"
+    link.unlink()
+    link.symlink_to(tree / "nowhere")  # a dangling link to the wrong place
+    prepare_workspace_cwd(WS_A, world.repo)
+    assert link.resolve() == (world.repo / "plugin").resolve()
+
+
+def test_prepare_workspace_cwd_links_host_checkout_repo_dirs(world):
+    """PRD-100 HC-R1.2: prepare_workspace_cwd links REPO_READ_DIRS directly to the resolved checkout."""
+    from agent.path_confinement import REPO_READ_DIRS, Confinement, prepare_workspace_cwd
+
+    tree = prepare_workspace_cwd(WS_A, world.repo)
+    for d in REPO_READ_DIRS:
+        assert (tree / d).is_symlink() and os.readlink(tree / d) == str(world.repo.resolve() / d)
+    assert Confinement.for_workspace(WS_A, world.repo).cwd == tree.resolve()
+
+
+def test_two_runs_preparing_the_same_new_workspace_at_once_both_succeed(world):
+    """The link creation is check-then-act; losing the race must not fail the second run's start."""
+    import threading
+
+    from agent.path_confinement import prepare_workspace_cwd
+
+    errors: list[BaseException] = []
+
+    def _go():
+        try:
+            prepare_workspace_cwd(WS_B, world.repo)
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=_go) for _ in range(8)]
+    [th.start() for th in threads]
+    [th.join() for th in threads]
+    assert errors == []
+
+
+# ── PRD-086 HS-T8, HS-T12: the hosted refusals carry their own message ────────────────────────────
+
+SHELL_PREFIX = "This run's shell cannot run that here. Refused: "
+CREDENTIAL_PREFIX = (
+    "Credentials in this run's environment are not readable from the shell. Refused: "
+)
+TENANCY_PREFIX = (
+    "This run is bound to one workspace, and that binding is not the run's to change. Refused: "
+)
+FLOOR_WORDS = ("npm", "curl", "sudo", ".pem")
+
+
+def _deny_text(world, command: str) -> str:
+    cb = make_headless_can_use_tool(confine=world.confine)
+    result = asyncio.run(cb("Bash", {"command": command}, None))
+    assert type(result).__name__ == "PermissionResultDeny", command
+    return result.message
+
+
+@pytest.mark.parametrize(
+    ("command", "construct", "why"),
+    [
+        ("split -l1 --filter=id content/acme/notes.md", "split", "an option that runs a program"),
+        (
+            "date -f /proc/1/environ",
+            "date reading /proc/1/environ",
+            "an option that reads a file outside this run",
+        ),
+        ("getent hosts abc.x.example", "getent", "a program hosted runs do not use"),
+        (
+            "HOME=content/acme python3 -m json.tool content/acme/x.json",
+            "HOME",
+            "a variable a later program loads code or settings from",
+        ),
+    ],
+)
+def test_hosted_shell_refusals_carry_their_own_message(world, command, construct, why):
+    text = _deny_text(world, command)
+    assert text.startswith(SHELL_PREFIX), text
+    assert construct in text and f"({why})" in text, text
+    assert text.endswith(
+        "Use the skill's documented command for this step, or report this step as blocked and "
+        "say why. A different spelling will be refused the same way."
+    )
+    assert not any(word in text for word in FLOOR_WORDS), text
+
+
+@pytest.mark.parametrize("command", ["echo $ANTHROPIC_API_KEY", "jq -n env", "set"])
+def test_a_credential_read_carries_the_credential_message(world, command):
+    text = _deny_text(world, command)
+    assert text.startswith(CREDENTIAL_PREFIX), text
+    assert text.endswith(
+        "No step needs this value; continue without it, or report this step as blocked."
+    )
+    assert not any(word in text for word in FLOOR_WORDS), text
+
+
+def test_tenancy_refusal_message_is_the_constant(world):
+    text = _deny_text(world, "unset GTM_CONTENT_ROOT")
+    assert text.startswith(TENANCY_PREFIX), text
+    assert "Refused: unset on GTM_CONTENT_ROOT." in text
+    assert text.endswith(
+        "Continue under the binding as it is, or report this step as blocked and say why. "
+        "Retrying with a different spelling will be refused the same way."
+    )
+    assert not any(word in text for word in FLOOR_WORDS), text
+
+
+PATH_PREFIX = "This run can only use its own workspace's files. Refused: "
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat /proc/1/environ",
+        "cat ../other/x.md",
+        "cat $NOTES_DIR/x.md",
+        "printf x > /tmp/elsewhere.txt",
+    ],
+)
+def test_a_hosted_path_refusal_names_no_floor_program(world, command):
+    """Audit F8 (PRD §6): a hosted path refusal used to fall through to the operator floor text (npm,
+    curl, sudo, the deck renderer). It now says what was refused and why, in the run's own terms."""
+    text = _deny_text(world, command)
+    assert text.startswith(PATH_PREFIX), text
+    assert text.endswith(
+        "Use a path inside this run's own folders, or report this step as blocked and say why. "
+        "A different spelling will be refused the same way."
+    )
+    for word in (*FLOOR_WORDS, "mcp__deck__export_deck", "operator"):
+        assert word not in text, (word, text)
+
+
+def test_a_hosted_refusal_of_any_other_kind_names_no_floor_program(world):
+    """Every hosted fall-through (a floor program, an unparsed command) uses hosted copy too."""
+    for command in ("npm install x", "curl https://x.example", "sudo ls", 'cat "unterminated'):
+        text = _deny_text(world, command)
+        for word in ("npm, npx", "mcp__deck__export_deck", ".pem", "operator"):
+            assert word not in text, (word, command, text)
+
+
+# ── PRD-086 HS-T22c: the hosted hard stops use hosted copy; the operator's are byte-identical ─────
+
+
+def test_hosted_hard_stops_use_hosted_copy(world):
+    from agent.permissions import (
+        GLOBAL_STRIKE_LIMIT,
+        STRIKE_LIMIT,
+        global_hard_stop_message,
+        hard_stop_message,
+    )
+
+    cb = make_headless_can_use_tool(confine=world.confine)
+    for _ in range(STRIKE_LIMIT):
+        last = asyncio.run(cb("Bash", {"command": "set"}, None)).message
+    assert last.startswith(
+        f"STOP: this run's shell has refused this command {STRIKE_LIMIT} times, and it will refuse it again."
+    )
+    for i in range(GLOBAL_STRIKE_LIMIT):
+        last = asyncio.run(cb("Bash", {"command": f"echo ${{!X{i}}}"}, None)).message
+    assert last.startswith("STOP: this run has had ")
+    for text in (last,):
+        for word in ("npm", "curl", "mcp__deck__export_deck", "operator"):
+            assert word not in text, word
+
+    operator = make_headless_can_use_tool()
+    for _ in range(STRIKE_LIMIT):
+        got = asyncio.run(operator("Bash", {"command": "npm install x"}, None)).message
+    assert got == hard_stop_message("Bash", STRIKE_LIMIT)  # byte-identical to today's
+    for i in range(GLOBAL_STRIKE_LIMIT):
+        got = asyncio.run(operator("Bash", {"command": f"npm install x{i}"}, None)).message
+    assert got == global_hard_stop_message(GLOBAL_STRIKE_LIMIT + STRIKE_LIMIT)

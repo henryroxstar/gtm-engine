@@ -9,11 +9,11 @@ from PIL import Image
 
 from gtm_core.screen_ui.html_backend import (
     HtmlBackendError,
-    _prepare_wrapper,
     motion_render_lock,
     render_html_scene,
     render_html_shot,
 )
+from gtm_core.screen_ui.scene_prepare import _prepare_wrapper
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = ROOT / "profiles"

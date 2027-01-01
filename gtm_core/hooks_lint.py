@@ -136,6 +136,50 @@ def lint_bank(bank: hk.HookBank) -> list[str]:
     return errors
 
 
+def _lint_opening_beat(beat, hook: hk.Hook, prefix: str, errors: list[str]) -> None:
+    if not beat.format:
+        errors.append(f"{prefix} opening_beat missing format")
+    if beat.format and beat.format not in hook.formats:
+        errors.append(f"{prefix} opening_beat format {beat.format!r} not in hook.formats")
+    if beat.format in _VIDEO_BEAT_FORMATS:
+        # A video beat is two streams, not one. ``video`` is the spoken cold-open line;
+        # ``text`` is the burned-in caption the viewer reads in the first three seconds --
+        # and on a muted autoplay feed the caption is the only stream that lands. Every
+        # video beat in both live banks carried ``video`` and no ``text``, so the caption
+        # had no declared source and each script re-invented one downstream, unattributed
+        # to the hook. video-script's rule that a caption is CUT FROM the spoken line is
+        # what makes both fields the same beat rather than two competing hooks.
+        if not (beat.video or "").strip():
+            errors.append(
+                f"{prefix} opening_beat for video format {beat.format!r} has no `video` "
+                "(the spoken cold-open line)"
+            )
+        if not (beat.text or "").strip():
+            errors.append(
+                f"{prefix} opening_beat for video format {beat.format!r} has no `text` "
+                "(the burned-in caption; cut it from the spoken line, do not write a "
+                "second competing hook)"
+            )
+    if beat.text is not None and len(beat.text) > _MAX_TEXT_BEAT_CHARS:
+        errors.append(
+            f"{prefix} opening_beat text for {beat.format} exceeds {_MAX_TEXT_BEAT_CHARS} chars"
+        )
+    if beat.pattern_id is not None:
+        try:
+            spec = tp.get(beat.pattern_id)
+        except tp.TweetPatternError:
+            errors.append(
+                f"{prefix} opening_beat pattern_id {beat.pattern_id!r} is not in the "
+                "X tweet-pattern catalog (gtm_core/tweet_patterns.toml)"
+            )
+        else:
+            if beat.format and beat.format not in spec.formats:
+                errors.append(
+                    f"{prefix} opening_beat pattern_id {beat.pattern_id!r} does not support "
+                    f"format {beat.format!r} (pattern supports: {sorted(spec.formats)})"
+                )
+
+
 def _lint_hook(hook: hk.Hook, index: int, banned: hk.BannedConfig) -> list[str]:
     errors: list[str] = []
     prefix = f"hook[{index}] `{hook.id}`"
@@ -168,47 +212,7 @@ def _lint_hook(hook: hk.Hook, index: int, banned: hk.BannedConfig) -> list[str]:
             errors.append(f"{prefix} angle matches banned angle {angle!r}")
 
     for beat in hook.opening_beats:
-        if not beat.format:
-            errors.append(f"{prefix} opening_beat missing format")
-        if beat.format and beat.format not in hook.formats:
-            errors.append(f"{prefix} opening_beat format {beat.format!r} not in hook.formats")
-        if beat.format in _VIDEO_BEAT_FORMATS:
-            # A video beat is two streams, not one. ``video`` is the spoken cold-open line;
-            # ``text`` is the burned-in caption the viewer reads in the first three seconds --
-            # and on a muted autoplay feed the caption is the only stream that lands. Every
-            # video beat in both live banks carried ``video`` and no ``text``, so the caption
-            # had no declared source and each script re-invented one downstream, unattributed
-            # to the hook. video-script's rule that a caption is CUT FROM the spoken line is
-            # what makes both fields the same beat rather than two competing hooks.
-            if not (beat.video or "").strip():
-                errors.append(
-                    f"{prefix} opening_beat for video format {beat.format!r} has no `video` "
-                    "(the spoken cold-open line)"
-                )
-            if not (beat.text or "").strip():
-                errors.append(
-                    f"{prefix} opening_beat for video format {beat.format!r} has no `text` "
-                    "(the burned-in caption; cut it from the spoken line, do not write a "
-                    "second competing hook)"
-                )
-        if beat.text is not None and len(beat.text) > _MAX_TEXT_BEAT_CHARS:
-            errors.append(
-                f"{prefix} opening_beat text for {beat.format} exceeds {_MAX_TEXT_BEAT_CHARS} chars"
-            )
-        if beat.pattern_id is not None:
-            try:
-                spec = tp.get(beat.pattern_id)
-            except tp.TweetPatternError:
-                errors.append(
-                    f"{prefix} opening_beat pattern_id {beat.pattern_id!r} is not in the "
-                    "X tweet-pattern catalog (gtm_core/tweet_patterns.toml)"
-                )
-            else:
-                if beat.format and beat.format not in spec.formats:
-                    errors.append(
-                        f"{prefix} opening_beat pattern_id {beat.pattern_id!r} does not support "
-                        f"format {beat.format!r} (pattern supports: {sorted(spec.formats)})"
-                    )
+        _lint_opening_beat(beat, hook, prefix, errors)
 
     # A hook with formats declared should have at least one beat for each,
     # otherwise it cannot be scheduled for that format.

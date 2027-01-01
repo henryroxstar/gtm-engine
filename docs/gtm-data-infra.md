@@ -8,8 +8,7 @@ are self-hosting, this is the model your own deployment inherits.
 
 1. **Files first, database only where isolation demands it.** The single-tenant runtime
    (CLI / Claude Code / self-hosted VPS) is entirely flat files under git — no database
-   required. A database only enters the picture in the multi-tenant backend runtime, and
-   only for the parts that genuinely need row-level isolation between customers.
+   required.
 2. **One writable root per tenant.** Everything a run produces lands under one resolved
    directory for the active tenant. Nothing is ever written outside it, and one tenant's
    run cannot see another's root.
@@ -53,18 +52,6 @@ properties fall out of that:
   — no path separators, no `..`, no null bytes — because an unguarded filename is the
   highest-leverage way to break tenant isolation (read or write outside the intended root).
 
-In the multi-tenant backend runtime, the same content-root model is used, but the root
-itself is namespaced per workspace, and the pattern is reinforced by two more independent
-layers so a bug in any one layer isn't enough to cross tenants:
-
-1. **Auth** binds a request to exactly one workspace; nothing downstream re-derives it.
-2. **Database row-level security** enforces the same scope again at the storage layer, so
-   an application-level mistake still can't return another workspace's rows. The runtime
-   connects with a role that has no privilege to bypass that policy — RLS isn't
-   *optional-if-you-forget-a-WHERE-clause*, it's enforced independent of application code.
-3. **Filesystem** roots are namespaced per workspace and passed explicitly into every
-   subprocess's environment — never inherited from ambient process state, which would
-   otherwise create a race between concurrent runs for different tenants.
 
 ## Onboarding: how a tenant's data enters the system
 
@@ -268,7 +255,7 @@ security self-assessment's EU AI Act Art. 12 row links to):
 
 **Export** for a portability/access request is the same enumeration described below plus the ledger
 files themselves; **erasure** is the `delete` / `delete_workspace` cascade. Neither window is a
-code-enforced TTL yet — a scheduled retention-sweep job is a tracked follow-up (`PENDING.md`); today
+code-enforced TTL yet — a scheduled retention-sweep job is a tracked follow-up; today
 the windows are operator-run against these documented durations.
 
 **Deletion is a first-class operation, not an afterthought.** All working-state access — in
@@ -279,19 +266,6 @@ everything for this tenant" is one call regardless of whether that tenant's data
 live on a local filesystem or in cloud storage — there is no separate, easy-to-forget deletion
 path per storage backend.
 
-In the multi-tenant runtime, that cascade is wired into an actual account-deletion operation
-with three properties worth calling out, because they're the ones a data-protection review
-will ask about directly:
-
-1. **Step-up re-authentication.** An irreversible, full-account erasure requires re-proving
-   identity in the same request — an already-open session cannot trigger it silently.
-2. **Ordered, fail-loud erasure.** On-disk data is removed *before* the database rows that
-   reference it, specifically so that a mid-operation failure leaves the (still-valid) database
-   record intact and the operation retryable, rather than silently orphaning files after the
-   rows that pointed to them are already gone. A failure is surfaced as an error — an erasure
-   that cannot complete is never reported as if it had.
-3. **Database cascade** removes every row scoped to that tenant (profiles, run history, issued
-   API keys, and so on) in the same operation.
 
 **Portability pairs with deletion.** A tenant can request a full export of everything held for
 them — the same categories of database-held records, plus an enumeration of on-disk files that

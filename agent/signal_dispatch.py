@@ -48,15 +48,17 @@ import asyncio
 import json
 import logging
 import sys
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from agent.budget import vps_budget_ok
 from agent.config import Config
 from agent.ledgers import Ledgers
+from gtm_core.ledger_reads import history_rows as _history_rows
 from gtm_core.signals import SUGGESTED_ACTIONS
 
 #: ``SUGGESTED_ACTIONS`` is re-exported deliberately: T9 asserts that every action verb
@@ -144,6 +146,11 @@ ACTION_DISPATCH: dict[str, PackTarget | NotifyTarget | None] = {
     "review": None,
 }
 
+#: PRD-084 WS-R20: the only actions dispatched while the workspace is held (an owner stop, an
+#: operator's suspension). The opt-out mirror protects a person who opted out; every other signal is
+#: held back with no history row, so it stays undispatched and the first sweep after a resume runs it.
+PROTECTIVE_ACTIONS: frozenset[str] = frozenset({"suppress_on_provider"})
+
 
 def daily_cap(cfg: Config, profile: str) -> int:
     """Per-day dispatch ceiling from the profile's settings (default 10).
@@ -185,22 +192,6 @@ def profile_timezone(cfg: Config, profile: str) -> str:
         return DEFAULT_TIMEZONE
 
 
-def _history_rows(history_path: Path) -> list[dict]:
-    if not history_path.is_file():
-        return []
-    rows: list[dict] = []
-    with history_path.open("r", encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue  # matches the ledger reader's robustness
-    return rows
-
-
 def _signal_ids(row: dict) -> list[str]:
     return [str(i) for i in (row.get("source_items") or []) if i]
 
@@ -216,13 +207,19 @@ def undispatched(history_path: Path) -> list[dict]:
     # `dispatched is True` specifically, not "an audit row exists". A deferral writes a
     # row too — that is how the deferral is auditable — and treating it as done would
     # drop the signal permanently the first time either ceiling was hit, which is the
-    # exact opposite of what the ceilings are for.
-    done = {
-        sid
-        for r in rows
-        if r.get("event") == DISPATCHED_EVENT and r.get("dispatched") is True
-        for sid in _signal_ids(r)
-    }
+    # exact opposite of what the ceilings are for. A REOPEN row (:func:`reopen`, PRD-086
+    # audit F3) after a `dispatched: true` makes the signal pending again.
+    done: set[str] = set()
+    reopened: dict[str, int] = {}
+    for r in rows:
+        if r.get("event") != DISPATCHED_EVENT:
+            continue
+        for sid in _signal_ids(r):
+            if r.get("dispatched") is True:
+                done.add(sid)
+            elif r.get("reopened") is True:
+                done.discard(sid)
+                reopened[sid] = reopened.get(sid, 0) + 1
     out: list[dict] = []
     seen: set[str] = set()
     for r in rows:
@@ -232,7 +229,7 @@ def undispatched(history_path: Path) -> list[dict]:
             if sid in done or sid in seen:
                 continue
             seen.add(sid)
-            out.append({**r, "id": sid})
+            out.append({**r, "id": sid, **({"reopened": reopened[sid]} if sid in reopened else {})})
     return out
 
 
@@ -299,11 +296,52 @@ def _record(ledgers, signal: dict, action: str, *, dispatched: bool, note: str) 
     )
 
 
+def reopen(history_path: Path, signal_id: str, *, note: str) -> None:
+    """Make a settled signal pending again (PRD-086 audit F3): its run was admitted, then refused at the
+    worker's first claim. :func:`undispatched` counts the reopenings, so the retry gets a fresh key."""
+    root, profile = history_path.parent.parent, history_path.parent.name
+    row = {"event": DISPATCHED_EVENT, "dispatched": False, "reopened": True, "note": note}
+    Ledgers(SimpleNamespace(content_root=root), profile).append_history(
+        {**row, "skill": "signal-dispatch", "source_items": [signal_id]}
+    )
+
+
+#: How a caller runs one signal's pack instead of :func:`_run_pack_for`: ``None`` when it was started, a
+#: string (the history note) when it was finally refused. PRD-086 HS-R9.
+RunPack = Callable[[Config, str, PackTarget, dict], Awaitable[str | None]]
+
+
 async def _run_pack_for(cfg: Config, profile: str, target: PackTarget, signal: dict) -> None:
     """Run the target pack. Imported lazily — the CLI must stay light to --dry-run."""
     from agent.__main__ import _run_pack
 
     await _run_pack(cfg, profile, target.pack, target.variant)
+
+
+async def _start(cfg: Config, profile: str, target, signal: dict, run_pack: RunPack | None) -> str:
+    """Start one signal's target and return its history note. With ``run_pack`` the backend admits the
+    run (PRD-086 HS-R9) and nothing runs in this process; a string it returns is the note."""
+    if isinstance(target, NotifyTarget):
+        await target.notify(cfg, profile, signal)
+    elif run_pack is not None:
+        return await run_pack(cfg, profile, target, signal) or "dispatched"
+    else:
+        await _run_pack_for(cfg, profile, target, signal)
+    return "dispatched"
+
+
+async def _held_back(may_start, action: str, already_held: bool) -> bool:
+    """Whether this start waits for a resume: ``may_start`` said no, now or earlier in this loop. The
+    protective actions are never asked; a check that raises holds back (fail closed)."""
+    if may_start is None or action in PROTECTIVE_ACTIONS:
+        return False
+    if already_held:
+        return True
+    try:
+        return not await may_start()
+    except Exception:  # noqa: BLE001 — a check that cannot answer holds back, never starts
+        logger.warning("signal_dispatch: may_start failed; held back", exc_info=True)
+        return True
 
 
 async def dispatch(
@@ -312,13 +350,32 @@ async def dispatch(
     cfg: Config | None = None,
     dry_run: bool = False,
     today: str | None = None,
+    only: frozenset[str] | None = None,
+    may_start: Callable[[], Awaitable[bool]] | None = None,
+    run_pack: RunPack | None = None,
 ) -> int:
-    """Dispatch every undispatched signal for ``profile``. Returns an exit code."""
+    """Dispatch every undispatched signal for ``profile``. Returns an exit code. ``only`` (the
+    backend's opt-out poll passes ``PROTECTIVE_ACTIONS`` for a held workspace) skips every signal
+    whose action is not in it: no history row, no run, so it stays pending. ``may_start`` (the poll
+    passes a fresh hold read) is awaited right before each start whose action is not protective; once
+    it answers False, or raises, that signal and every later one is held back the same way (PRD-084,
+    red team RT-2). ``run_pack`` (the backend's opt-out poll passes an admission enqueuer, PRD-086 HS-R9)
+    replaces the in-process run: ``None`` back is dispatched, a string is a final refusal that settles the
+    signal with that note, and a raise keeps it pending like any failed dispatch."""
     cfg = cfg or Config.from_env()
     ledgers = Ledgers(cfg, profile)
     history_path = cfg.content_root / profile / "history.jsonl"
 
     pending = undispatched(history_path)
+    if only is not None:
+        kept = [s for s in pending if (s.get("suggested_action") or "review") in only]
+        if len(kept) < len(pending):
+            logger.info(
+                "signal_dispatch: profile=%s held back %d signal(s): the workspace is held",
+                profile,
+                len(pending) - len(kept),
+            )
+        pending = kept
     if not pending:
         logger.info("signal_dispatch: profile=%s nothing pending", profile)
         return 0
@@ -358,12 +415,17 @@ async def dispatch(
         )
         return 0
 
+    held_back = 0
     for signal in pending:
         action = signal.get("suggested_action") or "review"
         target = ACTION_DISPATCH.get(action)
 
         if target is None:
             _record(ledgers, signal, action, dispatched=False, note="no-op action")
+            continue
+
+        if await _held_back(may_start, action, held_back > 0):
+            held_back += 1  # no history row: it stays pending for the sweep after a resume
             continue
 
         if already >= cap:
@@ -379,10 +441,7 @@ async def dispatch(
             continue
 
         try:
-            if isinstance(target, NotifyTarget):
-                await target.notify(cfg, profile, signal)
-            else:
-                await _run_pack_for(cfg, profile, target, signal)
+            note = await _start(cfg, profile, target, signal, run_pack)
         except Exception:  # noqa: BLE001 — one bad signal must not strand the rest
             logger.warning(
                 "signal_dispatch: %s failed for %s", action, signal.get("id"), exc_info=True
@@ -390,9 +449,15 @@ async def dispatch(
             _record(ledgers, signal, action, dispatched=False, note="dispatch raised")
             continue
 
-        _record(ledgers, signal, action, dispatched=True, note="dispatched")
+        _record(ledgers, signal, action, dispatched=True, note=note)
         already += 1
 
+    if held_back:
+        logger.info(
+            "signal_dispatch: profile=%s held back %d signal(s): the workspace was held mid-dispatch",
+            profile,
+            held_back,
+        )
     return 0
 
 

@@ -54,8 +54,14 @@ tests/contracts/test_dashboard_roster_identity.py:
 # not fail on the very literal they exist to pin.
 tests/contracts/test_mcp_bridge_cli_contract.py:
 tests/integration/test_mcp_bridge_e2e.py:
+tests/integration/test_mcp_real_server_e2e.py:
+tests/integration/mcp_real_server_origin.py:
 
 # The backend-deploy overlay drift guard checks the generic deploy/ files for tenant tokens, so its
 # own forbidden-identifier pattern names them by design. The export's rsync excludes it from the
 # carve (scripts/oss-export.sh §2). Filtered by path so a copy elsewhere still flags.
 tests/contracts/test_oss_deploy_overlay.py:
+
+# Complexity allowlist entry and tenant-guard unit test for internal E2E test harness
+tests/test_e2e_harness_cleanup.py:
+tests/backend/test_e2e_harness_tenant_guard.py:

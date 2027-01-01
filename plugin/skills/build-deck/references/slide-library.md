@@ -11,7 +11,7 @@ rebuilding from scratch each time.
 **How to use:** in `outline.md`, add a `[Library: SLUG]` note in the Visual notes field of the
 relevant slide. The composer will substitute the spec below. You can also copy-paste the full spec
 as a standalone slide. Text in `『corner brackets』` is an instruction to write that element from
-`profiles/<active>/knowledge/product.md` — never paste it literally.
+the resolved `product.md` (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) — never paste it literally.
 
 ---
 
@@ -45,7 +45,7 @@ as a standalone slide. Text in `『corner brackets』` is an instruction to writ
 - One line per pillar: name it, then the buyer outcome it produces (『pillar name』: 『what it means the buyer can now do or prove』).
 - Keep it to three. An executive slide with four pillars has none.
 - Match each pillar to a phrase the persona already uses — this slide is orientation, not detail.
-**Source references:** profiles/<active>/knowledge/product.md — pillar / top-level benefits section
+**Source references:** resolved `product.md` (`resolve_knowledge`) — pillar / top-level benefits section
 ```
 
 ---
@@ -64,7 +64,7 @@ as a standalone slide. Text in `『corner brackets』` is an instruction to writ
 - Lead product first: its one-line value proposition from product.md.
 - One line per companion product: name + what it adds to the suite.
 - Close with "work independently or as a suite" only if product.md supports it.
-**Source references:** profiles/<active>/knowledge/product.md — products / suite section; PROFILE.md products[]
+**Source references:** resolved `product.md` (`resolve_knowledge`) — products / suite section; PROFILE.md products[]
 ```
 
 ---
@@ -83,7 +83,7 @@ as a standalone slide. Text in `『corner brackets』` is an instruction to writ
 - One line per step: what happens at that step, and the guarantee it adds.
 - Be precise about inputs and outputs — this is the slide technical evaluators will interrogate.
 - No marketing language here; mechanism only.
-**Source references:** profiles/<active>/knowledge/product.md — flow / how-it-works section
+**Source references:** resolved `product.md` (`resolve_knowledge`) — flow / how-it-works section
 ```
 
 ---
@@ -102,7 +102,7 @@ as a standalone slide. Text in `『corner brackets』` is an instruction to writ
 - 2–3 bullets naming what is visible in the screenshot, drawn from product.md's feature list.
 - Never claim something the screenshot doesn't show — the audience will look.
 - Note any standard export / interop point the dashboard feeds, if product.md lists one.
-**Source references:** profiles/<active>/knowledge/product.md — features list (reporting / operational view)
+**Source references:** resolved `product.md` (`resolve_knowledge`) — features list (reporting / operational view)
 ```
 
 ---
@@ -120,7 +120,7 @@ as a standalone slide. Text in `『corner brackets』` is an instruction to writ
 **What to say:**
 - 3 bullets, each stating one property of the feature the buyer cares about (what it does, where it travels/applies, how it's controlled) — from product.md.
 - Tie the last bullet to the slide's persona: why this property matters to *them*.
-**Source references:** profiles/<active>/knowledge/product.md — the feature's section
+**Source references:** resolved `product.md` (`resolve_knowledge`) — the feature's section
 ```
 
 ---
@@ -138,7 +138,7 @@ as a standalone slide. Text in `『corner brackets』` is an instruction to writ
 **What to say:**
 - 3 bullets from that product's section in product.md: what it establishes, what it makes attributable or provable, what record it leaves.
 - State how it composes with the flagship — one line, from product.md.
-**Source references:** profiles/<active>/knowledge/product.md — the companion product's section
+**Source references:** resolved `product.md` (`resolve_knowledge`) — the companion product's section
 ```
 
 ---

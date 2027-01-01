@@ -87,7 +87,12 @@ def with_effective_age(snapshot: dict, campaigns: dict, now: datetime, *, scoped
         return snapshot
     members = ages["members"]
     broken = {i: v["cause"] for i, v in members.items() if v["cause"]}
-    dated = {i: health._parse_fetched(v["stamp"]) for i, v in members.items() if not v["cause"]}
+    dated: dict[str, datetime] = {}
+    for i, v in members.items():
+        if not v["cause"]:
+            d = health._parse_fetched(v["stamp"])
+            assert d is not None  # a cause-less stamp already passed figures_age_days
+            dated[i] = d
     oldest = min(dated, key=lambda i: dated[i]) if dated else None
     cause = "edited" if ages["edited"] else (next(iter(broken.values())) if broken else None)
     # An unreadable or future stamp is passed through so the page words it as what it is

@@ -352,7 +352,7 @@ def _digest_or_none(rep: Report, what: str, path: Path, cache) -> str | None:
 
 
 def _verify_content_inputs(
-    rep: Report, root: Path, recorded: dict[str, str], cache: dict[Path, str] | None = None
+    rep: Report, root: Path, recorded: dict[str, str | None], cache: dict[Path, str] | None = None
 ) -> None:
     """The ``inputs[].path`` half of :func:`verify_inventory` — split out to keep that
     function's branching under the §R10 complexity ceiling."""
@@ -373,7 +373,9 @@ def _verify_content_inputs(
             rep.changed.append(rel)
 
 
-def _verify_globs(rep: Report, root: Path, globs: list[str], recorded: dict[str, str]) -> None:
+def _verify_globs(
+    rep: Report, root: Path, globs: list[str], recorded: dict[str, str | None]
+) -> None:
     """The ``globs`` half — confines each pattern the same lexical way before it ever
     reaches `_resolve`/`glob.glob`, so a crafted ``../other/*`` cannot enumerate a sibling
     tenant's filenames into ``new`` and an absolute glob cannot crash `relative_to` below."""

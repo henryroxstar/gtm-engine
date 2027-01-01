@@ -6,7 +6,7 @@
     "voice ban violated: 'game-changer'"
   ],
   "warnings": [
-    "hook lacks a concrete anchor or is not self-contained (see docs/hook-craft.md)",
+    "hook lacks a concrete anchor or is not self-contained (see docs/playbooks/hook-craft.md)",
     "hook_id 'widget-99' not found in any hook matrix"
   ],
   "checks": {

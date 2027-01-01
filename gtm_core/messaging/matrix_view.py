@@ -47,10 +47,12 @@ Stdlib only. No socket, no paid call, and no write anywhere but the resolved mat
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 from ..fsio import atomic_write_text
-from ..paths import resolve_knowledge_file
+from ..paths import resolve_knowledge_file, template_knowledge_dir
 from .registry import ANGLES_FILE, OPENER_KINDS, Angle, Registry, RegistryError
 
 #: The generated file, by the name every skill and the coverage report already know it by.
@@ -91,8 +93,8 @@ UNCHANGED = "unchanged"
 #: machine-readable token in the structure, rather than prose in the preamble for a parser to
 #: infer, and rather than a second channel in the banner that a hand-authored seat matrix
 #: could never carry. It is not IMPORTED from
-#: :class:`~gtm_core.hook_coverage.matrix.RowAxis` — that import pulls the dev-only
-#: ``tests/linter`` tree onto ``sys.path`` at module load, which the registry may not do (see
+#: :class:`~gtm_core.hook_coverage.matrix.RowAxis` — that import pulls the whole copy-gate
+#: package (``gtm_core.linters.outreach``) in at module load, which the registry may not do (see
 #: :func:`_canonical`) — so the agreement between the word written here and the axis the
 #: parser reads back is asserted instead, on every render, by
 #: ``tests/unit/test_messaging_matrix_view.py``. See :class:`RowAxis` for what a mixed axis
@@ -120,8 +122,8 @@ def _canonical(text: str) -> str:
     Uses the parser's OWN normaliser rather than a copy of it, because a second definition of
     "what a cell says" is exactly the drift this module exists to remove. Imported inside the
     function for the reason :func:`gtm_core.messaging.registry._load_premises` gives:
-    ``hook_coverage.config`` puts ``tests/linter`` on ``sys.path`` at import time, and neither
-    the registry nor its CLI may depend on a dev-only tree that a deployed install lacks.
+    ``hook_coverage.config`` pulls in the whole copy-gate package at import time, and neither
+    the registry nor its CLI may take that graph on at module load.
 
     Applied to a fixpoint, not once. ``_clean_cell`` strips a single leading NEW badge, so two
     of them survive one pass; it never lengthens its input, so the loop terminates.
@@ -323,18 +325,70 @@ def matrix_state(registry: Registry, path: Path) -> str:
     return CURRENT if current == render(registry) else STALE
 
 
-def write_matrix(registry: Registry, path: Path) -> str:
-    """Regenerate ``path`` from ``registry``; refuse a file this command did not write.
+_REPO_TEMPLATE_MATRIX = (
+    Path(__file__).resolve().parents[2] / "profiles" / "_template" / "knowledge" / MATRIX_FILE
+)
 
-    Rendered before the target is touched, so a registry that cannot be rendered leaves the
-    existing matrix exactly as it was rather than truncated. Written through
-    :func:`gtm_core.fsio.atomic_write_text` — the same guarantee every other rewrite in this
-    repo gets — so a reader sees the whole old file or the whole new one and never a half.
+
+#: The starter as it read before 2026-12-25, when one line of it was reworded. A company may still hold it.
+_EARLIER_TEMPLATE_SHA256 = frozenset(
+    {"eac72a6c07f2aa5cb51c1da3a69930d76ecb969aea7f2097357189d2fae2ab4d"}
+)
+
+
+def _profile_dir_for_matrix(path: Path) -> Path | None:
+    if path.parent.name == "knowledge":
+        return path.parent.parent
+    if path.parent.parent.name == "products":
+        return path.parent.parent.parent
+    return None
+
+
+def is_replaceable_stub(path: Path) -> bool:
+    """True when an unbannered ``hook-matrix.md`` is an unmodified ``_template`` copy or matches
+    the profile's Day-0 ``.rendered_manifest.json`` hash (and is therefore safe to regenerate)."""
+    if not path.is_file() or path.name != MATRIX_FILE:
+        return False
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() in _EARLIER_TEMPLATE_SHA256:
+        return True
+    profile_dir = _profile_dir_for_matrix(path)
+    candidates: list[Path] = [_REPO_TEMPLATE_MATRIX, template_knowledge_dir() / MATRIX_FILE]
+    if profile_dir is not None:
+        candidates.insert(0, profile_dir.parent / "_template" / "knowledge" / MATRIX_FILE)
+        manifest_file = profile_dir / ".rendered_manifest.json"
+        if manifest_file.is_file():
+            try:
+                manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+                rel = path.relative_to(profile_dir).as_posix()
+                if isinstance(manifest, dict) and isinstance(manifest.get(rel), str):
+                    if hashlib.sha256(raw).hexdigest() == manifest[rel]:
+                        return True
+            except (OSError, ValueError):
+                pass
+    for tmpl in candidates:
+        if tmpl.is_file():
+            try:
+                if raw == tmpl.read_bytes():
+                    return True
+            except OSError:
+                pass
+    return False
+
+
+def write_matrix(registry: Registry, path: Path) -> str:
+    """Regenerate ``path`` from ``registry``; refuse a hand-authored file this command did not write.
+
+    An unmodified ``_template/knowledge/hook-matrix.md`` copy or a Day-0 file matching
+    ``.rendered_manifest.json`` is treated as replaceable starter scaffolding rather than a
+    hand-authored matrix. Rendered before the target is touched, so a registry that cannot be
+    rendered leaves the existing matrix untouched. Written through
+    :func:`gtm_core.fsio.atomic_write_text` so a reader sees the whole old file or the whole new one.
     """
     text = render(registry)
     if path.is_file():
         current = _read(path)
-        if not is_generated(current):
+        if not is_generated(current) and not is_replaceable_stub(path):
             raise MatrixError(
                 f"{MATRIX_FILE}: {path} — no `{BANNER_MARK}` banner on line 1, so this command "
                 "did not write it; refusing to overwrite a hand-authored matrix"

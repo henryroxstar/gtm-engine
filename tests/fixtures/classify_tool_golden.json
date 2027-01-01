@@ -1272,10 +1272,11 @@
   },
   {
    "allowed_skills": null,
-   "decision": "allow",
+   "decision": "deny",
    "input": {
     "command": "grep -rn foo ."
    },
+   "note": "Updated 2026-12-10 for PRD-112 R1c: unguarded recursive grep over `.` (SECRET_ROOTS) is now denied as secret_recursive.",
    "tool": "Bash"
   },
   {

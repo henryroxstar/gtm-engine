@@ -16,14 +16,11 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-from .capture_index import fetched_at_key, filed_just_now, read_tolerant
+from . import fsio
+from .append_only import held
+from .capture_index import fetched_at_key, filed_just_now, index_path, read_tolerant
 from .merge_hygiene import Finding
 from .paths import _safe_segment, resolve_content_root
-
-try:  # POSIX advisory file lock, as in gtm_core.ledgers
-    import fcntl
-except ImportError:  # pragma: no cover
-    fcntl = None  # type: ignore[assignment]
 
 __all__ = [
     "Capture",
@@ -197,45 +194,37 @@ def store_capture(
     dir_path.mkdir(parents=True, exist_ok=True)
 
     sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    (dir_path / f"{sha}.txt").write_text(text, encoding="utf-8")
-
     ts = fetched_at or datetime.datetime.now(datetime.UTC).isoformat()
     norm = url_norm(url)
     entry = {"url_norm": norm, "fetched_at": ts, "sha256": sha, "tool": tool}
+    index_file = dir_path / "index.jsonl"
+    sources_file = dir_path / "sources.jsonl"
+    row = json.dumps(entry, ensure_ascii=False) + "\n"
 
-    with open(dir_path / "index.jsonl", "a+", encoding="utf-8") as idx:
-        if fcntl is not None:
-            fcntl.flock(idx.fileno(), fcntl.LOCK_EX)
-        try:
-            # The same page filed twice in a moment is one paid call seen by two hooks (a headless
-            # capture run has the run's hook and the project's), so it is one row. A later fetch
-            # is a new row: cadence reads the date of the newest one.
-            if filed_just_now(dir_path / "index.jsonl", norm, sha, ts):
-                return sha
-            for fname in ("index.jsonl", "sources.jsonl"):
-                with open(dir_path / fname, "a", encoding="utf-8") as f:
-                    f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        finally:
-            if fcntl is not None:
-                fcntl.flock(idx.fileno(), fcntl.LOCK_UN)
+    with held(index_file) as writer:
+        # Write .txt under the index lock so prune cannot unlink it as an unindexed orphan.
+        (dir_path / f"{sha}.txt").write_text(text, encoding="utf-8")
+        # The same page filed twice in a moment is one paid call seen by two hooks (a headless
+        # capture run has the run's hook and the project's), so it is one row. A later fetch
+        # is a new row: cadence reads the date of the newest one.
+        if filed_just_now(index_file, norm, sha, ts):
+            return sha
+        writer.append(row, torn="terminate", fsync=False)
+        writer.append(row, torn="terminate", fsync=False, to=sources_file)
 
     return sha
 
 
 def _read_index_entries(dir_path: Path) -> list[dict]:
     entries: list[dict] = []
-    p = (
-        dir_path / "index.jsonl"
-        if (dir_path / "index.jsonl").is_file()
-        else dir_path / "sources.jsonl"
-    )
+    p = index_path(dir_path)
     if not p.is_file():
         return []
     try:
         content = p.read_text(encoding="utf-8")
     except OSError as exc:
         raise ValueError(f"Unreadable capture index {p}: {exc}") from exc
-    for lineno, line in enumerate(content.splitlines(), start=1):
+    for lineno, line in enumerate(content.split("\n"), start=1):
         line = line.strip()
         if not line:
             continue
@@ -418,6 +407,35 @@ def _parse_iso_date(val: str) -> datetime.date | None:
         return None
 
 
+def _compute_prune(
+    dir_path: Path,
+    older_than_days: int | None,
+    as_of: datetime.date | None,
+) -> tuple[list[Path], list[dict]]:
+    from .signal_obs.state import referenced_shas
+
+    entries = _read_index_entries(dir_path)
+    today = as_of or datetime.date.today()
+    # A capture a member-set state file still points at is not ours to delete (R1.4).
+    try:
+        protected = referenced_shas(dir_path.parent / "prospects" / "observations")
+    except ValueError as exc:
+        raise ValueError(f"Refusing to prune, nothing deleted: {exc}") from exc
+
+    active_entries: list[dict] = []
+    for e in entries:
+        dt = _parse_iso_date(e.get("fetched_at", ""))
+        if older_than_days is not None and dt is not None and e.get("sha256") not in protected:
+            age = (today - dt).days
+            if age > older_than_days:
+                continue
+        active_entries.append(e)
+
+    active_hashes = {e.get("sha256") for e in active_entries if e.get("sha256")} | protected
+    all_files = sorted(dir_path.glob("*.txt"))
+    return [f for f in all_files if f.stem not in active_hashes], active_entries
+
+
 def prune(
     sources_dir: Path | str | None = None,
     *,
@@ -430,43 +448,21 @@ def prune(
     dir_path = _resolve_sources_dir(sources_dir, profile)
     if not dir_path.is_dir():
         return []
+    if not apply:
+        return _compute_prune(dir_path, older_than_days, as_of)[0]
 
-    from .signal_obs.state import referenced_shas
-
-    entries = _read_index_entries(dir_path)
-    today = as_of or datetime.date.today()
-    # A capture a member-set state file still points at is not ours to delete (R1.4).
-    try:
-        protected = referenced_shas(dir_path.parent / "prospects" / "observations")
-    except ValueError as exc:
-        raise ValueError(f"Refusing to prune, nothing deleted: {exc}") from exc
-
-    active_entries: list[dict] = []
-    expired_entries: list[dict] = []
-    for e in entries:
-        dt = _parse_iso_date(e.get("fetched_at", ""))
-        if older_than_days is not None and dt is not None and e.get("sha256") not in protected:
-            age = (today - dt).days
-            if age > older_than_days:
-                expired_entries.append(e)
-                continue
-        active_entries.append(e)
-
-    active_hashes = {e.get("sha256") for e in active_entries if e.get("sha256")} | protected
-    all_files = sorted(dir_path.glob("*.txt"))
-    to_remove = [f for f in all_files if f.stem not in active_hashes]
-
-    if apply:
+    with held(dir_path / "index.jsonl"):
+        to_remove, active_entries = _compute_prune(dir_path, older_than_days, as_of)
         for f in to_remove:
             try:
                 f.unlink(missing_ok=True)
             except OSError:
                 pass
         if older_than_days is not None:
-            lines = [json.dumps(e, ensure_ascii=False) + "\n" for e in active_entries]
-            for fname in ("index.jsonl", "sources.jsonl"):
-                (dir_path / fname).write_text("".join(lines), encoding="utf-8")
-
+            text = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in active_entries)
+            # sources.jsonl first, index.jsonl last: releasing index.jsonl lets waiting writers reopen it.
+            for fname in ("sources.jsonl", "index.jsonl"):
+                fsio.atomic_write_text(dir_path / fname, text, mode=0o644)
     return to_remove
 
 
@@ -507,7 +503,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Total: {len(removed)} file(s)")
         return 0
 
-    if args.cmd == "capture":
+    else:  # capture — argparse requires one of the two subcommands
         text = ""
         if args.file is not None:
             text = args.file.read_text(encoding="utf-8")

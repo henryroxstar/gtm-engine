@@ -24,6 +24,7 @@ import math
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from PIL import Image, ImageDraw
 
@@ -135,7 +136,10 @@ def _parse_one(raw: object, index: int, duration_s: float) -> _Action:
         "highlight",
         start,
         end,
-        rect=tuple(_num(v, where=f"{where}.rect") for v in rect_raw),
+        rect=cast(
+            "tuple[float, float, float, float]",
+            tuple(_num(v, where=f"{where}.rect") for v in rect_raw),
+        ),
         shape=raw.get("shape", "rect"),
         dim=_num(raw.get("dim", 0.38), where=f"{where}.dim"),
         draw_s=_num(raw.get("draw_s", min(0.4, span * 0.4)), where=f"{where}.draw_s"),
@@ -230,7 +234,9 @@ def _canvas_rgb(src: Image.Image) -> tuple[int, int, int]:
     against exactly this colour, by construction, rather than re-deriving its own idea of "the
     background" that could quietly drift from what this scene actually draws.
     """
-    return tuple(src.getpixel((2, 2)))[:3]
+    px = src.getpixel((2, 2))
+    assert isinstance(px, tuple)  # an RGB image's pixel is a band tuple, never a scalar
+    return px[0], px[1], px[2]
 
 
 # ── camera: scale + a resolved centre for the hold (idle drift); a pixel offset for enter/exit ───
@@ -275,7 +281,7 @@ def _resize_cover(
     cx = max(cw / 2, min(sw - cw / 2, cx_frac * sw))
     cy = max(ch / 2, min(sh - ch / 2, cy_frac * sh))
     box = (cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2)
-    return src.resize((w, h), Image.LANCZOS, box=box)
+    return src.resize((w, h), Image.Resampling.LANCZOS, box=box)
 
 
 def _draw_highlights(
@@ -285,6 +291,7 @@ def _draw_highlights(
     for a in actions:
         if a.kind != "highlight" or not (a.start_s <= t < a.end_s):
             continue
+        assert a.rect is not None  # _parse_one requires a rect for every highlight
         box = marks.ring_box(a.rect, a.shape, content.width * 0.022)
         radius = min((box[3] - box[1]) / 2, content.width * 0.045)
         drawn = _ease_out(_window(t, a.start_s, a.start_s + a.draw_s))
@@ -297,6 +304,7 @@ def _draw_highlights(
             content, box, shape=a.shape, radius=radius, alpha=a.dim * drawn * fade, rgb=ink_rgb
         )
         if before is not None:
+            assert a.dim_rect is not None  # `before` is only copied when a dim_rect was declared
             revert = Image.new("L", content.size, 255)
             ImageDraw.Draw(revert).rectangle(a.dim_rect, fill=0)
             content.paste(before, (0, 0), revert)
@@ -350,12 +358,20 @@ def _frame(
     if enter and enter.start_s <= t < enter.end_s:
         wl = _window(t, enter.start_s, enter.end_s)
         dx, dy = _edge_offset(enter.edge, 1.0 - _spring(wl), w, h)
-        layer = content if content.size == (sw, sh) else content.resize((sw, sh), Image.LANCZOS)
+        layer = (
+            content
+            if content.size == (sw, sh)
+            else content.resize((sw, sh), Image.Resampling.LANCZOS)
+        )
         opacity = _ease_out(_window(wl, 0.0, 0.6))
     elif exit_ and exit_.start_s <= t < exit_.end_s:
         wl = _window(t, exit_.start_s, exit_.end_s)
         dx, dy = _edge_offset(exit_.edge, 1.0 - _spring(1.0 - wl), w, h)
-        layer = content if content.size == (sw, sh) else content.resize((sw, sh), Image.LANCZOS)
+        layer = (
+            content
+            if content.size == (sw, sh)
+            else content.resize((sw, sh), Image.Resampling.LANCZOS)
+        )
         opacity = 1.0 - _ease_in_out(_window(wl, 0.25, 1.0))
     else:
         hold_start = enter.end_s if enter else 0.0
@@ -374,7 +390,9 @@ def _frame(
             cx_frac=0.5 + dxf,
             cy_frac=0.5 + dyf,
         )
-        layer = zoomed if zoomed.size == (sw, sh) else zoomed.resize((sw, sh), Image.LANCZOS)
+        layer = (
+            zoomed if zoomed.size == (sw, sh) else zoomed.resize((sw, sh), Image.Resampling.LANCZOS)
+        )
         dx, dy, opacity = 0.0, 0.0, 1.0
 
     if opacity <= 0:

@@ -422,3 +422,48 @@ def test_screen_ui_string_extras_ceilings():
     )
     errors, _ = sl.lint_shotlist(_doc(shots=[shot_good_headline]))
     assert not any("headline length" in e for e in errors)
+
+
+def test_shotlist_departures_ignored_and_forbidden_names_refused():
+    # 1. Top-level departures field warns that it is ignored
+    doc = _doc(departures={"palette": "neon"})
+    _, warnings = sl.lint_shotlist(doc)
+    assert any("top-level `departures` in shot list ignored" in w for w in warnings)
+
+    # 2. Forbidden name in shot prompt without identity binding errors
+    bad_shot = _shot(visual="Celebrity Cameo standing near laptop")
+    errors, _ = sl.lint_shotlist(
+        _doc(shots=[bad_shot]),
+        forbidden_names=["Celebrity Cameo"],
+    )
+    assert any("forbidden reference entity 'Celebrity Cameo'" in e for e in errors)
+
+    # 3. Forbidden name with approved binding passes
+    bound_shot = _shot(
+        visual="Celebrity Cameo standing near laptop",
+        identity_bindings={"soul_id": "soul_123"},
+    )
+    errors, _ = sl.lint_shotlist(
+        _doc(shots=[bound_shot]),
+        forbidden_names=["Celebrity Cameo"],
+    )
+    assert not any("forbidden reference entity" in e for e in errors)
+
+    # 4. Word boundary avoids false positive ("Dan" in "dancing")
+    dance_shot = _shot(visual="A dancing character on stage")
+    errors, _ = sl.lint_shotlist(
+        _doc(shots=[dance_shot]),
+        forbidden_names=["Dan"],
+    )
+    assert not any("forbidden reference entity" in e for e in errors)
+
+    # 5. Generic element_id does not bypass forbidden names
+    elem_shot = _shot(
+        visual="Dan standing near laptop",
+        identity_bindings={"element_id": "laptop_elem"},
+    )
+    errors, _ = sl.lint_shotlist(
+        _doc(shots=[elem_shot]),
+        forbidden_names=["Dan"],
+    )
+    assert any("forbidden reference entity 'Dan'" in e for e in errors)

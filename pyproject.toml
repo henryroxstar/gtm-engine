@@ -11,7 +11,10 @@ name = "gtm-engine-runtime"
 version = "0.1.0"
 description = "GTM Engine runtime: headless Claude Code (Agent SDK) brain + Telegram cockpit."
 readme = "README.md"
-requires-python = ">=3.11"
+# 3.12 floor (2026-11-15): every shipped artifact runs 3.13 (`.python-version`, both deploy
+# images, CI); 3.11.0-3.11.4 would pin the lock to a soupsieve release with open CVEs, the only
+# one published for that range. `uv` installs the pinned interpreter, so a host python is not it.
+requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Henry Roxas" }]
 
@@ -32,15 +35,9 @@ dependencies = [
   # installs via plain `pip install -e .` with no uv.lock to hold it back.
   "mcp>=1.2,<2.0",
   "httpx>=0.27",
-  "fastapi[standard]>=0.111",
-  "uvicorn>=0.29",
-  "pytest>=9.1.0",
-  # Backend API runtime (Phase D): async Postgres driver, JWT auth, password hashing.
   "asyncpg>=0.29",
-  "PyJWT[crypto]>=2.8",
-  "bcrypt>=4.0",
-  "email-validator>=2.0",
   "pydantic[email]>=2.0",
+  "pydantic-settings>=2.14",
   "higgsfield-client>=0.1.0",
   # PDF text extraction for onboarding ingest. Image-only pages fall back to the vision MCP.
   # Security floor: 6.14.2 fixes GHSA-g867-7843-wf8q / GHSA-5xf7-4p34-54qr / GHSA-55h5-xmcq-c37v /
@@ -48,16 +45,15 @@ dependencies = [
   # oversized-image memory blowup) — a malicious PDF could hang or OOM the process.
   # Raised to 6.16.1 on 2026-09-02: CVE-2026-84309 (fixed 6.16.0), CVE-2026-84310 and
   # CVE-2026-84311 (fixed 6.16.1) — the pip-audit gate in static-analysis.yml.
-  "pypdf>=6.16.1",
+  # Raised to 7.2.0 on 2026-12-24: CVE-2026-150312 (memory exhaustion while parsing a crafted CMap).
+  # The fix has no 6.x backport.
+  "pypdf>=7.2.0",
   "markitdown[pptx]>=0.1.6",
   "python-docx>=1.2.0",
   "reportlab>=5.0.0",
-  "slowapi>=0.1.10",
   # A5 step 3: shared cross-worker state. The deployed compose has set REDIS_URL and
   # run a redis service since V017 — with no client installed, _build_limiter() caught
   # the ImportError and silently fell back to per-process memory://, so that shared
-  # storage had never once been used. Also carries the SSE/gate fan-out (backend/broker.py).
-  "redis>=5",
   "matplotlib>=3.11.0",
   # gtm_core/captions.py rasterises caption text to PNG (F1): the operator's local ffmpeg has
   # no libfreetype/libass, so drawtext/ass/subtitles
@@ -75,23 +71,43 @@ dependencies = [
   # rich; declaring it explicitly changes no resolution and adds no wheel.
   "markdown-it-py>=4.0",
   "playwright>=1.40",
+  "pyyaml>=6.0.3",
 ]
 
 [project.optional-dependencies]
 # Dev/test only. The unit tests under tests/agent/ are SDK-independent and run on
 # pure stdlib + pytest — they never import claude_agent_sdk, so `pytest` is the
 # only dev dependency needed to exercise them.
-dev = ["pytest>=8", "pytest-cov>=5.0", "hypothesis>=6.100"]
-# Static-analysis toolchain (Ruff lint+format, Bandit security, Semgrep, the
-# pre-commit runner). Install with `uv sync --extra lint`. Kept out of the
-# runtime deps so the production image stays lean. Pins are mirrored in
-# .pre-commit-config.yaml and .github/workflows/static-analysis.yml — bump all
-# three together.
-lint = ["ruff>=0.15", "bandit[toml]>=1.9", "semgrep>=1.167", "pre-commit>=4"]
-# Error tracking (backend). Optional so the base image + unit suites stay lean;
-# backend/observability.py no-ops when this is absent or SENTRY_DSN is unset.
-# Install in the deployed image with `uv sync --extra observability`.
-observability = ["sentry-sdk[fastapi]>=2.0"]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5.0",
+    "hypothesis>=6.100",
+    "pytest-xdist>=3.8.0",
+    # basedpyright, not pyright: the same checker (1.40.2 is built on pyright 1.1.414) plus
+    # rules pyright lacks, and an editor extension on Open VSX so Antigravity runs the
+    # identical checker. It reads [tool.pyright] below unchanged.
+    "basedpyright>=1.40.2",
+    # Module boundaries (tach.toml); the CI job pins the same version.
+    "tach>=0.35.3",
+    # Postgres migration linter (.squawk.toml, scripts/squawk_changed.sh); CI pins the same.
+    "squawk-cli>=2.71.0",
+]
+# Static-analysis toolchain (Ruff lint+format, Bandit security, the pre-commit
+# runner). Install with `uv sync --extra lint`. Kept out of the runtime deps so
+# the production image stays lean. Pins are mirrored in .pre-commit-config.yaml
+# and .github/workflows/static-analysis.yml — bump all three together.
+#
+# Semgrep is deliberately NOT in this extra (2026-11-16). Every semgrep release
+# pins `opentelemetry-api~=1.37.0` and one exact `mcp`, and an extra shares ONE
+# resolution with the runtime. In this extra it held a vulnerable OpenTelemetry
+# in uv.lock (GHSA-xcq7-p3pf-p88h, GHSA-mf5v-w3w3-f6cg), and it would pin the
+# runtime to that version the day a runtime dependency needs OpenTelemetry
+# (mcp 2.x does). Semgrep runs from its own pinned environments instead: the
+# pre-commit hook (`uv run pre-commit run semgrep --all-files`) and CI. For the
+# bare CLI use a throwaway environment at the pre-commit `rev`:
+#   uv run --no-project --with semgrep==<rev> semgrep scan --config .semgrep/ ...
+# tests/contracts/test_semgrep_outside_lock.py holds this and the version pins.
+lint = ["ruff>=0.15", "bandit[toml]>=1.9", "pre-commit>=4"]
 
 [project.scripts]
 # Headless / cron entrypoint for one-shot skill runs, e.g.:
@@ -101,28 +117,31 @@ gtm-agent = "agent.__main__:main"
 gtm-cockpit = "cockpit.bot:main"
 
 [tool.uv]
-# Security override: force the MCP Python SDK to a patched release. `semgrep`
-# (lint extra) hard-pins `mcp==1.23.3` transitively, which otherwise holds the
-# whole lock at 1.23.3 — vulnerable to CVE-2026-52869/52870/59950 (HTTP-transport
-# principal check, cross-client task handlers, WebSocket Host/Origin). semgrep is
-# never in the runtime image and is installed standalone in CI + pre-commit, so
-# co-locating it with a newer mcp only affects `uv sync --extra lint` locally, and
-# `semgrep scan` does not import mcp. Drop this override once semgrep relaxes the pin.
+# Security floor: hold the MCP Python SDK at a patched release (CVE-2026-52869/52870/59950:
+# HTTP-transport principal check, cross-client task handlers, WebSocket Host/Origin). It is
+# an override because `semgrep`, then in the lint extra, hard-pinned one exact `mcp` and held
+# the whole lock at 1.23.3. semgrep left the lock on 2026-11-16 (see the lint extra above),
+# so nothing caps `mcp` any more and this line now only repeats the project pin with a higher
+# floor. Folding it into the project pin (`mcp>=1.30.0,<2.0`) and deleting it is a separate
+# change: read the next paragraph first.
 #
 # The `<2.0` ceiling is LOAD-BEARING and must mirror the project pin above. An override
-# REPLACES the project constraint rather than narrowing it, and `deploy/Dockerfile.mcp`
 # installs with `uv pip install --system .`, which reads this table — so an unbounded
 # override silently re-opened the exact ceiling `mcp>=1.2,<2.0` exists to hold. Measured
-# 2026-08-31: that image built as committed installed mcp 2.1.1, and `python -m mcp_server`
-# (its own CMD) died at `from mcp.server.fastmcp import Context, FastMCP`. The comment above
-# claiming this override "only affects `uv sync --extra lint` locally" was wrong, which is
-# why the ceiling is now stated here explicitly rather than inherited.
+# (its own CMD) died at `from mcp.server.fastmcp import Context, FastMCP`. An earlier comment
+# here claimed this override "only affects `uv sync --extra lint` locally"; that was wrong,
+# which is why the ceiling is now stated here explicitly rather than inherited.
+# Since 2026-11-15 (PRD-078 TI-R21) the ceiling binds at `uv lock` time only: all three images
+# install the lock's `uv export` (every version `==`-pinned, so nothing resolves), and the two
+# hosted images pass `--no-config` on that line, so this table is never read in an image build.
+# The `--no-deps .` line that follows still reads it and resolves nothing. Keep the ceiling: it
+# is what holds `uv.lock` below 2.0 when `uv lock` runs.
 override-dependencies = ["mcp>=1.30.0,<2.0"]
-# Security constraint: float the transitive `click` past the PYSEC-2026-2132 fix (8.3.3).
-# `click` is pulled in only by dev/CLI tooling (semgrep via click-option-group, fastapi-cli,
-# uvicorn) — never used to parse untrusted input in the runtime. semgrep 1.167.0 otherwise caps
-# click at 8.1.8; this floor lets uv pick a patched click (and a compatible semgrep) in the lock.
-# The runtime image is unaffected (semgrep/fastapi-cli are not shipped). Drop once the deps relax.
+# Security constraint: keep the transitive `click` at or past the PYSEC-2026-2132 fix (8.3.3).
+# `click` comes in through CLI tooling (uvicorn, rich-toolkit, magika) and is never used to
+# parse untrusted input in the runtime. The cap this floor was written against came from
+# `semgrep`, which left the lock on 2026-11-16 (see the lint extra above). Nothing caps `click`
+# now, so this is a floor only; it can go in the same separate change as the `mcp` override.
 constraint-dependencies = ["click>=8.3.3"]
 
 [tool.setuptools.package-data]
@@ -132,6 +151,13 @@ constraint-dependencies = ["click>=8.3.3"]
 # it imports fine and then raises FileNotFoundError on the first --scope all, which is the
 # failure mode the explicit `packages` list below already exists to prevent for modules.
 "gtm_core.email_campaign_dashboard" = ["*.html", "*.js"]
+# Registries, scene templates and migrations read beside their module (Path(__file__).parent).
+# Missing from the wheel until 2026-11-06 (#567): the image ran only because /app also held the
+# source tree. tests/contracts/test_packaging_manifest.py fails on any unlisted data file.
+"gtm_core" = ["*.toml"]
+"gtm_core.design_lint" = ["*.toml"]
+"gtm_core.screen_ui" = ["html/**/*"]
+"gtm_core.screen_ui.mc_video" = ["*.mjs", "assets/*"]
 
 [tool.setuptools]
 # Explicit package list — EVERY directory with an __init__.py under the five source
@@ -140,74 +166,114 @@ constraint-dependencies = ["click>=8.3.3"]
 # copied source tree sits ahead of site-packages) but VANISHES from the installed wheel.
 # Fourteen real packages were in that state until 2026-09-02, masked only by the CWD.
 # tests/contracts/test_packaging_manifest.py fails CI on any drift in either direction.
-# `backend/schema/` (SQL migrations, no __init__.py) is not a package; its .sql files are
-# not shipped by the wheel either — the container reads them from the copied source tree.
+# as package-data of `backend` (see [tool.setuptools.package-data]).
 # `tests` is dev-only and intentionally excluded from the distribution.
 packages = [
   "agent",
   "agent.mcp",
   "agent.mcp.apollo",
+  "agent.mcp.apollo.server",
   "agent.mcp.deck",
-  "agent.mcp.gemini_image",
-  "agent.mcp.higgsfield_video",
   "agent.mcp.judge",
+  "agent.mcp.news",
   "agent.mcp.rocketreach",
   "agent.mcp.saleshandy",
+  "agent.mcp.saleshandy.server",
+  "agent.mcp.sequencer",
+  "agent.mcp.sequencer.adapters",
   "agent.mcp.syften",
   "agent.mcp.tts",
   "agent.mcp.vision",
   "agent.onboard",
   "agent.mcp.worker",
-  "backend",
-  "backend.callers",
-  "backend.routers",
-  "backend.services",
-  "backend.services.runs",
-  "backend.services.signals",
+  "agent.main_cli",
+  "agent.publish",
+  "agent.permissions",
+  "agent.sandbox",
+  "agent.session",
   "cockpit",
   "gtm_core",
   "gtm_core.community_signal",
   "gtm_core.journey",
   "gtm_core.packs",
+    "gtm_core.account_integrity",
     "gtm_core.adjudication",
     "gtm_core.brief_lint",
+    "gtm_core.build_eval_sheet",
+    "gtm_core.captions",
+    "gtm_core.cells",
     "gtm_core.content_quality",
     "gtm_core.deck_lint",
     "gtm_core.design_lint",
     "gtm_core.diagrams",
+    "gtm_core.diagrams.drawio_extract",
+    "gtm_core.diagrams.mermaid_extract",
+    "gtm_core.diagrams.render",
     "gtm_core.email_campaign_dashboard",
+    "gtm_core.email_campaign_dashboard.styles",
+    "gtm_core.email_compliance",
+    "gtm_core.eval_calibration",
+    "gtm_core.gating",
+    "gtm_core.brandkit",
+    "gtm_core.gtm_distill",
+    "gtm_core.hook_score",
     "gtm_core.hook_coverage",
+    "gtm_core.hooks",
+    "gtm_core.knowledge_staging",
     "gtm_core.icp_check",
     "gtm_core.lanes",
+  "gtm_core.linters",
+  "gtm_core.linters.content_linter",
+  "gtm_core.linters.outreach",
+  "gtm_core.linters.outreach.rules_render",
+  "gtm_core.linters.outreach.rules_derivation",
+  "gtm_core.linters.outreach.cli",
     "gtm_core.merge_hygiene",
     "gtm_core.messaging",
+    "gtm_core.messaging_intake",
+    "gtm_core.metering",
+    "gtm_core.outcomes",
     "gtm_core.prospects_consolidate",
+    "gtm_core.prospects_state",
+    "gtm_core.preflight_report",
+    "gtm_core.product_declare",
+    "gtm_core.render_manifest",
+    "gtm_core.suppression",
     "gtm_core.role_vocabulary",
     "gtm_core.scorecard",
     "gtm_core.screen_ui",
     "gtm_core.film",
     "gtm_core.screen_ui.scenes",
     "gtm_core.screen_ui.mc_video",
+    "gtm_core.send_cards",
     "gtm_core.shots_lint",
     "gtm_core.signal_events",
     "gtm_core.signal_obs",
+    "gtm_core.signal_record",
   "gtm_core.prospects",
   "gtm_core.skills",
   "gtm_core.vfs",
   "gtm_core.visuals",
-  "mcp_server",
+  "gtm_core.visuals.render_html",
 ]
 
 [tool.pytest.ini_options]
 # Keep test discovery scoped to tests/ and quiet about the SDK packages, which
 # may not be importable in a bare unit-test environment.
 testpaths = ["tests"]
-addopts = "-q"
+# `-p no:tach`: tach ships a pytest plugin that loads itself and prints impact-analysis notes
+# on every run. scripts/affected_tests.py already picks the affected tests, so it stays off.
+addopts = "-q -p no:tach"
+filterwarnings = [
+    "error:coroutine .* was never awaited:RuntimeWarning",
+    "ignore:.*AsyncMockMixin.*:pytest.PytestUnraisableExceptionWarning",
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:DeprecationWarning",
+    "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning",
+]
 markers = [
     "integration: integration tests requiring browser or external services",
     "private_tree: asserts over a census only the private tree has (tenant profiles, the un-carved oss-export.sh); auto-skipped inside a public OSS carve — see tests/conftest.py",
-    "dbtest: live-Postgres tenant-isolation tests (FORCE RLS + gtm_api role); skipped unless GTM_TEST_PG_ADMIN_DSN is set — see tests/backend/conftest.py + the backend-db CI job",
-    "live_stack: HTTP acceptance test against a RUNNING backend stack; applied automatically to everything under tests/live except modules whose name ends in _unit, and skipped unless GTM_LIVE_BASE_URL is set — see tests/live/conftest.py",
+    "staging_e2e: runs against a deployed staging stack; excluded from the hermetic local/CI live runs",
     "p0: tests/live phase-0 sanity suite — proves the scaffold itself works",
     "p1: tests/live phase-1 suite",
     "p2: tests/live phase-2 suite",
@@ -215,10 +281,11 @@ markers = [
     "p4: tests/live phase-4 suite",
     "p5: tests/live phase-5 suite",
     "p6: tests/live phase-6 suite",
-    "real_executor: needs a real model executor and SPENDS MONEY; skipped unless GTM_LIVE_REAL_EXECUTOR=1 is set (never via -m) — see tests/live/conftest.py",
-    "local_fake: needs the local fake-run stack (a loopback GTM_LIVE_BASE_URL AND GTM_LIVE_FAKE_RUNS=1); skipped otherwise — see tests/live/conftest.py",
-    "recreate_cmd: needs an operator-supplied stack-recreate command; skipped unless GTM_LIVE_RECREATE_CMD is set to a shell command string — see tests/live/conftest.py",
-    "multi_worker: needs a stack started with more than one worker; skipped unless GTM_LIVE_WORKERS is set to an integer >= 2 — see tests/live/conftest.py",
+    "p7: tests/live phase-7 suite (billing/wallet matrix)",
+    "p8: tests/live phase-8 suite (offboarding/byok/webhooks)",
+    "p9: tests/live phase-9 suite (one file per route group, #568)",
+    "route(\"METHOD /path\"): the API route a tests/live test covers; tests/contracts/test_every_route_has_a_live_test.py reads it (#568)",
+    "fail_node: tests requiring GTM_LIVE_FAKE_RUN_FAIL_NODE failure injection",
 ]
 
 # ── Ruff (lint + format) ─────────────────────────────────────────────────────
@@ -226,12 +293,11 @@ markers = [
 # (static-analysis.yml). Bandit owns security scanning, so the Ruff "S"
 # (flake8-bandit) ruleset is intentionally NOT enabled — avoids double-reporting.
 [tool.ruff]
-target-version = "py311"
+target-version = "py312"
 line-length = 100
 extend-exclude = [
   ".venv",
   "content",                            # runtime state tree (per-tenant content)
-  "n8n",
   "*.egg-info",
   "plugin/skills/*/references/assets",  # vendored JS, not Python
   "profiles/*/commercial/.build_*.py",  # one-off deck/asset generators, not shipped code
@@ -245,7 +311,7 @@ extend-exclude = [
 # survivors frozen in the per-file-ignores grandfather block. PLR0913 (max-args) is
 # deliberately OFF: the deterministic CLIs legitimately thread many keyword args, and its
 # fix (parameter objects) is the one that ADDS abstraction — revisit at PRD Phase 4.
-select = ["E", "F", "W", "I", "UP", "B", "C4", "C90", "PLR0911", "PLR0912", "PLR0915"]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "C90", "PLR0911", "PLR0912", "PLR0915", "BLE"]
 # Line length is handled by the formatter; remaining long lines (URLs, tables,
 # long string literals) are intentional and shouldn't fail the lint gate.
 ignore = ["E501"]
@@ -258,7 +324,7 @@ ignore = ["E501"]
 # Intentional single-line alignment in the connector-status banner method.
 # UP042 (StrEnum migration): (str, Enum) → StrEnum changes auto() behaviour;
 # deferring until we audit all auto() usages across the tier/capability enums.
-"gtm_core/capabilities.py" = ["E701", "UP042", "C901"]   # C901: §R10 grandfather
+"gtm_core/capabilities.py" = ["E701", "UP042", "BLE001"]   # BLE001: ER-R1 grandfather
 "gtm_core/tiers.py" = ["UP042"]
 # ── §R10 complexity grandfather block — FROZEN 2026-09-02; entries are only ever REMOVED ──
 # The survivors of turning on C901/PLR0911/PLR0912/PLR0915 at the thresholds below
@@ -267,77 +333,126 @@ ignore = ["E501"]
 #   block commented out). No file ever JOINS this list; a new `# noqa: C901` / `PLR09xx`
 # anywhere needs a linked design doc (docs/RULES.md §R10). When a file's last violation is
 # fixed, delete its line here so the list keeps shrinking.
-"agent/__main__.py" = ["PLR0911"]
-"agent/mcp/deck/server.py" = ["PLR0911"]
-"agent/mcp/higgsfield_video/server.py" = ["PLR0911"]
-"agent/mcp/tts/server.py" = ["PLR0911"]
+# 2026-11-23 PI-R4.1 Batch 6.10a: agent/__main__.py's CLI body became agent/main_cli/;
+# _run_pack's and _pack_gate_decision's PLR0911 moved with them into pack.py — the SAME
+# single-code pair relocated, not joined (HC-R0.1). The thin entrypoint measures zero.
 "agent/mcp_config.py" = ["C901"]
-"agent/permissions.py" = ["C901"]
-"agent/publish.py" = ["PLR0911"]
-# 2026-09-02 — what is left of backend/routers/runs.py's entry after Phases 1a+1b. The
+# 2026-11-23 PI-R4.1: the agent/permissions.py pair moved with _classify_bash into the split package.
+# 2026-11-23 PI-R4.1 Batch 6.10a: publish.py became a package; LinkedInPublisher.publish's
+# PLR0911 moved with it into publisher.py — the SAME single-code pair relocated (HC-R0.1).
 # unsplit file measured 7 findings across two functions; `create_run` now measures ZERO
-# (its admission checks and row write moved to backend/services/runs/admission.py), so the
 # router is delisted entirely. `_execute_pack_run` moved to the service module and its
 # PLR0915 noqa was RETIRED, not relocated — it is down from C901 29 / PLR0911 13 /
 # PLR0912 24 / PLR0915 to the two below. Phase 4 takes the rest.
-"backend/services/runs/pack_executor.py" = ["C901", "PLR0911"]  # _execute_pack_run
-"cockpit/hooks.py" = ["C901"]
-"gtm_core/account_integrity.py" = ["C901"]
-"gtm_core/adjudication/cli.py" = ["C901", "PLR0911", "PLR0912", "PLR0915"]  # main
-"gtm_core/adjudication/disposal.py" = ["C901"]                # disposal_audit
-"gtm_core/adjudication/tally.py" = ["C901", "PLR0912"]        # tally
-"gtm_core/brandkit.py" = ["C901", "PLR0912"]
-"gtm_core/brief_lint/rules_render.py" = ["C901"]  # t13_component_contract
-"gtm_core/cells.py" = ["C901"]
-"gtm_core/community_signal/score.py" = ["C901", "PLR0912"]
-"gtm_core/content_quality/post.py" = ["C901", "PLR0912", "PLR0915"]  # _video_post_check
-"gtm_core/email_compliance.py" = ["C901", "PLR0912"]
-"gtm_core/eval_calibration.py" = ["PLR0911"]
-"gtm_core/gating.py" = ["C901"]
-"gtm_core/hook_coverage/audit.py" = ["C901", "PLR0912", "PLR0915"]  # audit_campaign
-"gtm_core/hook_coverage/render.py" = ["C901", "PLR0912"]            # render
-"gtm_core/hooks.py" = ["C901", "PLR0911", "PLR0912"]
-"gtm_core/hooks_lint.py" = ["C901", "PLR0912"]
-"gtm_core/ledger_cli.py" = ["C901", "PLR0911", "PLR0912", "PLR0915"]
-"gtm_core/merge_hygiene/api.py" = ["C901", "PLR0912"]                 # check_row
-"gtm_core/merge_hygiene/signal_clean.py" = ["PLR0911"]                # signal_clause
-"gtm_core/outcomes.py" = ["C901", "PLR0911", "PLR0912", "PLR0915"]
+# 2026-11-23 PI-R4.1: pack_executor.py became a package. Its three-code pair covered violations
+# now spread across three submodules (_gate_draft_content C901/BLE001 -> drafts, _dispatch_gate2
+# PLR0911 -> dispatch, _execute_pack_run C901/PLR0911 -> execute); the brace glob relocates the
+# SAME three codes pair-neutral (HC-R0.1) instead of joining one entry per submodule.
+# 2026-11-23 PI-R4.1: account_integrity.py became a package; main's C901 moved with it into
+# cli.py — the SAME single-code pair relocated, not joined (HC-R0.1).
+# 2026-11-23 PI-R4.1 Batch 6.9: brandkit.py became a package; set_identity_value's and
+# check_brand_consistency's C901/PLR0912 moved with them into identity.py / consistency.py —
+# the SAME pair relocated brace-glob, not joined (HC-R0.1).
+# 2026-11-23 PI-R4.1 Batch 6.10a: cells.py became a package; register_sequence's and
+# intent_profile's C901 moved with them into register.py / supply.py — the SAME single-code
+# pair relocated brace-glob, not joined (HC-R0.1).
+"gtm_core/content_quality/post.py" = ["BLE001"]  # _video_post_check fail-soft broad excepts
+# 2026-11-23 PI-R4.1 Batch 6.6: email_compliance.py became a package; check_markets' C901 +
+# PLR0912 moved with it into checks.py — the SAME pair relocated, not joined (HC-R0.1).
+# 2026-11-23 PI-R4.1: eval_calibration.py became a package; main's PLR0911 moved with it into
+# cli.py — the SAME single-code pair relocated, not joined (HC-R0.1).
+# 2026-11-23 PI-R4.1 Batch 6.10a: gating.py became a package; its C901 pair was already stale
+# (the unsplit file measures ZERO C901/PLR09xx at the project thresholds) — RETIRED, not relocated.
+# 2026-11-23 PI-R4.1 Batch 6.9: hooks.py became a package; _render_toml's C901/PLR0912 moved
+# into toml_io.py and _main's C901/PLR0911 into cli.py — the SAME three-code pair relocated
+# brace-glob, not joined (HC-R0.1).
+# 2026-11-23 PI-R4.1 Batch 6.10a: outcomes.py became a package; main's four codes moved with
+# it into cli.py and attribute's C901 into attribute.py — the SAME four-code pair relocated
+# brace-glob, not joined (HC-R0.1).
 "gtm_core/prospects_consolidate/consolidate.py" = ["C901", "PLR0912", "PLR0915"]  # consolidate
 # 2026-09-02 — MOVED, not joined: gtm_core/screen_ui.py became a package (PRD Phase 2,
 # pure motion). Its six offending functions now measure in six files; same functions,
 # same codes, no new violation. `main` kept C901/PLR0911 only — PLR0912/PLR0915 cleared
 # when the scene bodies left the module.
-"gtm_core/screen_ui/cli.py" = ["C901", "PLR0911"]                            # main
-"gtm_core/screen_ui/scenes/caller_record.py" = ["C901", "PLR0915"]
-"gtm_core/screen_ui/scenes/checkpoint_flow.py" = ["C901", "PLR0915"]
-"gtm_core/screen_ui/scenes/class_booking.py" = ["PLR0915"]
-"gtm_core/screen_ui/scenes/compare_rows.py" = ["C901", "PLR0912", "PLR0915"]
-"gtm_core/screen_ui/scenes/title_card.py" = ["C901", "PLR0912", "PLR0915"]
-"gtm_core/shots_lint/api.py" = ["C901", "PLR0912", "PLR0915"]  # lint_shotlist
-"gtm_core/signal_record.py" = ["C901", "PLR0912"]
-"gtm_core/spoiler_check.py" = ["C901", "PLR0911"]
-"gtm_core/tweet_patterns.py" = ["C901"]
+"gtm_core/screen_ui/cli.py" = ["BLE001"]                            # main fail-soft broad except
+# 2026-11-23 PI-R4.1 Batch 6.10a: signal_record.py became a package; check_record's
+# C901/PLR0912 moved with it into record.py — the SAME pair relocated, not joined (HC-R0.1).
 # 2026-09-02 — what survives splitting gtm_core/video_finish.py into a package (PRD
 # Phase 2). Its four codes all sat on one 611-line `main`; that became `build_parser()`
 # plus eleven `_cmd_<verb>` handlers, so C901/PLR0911/PLR0912 CLEARED and what is left is
 # the flat argparse surface — 92 add_argument statements, no branching. Splitting it
 # further would scatter help text the golden transcripts pin in one place.
-"gtm_core/video_finish/parser.py" = ["PLR0915"]  # build_parser — a flat CLI surface
-"gtm_core/video_lint/evaluate.py" = ["C901", "PLR0912", "PLR0915"]  # evaluate
-"gtm_core/voc/registry.py" = ["C901"]
-"gtm_core/voc/signals.py" = ["C901"]
-"plugin/skills/account-plan/scripts/md_to_docx_spec.py" = ["C901", "PLR0912", "PLR0915"]
-"scripts/entitlement_sync_smoke.py" = ["C901"]
-"tests/lint/pii_check.py" = ["C901"]
-"tests/linter/content_linter.py" = ["C901", "PLR0912"]
-# 2026-09-24 — RELOCATED, not joined. `tests/linter/outreach_pack_linter.py`'s entry moved
-# here when the two linters merged into `tests/linter/outreach/`; the two survivors are the
-# same two functions it always carried (`lint_email`, `lint_pack`), unchanged. The split
-# SHRANK the grandfathered surface: one whole file became two named functions' files, and
-# `merge_render_linter.py` never needed an entry and still does not.
-"tests/linter/outreach/rules_batch.py" = ["C901"]                             # lint_pack
-"tests/linter/outreach/rules_copy.py" = ["C901", "PLR0912", "PLR0915"]        # lint_email
-"tests/linter/partnership_brief_linter.py" = ["C901", "PLR0912"]
+# 2026-11-22 — RELOCATED (PI-R4.2): the copy linters moved from tests/linter/ into
+# gtm_core/linters/; the entries below followed them, same functions, same ceilings.
+# content_linter.py (909 lines) was SPLIT into <=500-line submodules; only the prose
+# pass still carries its old complexity entry.
+"gtm_core/linters/partnership_brief_linter.py" = ["C901", "PLR0912", "BLE001"]
+
+# ── PRD-095 ER-R1 BLE001 grandfather block — FROZEN 2026-11-21; entries are only ever REMOVED ──
+"agent/dnc_sync.py" = ["BLE001"]
+"agent/enroll_adapter.py" = ["BLE001"]
+"agent/fake_brain.py" = ["BLE001"]
+"agent/gate_notify.py" = ["BLE001"]
+"agent/mcp/web_extract.py" = ["BLE001"]
+"agent/onboard/card_save.py" = ["BLE001"]
+"agent/optout_sweep.py" = ["BLE001"]
+# 2026-11-23 PI-R4.1 Batch 6.10a: lifecycle.py became a package; all six BLE001 grandfathers
+# sit in _trigger_post_run_chaining/rewrite_pending_content — the SAME single-code pair
+# relocated into chaining.py, not joined (HC-R0.1).
+# 2026-11-23 PI-R4.1 Batch 6.10a: session.py became a package; _BackendSession.close's
+# BLE001 moved with it into session.py — the SAME single-code pair relocated (HC-R0.1).
+"cockpit/delivery.py" = ["BLE001"]
+"cockpit/gates.py" = ["BLE001"]
+"gtm_core/adjudication/rubric.py" = ["BLE001"]
+"gtm_core/brand_intake.py" = ["BLE001"]
+"gtm_core/capability_ledger.py" = ["BLE001"]
+"gtm_core/content_quality/script.py" = ["BLE001"]
+"gtm_core/content_quality/sources.py" = ["BLE001"]
+"gtm_core/deck_lint/rules_artifact.py" = ["BLE001"]
+"gtm_core/design_lint/api.py" = ["BLE001"]
+"gtm_core/diagrams/__main__.py" = ["BLE001"]
+# 2026-11-23 PI-R4.1 Batch 6.10a: drawio_extract.py became a package; _inflate's BLE001
+# moved with it into decode.py — the SAME single-code pair relocated, not joined (HC-R0.1).
+"gtm_core/diagrams/drawio_extract/decode.py" = ["BLE001"]
+# 2026-11-23 PI-R4.1 Batch 6.10a: diagrams/render.py became a package; the kit/theme BLE001
+# grandfathers moved with their functions into theme.py — the SAME single-code pair relocated.
+"gtm_core/diagrams/render/theme.py" = ["BLE001"]
+"gtm_core/email_campaign_dashboard/config.py" = ["BLE001"]
+"gtm_core/email_campaign_dashboard/frontier.py" = ["BLE001"]
+"gtm_core/email_campaign_dashboard/health.py" = ["BLE001"]
+"gtm_core/email_tool_set.py" = ["BLE001"]
+"gtm_core/experiments.py" = ["BLE001"]
+"gtm_core/icp_check/cli.py" = ["BLE001"]
+"gtm_core/lanes/router.py" = ["BLE001"]
+"gtm_core/list_fit.py" = ["BLE001"]
+"gtm_core/material_intake.py" = ["BLE001"]
+"gtm_core/mcp_categories.py" = ["BLE001"]
+# 2026-11-23 PI-R4.1 Batch 6.6: messaging_intake.py became a package; its BLE001 grandfathers
+# moved with the blind excepts — the SAME single-code pair, brace-globbed over the readers.
+"gtm_core/messaging_intake/{cli,export,parse,staging}.py" = ["BLE001"]
+"gtm_core/metering/*.py" = ["BLE001"]
+"gtm_core/preview_card.py" = ["BLE001"]
+"gtm_core/prospect_guards.py" = ["BLE001"]
+"gtm_core/prospects_consolidate/dossier.py" = ["BLE001"]
+"gtm_core/refusal_copy.py" = ["BLE001"]
+"gtm_core/reply_mark.py" = ["BLE001"]
+"gtm_core/screen_ui/mc_video/render.py" = ["BLE001"]
+"gtm_core/screen_ui/mc_video/validate.py" = ["BLE001"]
+# 2026-11-23 PI-R4.1 Batch 6.6: send_cards.py became a package; its BLE001 grandfathers moved
+# with the blind excepts — the SAME single-code pair, brace-globbed over the readers.
+"gtm_core/send_cards/{cards,cli,gate}.py" = ["BLE001"]
+"gtm_core/sequencer_snapshot_gate.py" = ["BLE001"]
+"gtm_core/signal_events/cli.py" = ["BLE001"]
+"gtm_core/signal_events/kinetic.py" = ["BLE001"]
+"gtm_core/signal_events/providers.py" = ["BLE001"]
+"gtm_core/signal_quality.py" = ["BLE001"]
+"gtm_core/source_cohort.py" = ["BLE001"]
+"gtm_core/style_override.py" = ["BLE001"]
+"gtm_core/vfs/cloud.py" = ["BLE001"]
+"plugin/skills/account-dossier/scripts/render_dossier_pydocx.py" = ["BLE001"]
+"tests/agent/fixtures/pre_a1_manifest_readers.py" = ["BLE001"]
+"tests/test_prospects_state.py" = ["BLE001"]
+"tests/unit/test_no_gate_loosened.py" = ["BLE001"]
 
 # §R10 thresholds. Ruff's defaults (10 / 12 / 50 / 6) hit 123 / 67 / 49 / 32 sites; these
 # start where the tail is actionable. PRD Phase 4 lowers them (15 → 12, 75 → 60) and
@@ -345,7 +460,7 @@ ignore = ["E501"]
 [tool.ruff.lint.isort]
 # Import order must not depend on which packages the public cut ships: a withheld one (video_craft)
 # would otherwise be classed third-party there and re-sort.
-known-first-party = ["gtm_core", "agent", "backend", "tests"]
+known-first-party = ["gtm_core", "agent", "tests"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 15
@@ -358,27 +473,75 @@ max-returns = 8
 [tool.ruff.format]
 # Ruff formatter defaults (double quotes, magic trailing comma).
 
+# ── Pyright (type gate, §R10 BL-R10 / PRD-080 — 2026-11-15) ──────────────────
+# Read by tests/lint/type_gate.py, which runs `pyright --outputjson` once and judges the
+# report in two legs: unresolved imports and undefined names are a hard failure; every
+# other error is compared against the committed tests/lint/type_baseline.json and only a
+# NEW one fails. CI runs it in static-analysis.yml (job `pyright`). Platform and version are
+# pinned so a macOS run reports exactly what the Linux runner will. `basic` mode: the
+# baseline is for the errors we already have, not an invitation to switch on strict rules.
+[tool.pyright]
+pythonVersion = "3.13"
+pythonPlatform = "Linux"
+typeCheckingMode = "basic"
+# The security core is checked in strict mode (#864): the modules where a type bug becomes an
+# auth, tenancy, suppression or permission bug. Their existing strict errors sit in the
+# baseline like any other; a NEW one fails the gate. Widen this list a package at a time.
+strict = [
+  "agent/permissions",
+  "gtm_core/suppression",
+  "gtm_core/db.py",
+  # PRD-101 PI-R4.1 gradual widening (pyproject "widen a package at a time"): each decomposed
+  # monolith joins strict once it is strict-clean at zero baseline. tests/contracts/
+  # test_monolith_decomposition.py pins the registered set so it can only grow.
+  "gtm_core/diagrams/mermaid_extract",
+]
+venvPath = "."
+venv = ".venv"
+include = [
+  "gtm_core",
+  "agent",
+  "cockpit",
+  "scripts",
+  "tests/lint",
+  "tests/contracts",
+]
+exclude = [
+  "build",
+  "oss",
+  ".claude",
+  "**/node_modules",
+  "**/__pycache__",
+  "tmp",
+  "content",
+  "profiles",
+  "data",
+  "strix_runs",
+  "graphify-out",
+  "packages",
+  "deploy",
+]
+
 # ── Bandit (security linter) ─────────────────────────────────────────────────
 # Scans the runtime packages for common security issues. CI invokes with
 # `-ll -ii` (medium+ severity & confidence) to keep noise low; accepted findings
 # are annotated inline with `# nosec <ID>` + reason, not blanket-skipped here.
 [tool.bandit]
-exclude_dirs = ["tests", ".venv", "content", "n8n"]
+exclude_dirs = ["tests", ".venv", "content"]
 # B101 (assert_used): asserts outside tests are used as invariants, not control
 # flow. Subprocess use is reviewed in agent/permissions.py (deny-list classifier).
 skips = ["B101"]
 
 # ── Coverage (pytest-cov) ───────────────────────────────────────────────────
 [tool.coverage.run]
-source = ["agent", "backend", "cockpit", "gtm_core", "mcp_server", "tests/linter"]
+source = ["agent", "cockpit", "gtm_core"]
 branch = true
-# `tests/linter/` is the one directory under tests/ that holds PRODUCTION code: the copy
-# linters that gate outbound email (the `outreach/` package since the 2026-09-24 merge, plus
-# `content_linter.py` and `partnership_brief_linter.py`), beside their own tests. The blanket
-# `tests/*` omit that used to be here hid them from every coverage run this repo takes —
-# and since nothing else under tests/ is in `source`, that omit was protecting nothing.
-# Two defects sat behind the blind spot until 2026-09-22: a refusal path in the enrollment
-# gate that had never executed, and a `_selftest()` no test called. See PENDING.md EC13.
+# The copy linters that gate outbound email are PRODUCTION code and live in gtm_core/linters/
+# (relocated from tests/linter/ 2026-11-22, PI-R4.2), so `gtm_core` in `source` measures them.
+# Their own tests stayed under tests/linter/ and remain omitted below. When the gates lived
+# under tests/, a blanket `tests/*` omit hid them from every coverage run — two defects sat
+# behind that blind spot until 2026-09-22 (a never-executed refusal path, an uncalled
+# `_selftest()`). See PENDING.md EC13.
 omit = [
   "tests/linter/test_*.py",
   "tests/linter/conftest.py",

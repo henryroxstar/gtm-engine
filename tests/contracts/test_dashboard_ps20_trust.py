@@ -204,8 +204,9 @@ def _tile_labelled(page, label):
 
 def _stat_value(tile):
     """What a tile shows as its value, tags stripped."""
-    value = re.search(r'<div class="stat-value">(.*?)</div>', tile, re.S).group(1)
-    return re.sub(r"<[^>]+>", "", value).strip()
+    m = re.search(r'<div class="stat-value">(.*?)</div>', tile, re.S)
+    assert m is not None, f"no stat-value in tile: {tile[:100]!r}"
+    return re.sub(r"<[^>]+>", "", m.group(1)).strip()
 
 
 def _goal_card_html(page, slug):
@@ -435,7 +436,9 @@ def test_scoped_tally_never_reads_the_ledgers_paused_and_the_lede_says_profile_w
     )
     page = gd.render_html(gd.scope_to_campaign(m, "c1"))
     assert _fig(page, "seq-tally") == "2 staged"
-    lede = re.search(r'<div class="card lede[^"]*"[^>]*>(.*?)</div>', page, re.S).group(1)
+    lede_m = re.search(r'<div class="card lede[^"]*"[^>]*>(.*?)</div>', page, re.S)
+    assert lede_m is not None
+    lede = lede_m.group(1)
     assert "Profile-wide, not this campaign." in lede
     assert "Where things stand" not in lede  # the tab it sits on, so no pointer to it
 
@@ -488,6 +491,7 @@ def test_unreadable_figures_render_as_dashes_never_none_or_zero(tmp_path):
     ):
         assert _stat_value(_tile_labelled(page, label)) == "—", label
     goal = _fig(page, "goal-emails-c1")
+    assert goal is not None
     assert goal.split()[0] == "—" and "None" not in goal
     rate = _tile_labelled(page, "reply rate")
     assert "sending figures unavailable" in rate and "nothing sent yet" not in rate

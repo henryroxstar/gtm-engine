@@ -85,6 +85,28 @@ _SOURCE_MARKERS = (
 #: Lines that are structure, not assertion.
 _SKIP_LINE = re.compile(r"^\s*(?:#{1,6}\s|\|[-:\s|]+\||```|!\[|<!--)")
 
+#: Negation and polarity markers. When a claim overlaps with the corpus but flips
+#: negation, it is a correction rather than an already-covered claim.
+_NEGATION_WORDS = frozenset(
+    {
+        "not",
+        "never",
+        "no",
+        "none",
+        "neither",
+        "nor",
+        "without",
+        "unsigned",
+        "unverified",
+        "disabled",
+        "false",
+        "off",
+        "refused",
+        "fails",
+        "fail",
+    }
+)
+
 
 class MaterialUnreadable(ValueError):
     """The submitted document could not be read as text.
@@ -106,6 +128,7 @@ class Claim:
     #: Share of the claim's n-grams found in that file, 0.0–1.0.
     overlap: float = 0.0
     sourced: bool = False
+    conflict: str = ""
 
 
 @dataclass
@@ -198,6 +221,33 @@ def _is_sourced(claim: str) -> bool:
 # --- classification ---------------------------------------------------------
 
 
+def _parse_do_not_say(claims_path: Path) -> list[tuple[str, str]]:
+    if not claims_path.is_file():
+        return []
+    try:
+        import tomllib
+
+        raw = tomllib.loads(claims_path.read_text(encoding="utf-8")).get("claim") or []
+        return [
+            (str(c.get("id", "")), dns.lower())
+            for c in raw
+            for dns in (c.get("do_not_say") or [])
+            if dns and isinstance(dns, str)
+        ]
+    except Exception:  # nosec B110
+        return []
+
+
+def _check_do_not_say(text: str, claims_do_not_say: list[tuple[str, str]]) -> str:
+    text_lower = text.lower()
+    for cid, dns in claims_do_not_say:
+        if dns in text_lower and not any(
+            f"{neg} {dns}" in text_lower for neg in ("not", "never", "no")
+        ):
+            return f"{cid}: do_not_say ({dns})"
+    return ""
+
+
 def classify_text(
     profile: str,
     document: str,
@@ -232,20 +282,45 @@ def classify_text(
         intake.corpus_read.append(name)
         corpus[name] = _ngrams(_normalise(path.read_text(encoding="utf-8")))
 
+    claims_path = resolve_knowledge_file(
+        roots, profile, "claims.toml", product=product, overlay=overlay
+    )
+    claims_do_not_say = _parse_do_not_say(claims_path)
+
     for text in _claims(document):
-        grams = _ngrams(_normalise(text))
+        norm_words = _normalise(text)
+        grams = _ngrams(norm_words)
         best_file, best_share = "", 0.0
         for name, corpus_grams in corpus.items():
             share = (len(grams & corpus_grams) / len(grams)) if grams else 0.0
             if share > best_share:
                 best_file, best_share = name, share
-        if best_share >= _COVERED_SHARE:
+
+        conflict = _check_do_not_say(text, claims_do_not_say)
+
+        unnegated_grams = _ngrams([w for w in norm_words if w not in _NEGATION_WORDS])
+        unnegated_share = (
+            max(
+                (
+                    (len(unnegated_grams & _corpus_grams) / len(unnegated_grams))
+                    for _name, _corpus_grams in corpus.items()
+                ),
+                default=0.0,
+            )
+            if unnegated_grams
+            else 0.0
+        )
+
+        has_negation = any(w in _NEGATION_WORDS for w in norm_words)
+        if (best_share >= _COVERED_SHARE or unnegated_share >= _COVERED_SHARE) and has_negation:
+            bucket = "new_sourced" if _is_sourced(text) else "new_unsourced"
+            if not conflict:
+                conflict = "polarity flip against corpus (possible correction)"
+        elif best_share >= _COVERED_SHARE:
             bucket = "already_covered"
         else:
-            # Unsourced is the conservative bucket, and it is also where a claim this
-            # module cannot place lands. A claim wrongly called new costs one read; a claim
-            # wrongly called covered is silently dropped.
             bucket = "new_sourced" if _is_sourced(text) else "new_unsourced"
+
         intake.claims.append(
             Claim(
                 text=text,
@@ -253,6 +328,7 @@ def classify_text(
                 matched=best_file if bucket == "already_covered" else "",
                 overlap=round(best_share, 3),
                 sourced=_is_sourced(text),
+                conflict=conflict,
             )
         )
 
@@ -411,7 +487,14 @@ def render(intake: Intake) -> str:
         lines += ["", f"## {_BUCKET_TITLE[bucket]} ({len(rows)})", ""]
         for claim in rows:
             tail = f"  _{claim.matched}, {claim.overlap:.0%} overlap_" if claim.matched else ""
-            lines.append(f"- {claim.text}{tail}")
+            warn = f" ⚠️ *[{claim.conflict}]*" if claim.conflict else ""
+            lines.append(f"- {claim.text}{tail}{warn}")
+
+    conflicts = [c for c in intake.claims if c.conflict]
+    if conflicts:
+        lines += ["", f"## ⚠️ Conflicts with claims.toml or corpus ({len(conflicts)})", ""]
+        for claim in conflicts:
+            lines.append(f"- **{claim.conflict}**: {claim.text}")
     if intake.candidate_cells:
         lines += ["", f"## {_BUCKET_TITLE['candidate_cell']} ({len(intake.candidate_cells)})", ""]
         for cell in intake.candidate_cells:

@@ -1,8 +1,8 @@
 usage: python -m gtm_core.video_finish [-h]
-                                       {run,predictor-trim,grade,frames-to-video,mux,split,stitch,burn-captions,overlays,overlay-scene,find-transient,mix-sfx,music-fade,room-tone,voice-polish,narration-track,contact-sheet,reframe} ...
+                                       {run,predictor-trim,grade,frames-to-video,mux,split,stitch,burn-captions,overlays,overlay-scene,find-transient,mix-sfx,music-fade,room-tone,voice-polish,narration-track,contact-sheet,reframe,vfx-composite} ...
 
 positional arguments:
-  {run,predictor-trim,grade,frames-to-video,mux,split,stitch,burn-captions,overlays,overlay-scene,find-transient,mix-sfx,music-fade,room-tone,voice-polish,narration-track,contact-sheet,reframe}
+  {run,predictor-trim,grade,frames-to-video,mux,split,stitch,burn-captions,overlays,overlay-scene,find-transient,mix-sfx,music-fade,room-tone,voice-polish,narration-track,contact-sheet,reframe,vfx-composite}
     grade               apply ONE eq grade to one shot, audio stream-copied
                         (per-shot assembly path)
     frames-to-video     encode a numbered PNG frame sequence
@@ -39,6 +39,9 @@ positional arguments:
                         finished asset
     reframe             crop OS chrome off a raw screen recording, then pad it
                         to an exact platform ratio
+    vfx-composite       run each shot's production.vfx recipe (punch-in, speed
+                        ramp, clone split, clean plate, text sandwich, screen
+                        portal) on that shot's own file, BEFORE the stitch
 
 options:
   -h, --help            show this help message and exit

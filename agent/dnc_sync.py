@@ -27,9 +27,9 @@ opt-outs. Appending those as ``dnc-optout`` would relabel a hand-added exclusion
 recipient-initiated opt-out, which inflates the opt-out rate the wave gate blocks on and
 corrupts the one number that is supposed to mean "people asked us to stop".
 
-**An empty payload refuses.** An unparsed response and a genuinely empty DNC list look
-identical, so "0 entries" is never written over a cache that has real ones —
-``reconcile_dnc`` already refuses on empty, and this script refuses to overwrite too.
+**An empty payload refuses.** A list this repo expects entries in and reads as empty is worth a
+person's look even when every reply was well formed, so nothing is written —
+``reconcile_dnc`` refuses on empty too.
 
 Cost: zero metered calls (Saleshandy is a flat subscription; no LLM spend), so unlike
 ``gtm-outcomes-loop`` this needs no budget-guard ExecStartPre.
@@ -39,100 +39,28 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import logging
 import sys
-from datetime import UTC, datetime
 
 from agent.config import Config
+from agent.dnc_read import read_provider_dnc
 from agent.ledgers import Ledgers
+from agent.sequencer_tools import read_tools
 from gtm_core import suppression
+from gtm_core.prospect_paths import suppression_ledger
 from gtm_core.prospects_consolidate.paths import dnc_cache_path
 
 logger = logging.getLogger("agent.dnc_sync")
 
-_ERROR_PREFIX = "[saleshandy-error]"
-_MAX_PAGES = 20
-_PAGE_SIZE = 100
-
-
-def _parse_or_none(raw: str) -> dict | None:
-    if raw.startswith(_ERROR_PREFIX):
-        return None
-    try:
-        return json.loads(raw)
-    except ValueError:
-        return None
-
-
-async def _fetch_provider_dnc(
-    list_dnc_lists, get_dnc_items, not_configured: str
-) -> tuple[set[str], set[str], str]:
-    """Read every DNC list to exhaustion. Returns ``(emails, domains, status)``.
-
-    ``status`` is ``"ok"``, ``"not_configured"`` (no key reached this process — nothing to
-    mirror, and nothing broken) or ``"error"`` (a real failure). Paging matters for
-    correctness, not throughput: a short read looks exactly like a shrunken DNC list, and
-    acting on that would return opted-out people to the sendable pool.
-    """
-    raw_lists = await list_dnc_lists()
-    if raw_lists == not_configured:
-        return set(), set(), "not_configured"
-    body = _parse_or_none(raw_lists)
-    if body is None:
-        logger.error("dnc_sync: list_dnc_lists failed: %s", raw_lists[:200])
-        return set(), set(), "error"
-
-    node = body.get("payload", body)
-    items = node.get("items", node) if isinstance(node, dict) else node
-    if not isinstance(items, list):
-        logger.error("dnc_sync: list_dnc_lists returned an unexpected shape")
-        return set(), set(), "error"
-
-    emails: set[str] = set()
-    domains: set[str] = set()
-    for entry in items:
-        list_id = str((entry or {}).get("id") or "")
-        if not list_id:
-            continue
-        for page in range(1, _MAX_PAGES + 1):
-            raw = await get_dnc_items(dnc_list_id=list_id, page=page, page_size=_PAGE_SIZE)
-            if raw == not_configured:
-                return set(), set(), "not_configured"
-            page_body = _parse_or_none(raw)
-            if page_body is None:
-                logger.error("dnc_sync: get_dnc_items(%s, page=%d) failed", list_id, page)
-                return set(), set(), "error"
-            page_emails, page_domains = suppression.normalize_dnc_payload(page_body)
-            before = len(emails) + len(domains)
-            emails |= page_emails
-            domains |= page_domains
-            # The endpoint's paging metadata is unverified live, so stop on a page that
-            # added nothing rather than trusting a `totalPages` nobody has confirmed.
-            if len(emails) + len(domains) == before:
-                break
-        else:
-            # Ran the cap with every page still adding entries: coverage is incomplete, and
-            # a partial DNC read is indistinguishable from a shrunken list. Refuse.
-            logger.error(
-                "dnc_sync: DNC list %s exceeded %d pages — refusing a partial mirror",
-                list_id,
-                _MAX_PAGES,
-            )
-            return set(), set(), "error"
-    return emails, domains, "ok"
-
 
 async def run(profile: str, *, cfg: Config | None = None) -> int:
     """Refresh the DNC cache and reconcile the ledger against it. Returns an exit code."""
-    from agent.mcp.saleshandy.server import NOT_CONFIGURED, get_dnc_items, list_dnc_lists
-
     cfg = cfg or Config.from_env()
+    tools = read_tools(cfg, profile)
     ledgers = Ledgers(cfg, profile)
 
-    emails, domains, status = await _fetch_provider_dnc(
-        list_dnc_lists, get_dnc_items, NOT_CONFIGURED
-    )
+    read = await read_provider_dnc(tools)
+    emails, domains, status = read.emails, read.domains, read.status
 
     if status == "not_configured":
         # Not a failure: this deployment has no Saleshandy connector wired, so there is no
@@ -147,7 +75,7 @@ async def run(profile: str, *, cfg: Config | None = None) -> int:
             {
                 "event": "dnc_sync_skipped",
                 "skill": "dnc-sync",
-                "reason": "saleshandy_not_configured",
+                "reason": f"{tools.provider}_not_configured",
                 "action_required": "the provider DNC list is not being mirrored, so the "
                 "freshness-gated cache the send path blocks on will go stale — set "
                 "SALESHANDY_API_KEY and verify it reaches the container",
@@ -179,22 +107,26 @@ async def run(profile: str, *, cfg: Config | None = None) -> int:
         )
         return 1
 
+    # Merged, never replaced: a partial read must not drop an entry the cache already holds.
+    # The reconcile below uses this run's fresh read, never the merged cache.
     cache_path = dnc_cache_path(profile, cfg.content_root)
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text(
-        json.dumps(
+    cache_unreadable = False
+    try:
+        suppression.write_dnc_cache(cache_path, emails, domains, provider=tools.provider)
+    except suppression.DncCacheUnreadable as exc:
+        cache_unreadable = True
+        logger.error("dnc_sync: cache not refreshed for profile=%s: %s", profile, exc)
+        ledgers.append_history(
             {
-                "emails": sorted(emails),
-                "domains": sorted(domains),
-                "fetched_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-            },
-            ensure_ascii=False,
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
+                "event": "dnc_sync_refused",
+                "skill": "dnc-sync",
+                "reason": "cache_unreadable",
+                "action_required": "the DNC cache could not be read, so it was KEPT and not "
+                "refreshed; fix or move it by hand, then let the next sync run.",
+            }
+        )
 
-    ledger_path = cfg.content_root / profile / "prospects" / ".pool" / "suppression.csv"
+    ledger_path = suppression_ledger(profile, cfg.content_root)
     ledger = suppression.load(ledger_path) if ledger_path.is_file() else {}
     findings = suppression.reconcile_dnc(ledger, emails, domains)
 
@@ -240,7 +172,8 @@ async def run(profile: str, *, cfg: Config | None = None) -> int:
         len(findings),
         provider_only,
     )
-    return 0
+    # The reconcile ran on the fresh read; a cache left unrefreshed is still a failed sync.
+    return 1 if cache_unreadable else 0
 
 
 def main(argv: list[str] | None = None) -> int:

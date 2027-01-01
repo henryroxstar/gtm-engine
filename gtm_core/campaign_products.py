@@ -127,7 +127,7 @@ def attribute(
 
 def _cli(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
-        prog="gtm_core.campaign_products", description=__doc__.split("\n")[0]
+        prog="gtm_core.campaign_products", description=(__doc__ or "").split("\n")[0]
     )
     sub = ap.add_subparsers(dest="verb", required=True)
     chk = sub.add_parser("check", help="every sequence resolves to a product, or list the gaps")

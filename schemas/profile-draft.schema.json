@@ -155,7 +155,12 @@
         "imagery": {"description": "The house look as prompt text, plus hard rejects and soft avoids."},
         "accessibility": {"description": "Contrast rules, any no-meaning-by-colour-alone rule, an alt-text template."},
         "pronunciation": {"description": "How the company name is said, one respelling."},
-        "assets_note": {"type": "string"}
+        "assets_note": {"type": "string"},
+        "disclosure_line": {
+          "type": ["string", "null"],
+          "maxLength": 300,
+          "description": "The line a synthetic-media post must carry to meet EU AI Act Article 50, rendered into knowledge/BRAND.toml's [disclosure].line and editable through PATCH /v1/profiles/{p}/structured so a hosted customer can set it without CLI access (PRD-106 PC-R7). Absent or empty leaves the file's line empty, which fails closed: a post that used a trained likeness or a cloned voice is refused until one is configured. One line, never a paragraph."
+        }
       }
     },
     "buyer_journey": {

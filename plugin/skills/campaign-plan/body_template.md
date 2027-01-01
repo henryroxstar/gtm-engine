@@ -352,7 +352,7 @@ the resize honest rather than invisible.
 
 ## Guardrails
 
-- **Product-accuracy discipline** — tag any capability claim SHIPPED/CONDITIONAL/ROADMAP (never a conditional/roadmap capability as live) and verify cited external facts before they ship: `docs/product-accuracy.md`.
+- **Product-accuracy discipline** — tag any capability claim SHIPPED/CONDITIONAL/ROADMAP (never a conditional/roadmap capability as live) and verify cited external facts before they ship: `docs/playbooks/product-accuracy.md`.
 - **Never invent pipeline numbers, conversion rates, market data, or customer names.** Every count
   traces to `latest.json`; every named account is already in the pipeline; every rate is labeled an
   assumption. If data is missing, say so and use a placeholder.

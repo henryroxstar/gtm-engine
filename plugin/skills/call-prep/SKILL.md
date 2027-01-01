@@ -1,10 +1,9 @@
 ---
 name: call-prep
 description: >-
-  Prepare a pre-meeting brief for a sales call with attendee mapping, matched case study,
-  objections, discovery questions, and a clear ask. Trigger when the user says "prep me for my
-  call with [company]", "call prep for [person]", "what should I know before talking to
-  [company]", or "prepare for my meeting with [X]".
+  Prepare a sales call brief with attendee map, case study, objections, and discovery
+  questions. Not for full account plans. Trigger when the user says "prep me for my call with
+  [company]".
 metadata:
   version: "0.3.1"
   phase: "3"
@@ -20,7 +19,7 @@ Build a crisp pre-meeting brief the colleague can read in five minutes. Map the 
 ## Load context (in this order)
 
 > **Knowledge resolution (product-aware).** Wherever this skill loads a per-product knowledge file —
-> `icp-personas.md` or `market-scan-config.md` — resolve its path with
+> `icp-personas.md`, `case-studies.md` or `product.md` — resolve its path with
 > `python -m gtm_core.resolve_knowledge <file> --profile <active> [--product <slug>]` and read whatever
 > path it prints, instead of opening `knowledge/<file>` directly. The helper returns the product-level
 > file (`products/<slug>/<file>`) when present and falls back to the profile-level `knowledge/<file>`
@@ -29,9 +28,9 @@ Build a crisp pre-meeting brief the colleague can read in five minutes. Map the 
 > shared knowledge pack always falls back to the profile level, so nothing changes for it.
 
 1. **PROFILE** — `profiles/<active>/PROFILE.md`. Pull: `name`, `brand_name`, `target_markets`, `icp_weighting`, `language`. Respect language throughout.
-2. **`profiles/<active>/knowledge/icp-personas.md`** — qualification criteria, scoring rubric, persona cards (Pain · Claim · Gain), buying committee roles, and "why now" triggers.
-3. **`profiles/<active>/knowledge/case-studies.md`** — four shapes + case-study selection map. Pick the closest case by shape first, then industry.
-4. **`profiles/<active>/knowledge/product.md`** — the product suite (resolve real product names from here; declared in `PROFILE.md` → `products[]`), solution themes, features, discovery questions.
+2. **`icp-personas.md`** (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`) — qualification criteria, scoring rubric, persona cards (Pain · Claim · Gain), buying committee roles, and "why now" triggers.
+3. **`case-studies.md`** (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`) — four shapes + case-study selection map. Pick the closest case by shape first, then industry.
+4. **`product.md`** (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`) — the product suite (resolve real product names from here; declared in `PROFILE.md` → `products[]`), solution themes, features, discovery questions.
 5. **`profiles/<active>/knowledge/company.md`** — company narrative, team, investors, competitive positioning.
 6. **Prior prospect file** (if it exists in the account folder `content/<active>/accounts/<account-slug>/`) — a `prospects-*-[company].md` or `outreach-*-[company].md` from a prior run. Pull the score, why-now signal, and persona details already captured. Skip the web research if the file is fresh (≤30 days).
 7. **`deck-research-*[company]*.md` / `account-dossier-*[company]*` in the account folder** — the reusable Layer 1. Read it before the research sweep; the field map and the three reuse rules are in the next section.
@@ -92,8 +91,8 @@ Run a focused web sweep. Do NOT use metered tools (Firecrawl, Vibe Prospecting) 
 Gather:
 1. **Company signals** — recent job posts mentioning AI agents or LLM/agent frameworks (LangGraph, CrewAI, AutoGen, MCP, A2A), press releases, engineering blog posts, LinkedIn activity.
 2. **Agent maturity signals** — are they building, piloting, or running agents in production? Evidence from open sources.
-3. **Regulatory exposure** — HQ jurisdiction + industry → infer relevant regulators from `profiles/<active>/knowledge/icp-personas.md` (MAS, HKMA, SEC/FINRA, HIPAA/HSA, EU AI Act, PDPA, etc.).
-4. **Attendee LinkedIn** — title, tenure, background, recent posts. Map to the six personas in `profiles/<active>/knowledge/icp-personas.md`. Infer primary pain from their role.
+3. **Regulatory exposure** — HQ jurisdiction + industry → infer relevant regulators from `icp-personas.md` (resolved above; MAS, HKMA, SEC/FINRA, HIPAA/HSA, EU AI Act, PDPA, etc.).
+4. **Attendee LinkedIn** — title, tenure, background, recent posts. Map to the six personas in `icp-personas.md` (resolved above). Infer primary pain from their role.
 5. **Recent news** — funding rounds (past 18 months), product launches, security incidents, compliance announcements.
 
 Stop after the top signals are clear. This is a 5-minute sweep, not a full prospect run.
@@ -105,7 +104,7 @@ front-matter fields, and table columns come from there so every brief scans the 
 sections below say what goes in each. Keep each section tight.
 
 ### 1. Account snapshot (4–6 lines)
-Company · segment (Enterprise / Startup) · industry · HQ + markets where they operate · employee count + recent funding · ICP score (apply the rubric from `profiles/<active>/knowledge/icp-personas.md`, show the number and the top 3 factors driving it).
+Company · segment (Enterprise / Startup) · industry · HQ + markets where they operate · employee count + recent funding · ICP score (apply the rubric from `icp-personas.md` (resolved above), show the number and the top 3 factors driving it).
 
 ### 2. Meeting context
 Type · stage · attendees with role and persona mapping.
@@ -121,25 +120,25 @@ The one real, specific, dated signal that makes this meeting timely. Use the pri
 ### 5. Matched proof story
 Apply the case-study selection map: shape first, then industry. Name the case study, one-sentence what they did, one-sentence outcome metric. Note the shape (internal multi-agent workforce / cross-org B2B exchange / machine-as-consumer commerce / multi-party verifiable workflow) and why it maps.
 
-If the prospect has a regulatory angle, lead with the compliance-as-wedge framing from `profiles/<active>/knowledge/case-studies.md`.
+If the prospect has a regulatory angle, lead with the compliance-as-wedge framing from `case-studies.md` (resolved above).
 
 ### 6. Three likely objections + rebuttals
 
 | Objection | Opening move | Rebuttal |
 |---|---|---|
-| (most likely for this persona) | (label the concern + one calibrated "how/what" question — see below) | (draw from `profiles/<active>/knowledge/product.md` competitive differentiation + `profiles/<active>/knowledge/case-studies.md` proof; if a cohort dossier was loaded, prefer its §8 cohort-specific objection over the generic one) |
+| (most likely for this persona) | (label the concern + one calibrated "how/what" question — see below) | (draw from `product.md` (resolved above) competitive differentiation + `case-studies.md` (resolved above) proof; if a cohort dossier was loaded, prefer its §8 cohort-specific objection over the generic one) |
 | … | … | … |
 | … | … | … |
 
 Pick objections relevant to the attendees' personas. Common ones: "We're already on [hyperscaler IAM]" / "We don't have agents in production yet" / "We can build this ourselves" / "We're too early-stage for this kind of overhead".
 
-Coach the opening move per `docs/sales-questions-by-deal-phase.md` (Phase 5): pause before responding, **label** the concern ("It sounds like the worry is…"), then a **calibrated question** ("How am I supposed to make this work within [their constraint]?") before the rebuttal — don't leap straight to counter-arguing. If price is likely to come up, don't coach the colleague to defer it — flag it as fair game for call one.
+Coach the opening move per `docs/playbooks/sales-questions-by-deal-phase.md` (Phase 5): pause before responding, **label** the concern ("It sounds like the worry is…"), then a **calibrated question** ("How am I supposed to make this work within [their constraint]?") before the rebuttal — don't leap straight to counter-arguing. If price is likely to come up, don't coach the colleague to defer it — flag it as fair game for call one.
 
 ### 7. Discovery questions (5–7)
-Pull from the discovery questions in `profiles/<active>/knowledge/product.md`; adapt to the meeting type and stage. Sequence per `docs/sales-questions-by-deal-phase.md` (Phase 2/4) — situation/problem questions first, then at least one **implication** question (cost/risk of the status quo) for first-touch discovery; add need-payoff framing for later-stage. This 5–7 is a sharp seed set for the brief — coach the colleague to expand it with genuine follow-ups on the call itself (the full call typically runs ~11–14 questions).
+Pull from the discovery questions in `product.md` (resolved above); adapt to the meeting type and stage. Sequence per `docs/playbooks/sales-questions-by-deal-phase.md` (Phase 2/4) — situation/problem questions first, then at least one **implication** question (cost/risk of the status quo) for first-touch discovery; add need-payoff framing for later-stage. This 5–7 is a sharp seed set for the brief — coach the colleague to expand it with genuine follow-ups on the call itself (the full call typically runs ~11–14 questions).
 
 ### 8. The ask
-One specific, low-commitment action to close this meeting with, framed as a **concrete next step with a named owner and date** — not an open "let me know what you think" (`docs/sales-questions-by-deal-phase.md`, Phase 6). Match to stage:
+One specific, low-commitment action to close this meeting with, framed as a **concrete next step with a named owner and date** — not an open "let me know what you think" (`docs/playbooks/sales-questions-by-deal-phase.md`, Phase 6). Match to stage:
 - **Discovery** → schedule a scoped technical deep-dive or PoC scoping call.
 - **Demo/follow-up** → agree on a PoC success criterion or intro to the technical evaluator.
 - **Pilot review** → next milestone agreement or commercial proposal.
@@ -158,9 +157,9 @@ Tell the colleague: "Your brief for [company] is saved as `call-prep-[company]-[
 
 - Never use metered tools (Firecrawl, Vibe Prospecting) for call prep — free paths only.
 - Apply the **product-accuracy discipline** to any capability claim in the brief — SHIPPED/CONDITIONAL/ROADMAP,
-  no roadmap-as-live, verify cited facts: `docs/product-accuracy.md`.
+  no roadmap-as-live, verify cited facts: `docs/playbooks/product-accuracy.md`.
 - Sequence discovery questions, coach objection-handling, and frame the ask per the evidence-based method in
-  `docs/sales-questions-by-deal-phase.md` — question *content* still comes from `profiles/<active>/knowledge/product.md`.
+  `docs/playbooks/sales-questions-by-deal-phase.md` — question *content* still comes from `product.md` (resolved above).
 - Never invent a "why now" signal. If the sweep finds nothing strong, say so and suggest the colleague bring their own signal into the meeting opener.
 - Never fabricate attendee detail. If title is unknown, map by company stage and infer the most likely person (CEO for Startup first touch; Head of AI Platform for Enterprise first touch).
 - Match proof stories by shape, not by vertical keyword alone.

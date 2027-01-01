@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import importlib
 import sys
+from collections.abc import Callable
+from typing import cast
 
 __all__ = ["VERBS", "main"]
 
@@ -115,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     return int(entry(rest) or 0)
 
 
-def _entry_point(module):
+def _entry_point(module) -> Callable[[list[str]], int | None] | None:
     """The module's CLI callable.
 
     Half this family names it ``main`` and half names it ``_cli``; both take ``argv``
@@ -126,7 +128,7 @@ def _entry_point(module):
     for attr in ("main", "_cli"):
         entry = getattr(module, attr, None)
         if callable(entry):
-            return entry
+            return cast("Callable[[list[str]], int | None]", entry)
     return None
 
 

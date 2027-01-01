@@ -12,9 +12,14 @@ from .base import GTMSkill
 SKILL = GTMSkill(
     name="seo-keyword-research",
     capability_tier=Tier.CORE,
-    version="0.1.0",
+    version="0.2.0",
     phase="3D",
     description=(
-        'Discover high-intent keyword opportunities, evaluate difficulty and volume metrics, inspect live SERPs, and save priority terms using OpenSEO MCP tools. Trigger when the user says "find keywords for [topic]", "keyword research for [domain]", "high volume keywords for [seed]", or "SEO keyword research".'
+        'Discover high-intent SEO keywords, classify SERP formats, and prioritize BOFU targets. Trigger when the user says "find keywords for [topic]", "keyword research for [domain]".'
+    ),
+    fallback_note=(
+        "When `openseo` MCP tools are unavailable, derive candidate queries from `WebSearch` "
+        "SERP inspection and `firecrawl`/`web_extract` competitor heading sweeps (never `WebFetch`), "
+        "and mark search volume and difficulty `unverified`."
     ),
 )

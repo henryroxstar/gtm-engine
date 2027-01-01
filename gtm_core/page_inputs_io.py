@@ -65,11 +65,12 @@ def load_inventory(inv_path: Path) -> tuple[dict | None, str]:
     return rec, ""
 
 
-def recorded(inv: dict) -> tuple[dict[str, str], list[str]]:
+def recorded(inv: dict) -> tuple[dict[str, str | None], list[str]]:
     """``({path: sha256}, refused)`` from ``inputs``, dropping nothing silently. A row that is
     not a dict, or whose ``path`` is not a string, is a refusal — it names itself in the report
-    rather than vanishing from the set of things this page claims to track."""
-    out: dict[str, str] = {}
+    rather than vanishing from the set of things this page claims to track. A digest may be
+    ``None``: a tracked-but-not-yet-hashed input records a null digest."""
+    out: dict[str, str | None] = {}
     refused: list[str] = []
     for row in inv.get("inputs", []):
         rel = row.get("path") if isinstance(row, dict) else None

@@ -51,6 +51,53 @@ def _is_generic_kv_header(header):
     )
 
 
+def _parse_table(lines, i):
+    header = _split_row(lines[i].strip())
+    i += 2
+    rows = []
+    while i < len(lines) and lines[i].strip().startswith("|"):
+        rows.append(_split_row(lines[i].strip()))
+        i += 1
+    if _is_generic_kv_header(header):
+        block = {"type": "facts_table", "rows": [r[:2] for r in rows if r]}
+    else:
+        block = {"type": "table", "header": header, "rows": rows}
+    return block, i
+
+
+def _title_with_meta(lines, i, text):
+    # Consume the immediately-following non-blank lines as subtitle/meta.
+    subtitle, meta = None, None
+    j = i + 1
+    collected = []
+    while (
+        j < len(lines)
+        and lines[j].strip()
+        and not lines[j].strip().startswith(("#", "|", ">", "-"))
+    ):
+        collected.append(lines[j].strip())
+        j += 1
+    if collected:
+        subtitle = collected[0]
+    if len(collected) > 1:
+        meta = " · ".join(collected[1:])
+    blk = {"type": "title", "text": text}
+    if subtitle:
+        blk["subtitle"] = subtitle
+    if meta:
+        blk["meta"] = meta
+    return blk, j
+
+
+def _parse_blockquote(lines, i):
+    quote = lines[i].strip().lstrip(">").strip()
+    j = i + 1
+    while j < len(lines) and lines[j].strip().startswith(">"):
+        quote += " " + lines[j].strip().lstrip(">").strip()
+        j += 1
+    return {"type": "paragraph", "text": quote, "italic": True}, j
+
+
 def convert(md_text):
     lines = md_text.split("\n")
     blocks = []
@@ -75,16 +122,8 @@ def convert(md_text):
             and _TABLE_SEP_RE.match(lines[i + 1].strip())
         ):
             flush_bullets()
-            header = _split_row(line)
-            i += 2
-            rows = []
-            while i < len(lines) and lines[i].strip().startswith("|"):
-                rows.append(_split_row(lines[i].strip()))
-                i += 1
-            if _is_generic_kv_header(header):
-                blocks.append({"type": "facts_table", "rows": [r[:2] for r in rows if r]})
-            else:
-                blocks.append({"type": "table", "header": header, "rows": rows})
+            block, i = _parse_table(lines, i)
+            blocks.append(block)
             continue
 
         if not line:
@@ -113,26 +152,7 @@ def convert(md_text):
             flush_bullets()
             text = line[2:].strip()
             if not seen_title:
-                # Consume the immediately-following non-blank lines as subtitle/meta.
-                subtitle, meta = None, None
-                j = i + 1
-                collected = []
-                while (
-                    j < len(lines)
-                    and lines[j].strip()
-                    and not lines[j].strip().startswith(("#", "|", ">", "-"))
-                ):
-                    collected.append(lines[j].strip())
-                    j += 1
-                if collected:
-                    subtitle = collected[0]
-                if len(collected) > 1:
-                    meta = " · ".join(collected[1:])
-                blk = {"type": "title", "text": text}
-                if subtitle:
-                    blk["subtitle"] = subtitle
-                if meta:
-                    blk["meta"] = meta
+                blk, j = _title_with_meta(lines, i, text)
                 blocks.append(blk)
                 seen_title = True
                 i = j
@@ -144,13 +164,8 @@ def convert(md_text):
         # blockquote -> italic paragraph
         if line.startswith(">"):
             flush_bullets()
-            quote = line.lstrip(">").strip()
-            j = i + 1
-            while j < len(lines) and lines[j].strip().startswith(">"):
-                quote += " " + lines[j].strip().lstrip(">").strip()
-                j += 1
-            blocks.append({"type": "paragraph", "text": quote, "italic": True})
-            i = j
+            block, i = _parse_blockquote(lines, i)
+            blocks.append(block)
             continue
 
         # bullets (- or numbered)

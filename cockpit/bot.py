@@ -25,7 +25,7 @@ time (see :mod:`cockpit.base`):
 
 - :mod:`cockpit.commands`   — /start /help /profile /reset /radar /gate
 - :mod:`cockpit.voice_mode` — TTS replies + the /voice reply-mode picker
-- :mod:`cockpit.onboarding` — the /wizard Q&A and /onboard staging flows
+- :mod:`cockpit.onboarding` — the /onboard staging flows and the /wizard refusal
 - :mod:`cockpit.ingress`    — inbound text / image / voice (STT) surfaces
 - :mod:`cockpit.delivery`   — streaming, gate-aware finalize, ⟦FILE:…⟧ delivery
 - :mod:`cockpit.gates`      — Gate 1 (plan) + Gate 2 (publish) vocabulary,
@@ -49,9 +49,12 @@ import secrets
 from collections.abc import MutableMapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+import telegram
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
+from telegram.error import NetworkError, RetryAfter, TimedOut
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -62,16 +65,12 @@ from telegram.ext import (
     filters,
 )
 
-import telegram
 from agent import voice
-from agent.cockpit_state import CockpitSettings, CockpitState, PendingStore
+from agent.cockpit_state import BootInfo, CockpitSettings, CockpitState, PendingStore
 from agent.config import Config
 from agent.denial_log import denial_detail, make_denial_sink, record_permission_event
 from agent.permissions import make_cockpit_can_use_tool
-from agent.publish import (
-    LinkedInPublisher,
-    PublishSettings,
-)
+from agent.publish import LinkedInPublisher, PublishSettings
 from agent.reply import ReplySender, ReplySettings
 from agent.session import SessionStore
 from cockpit import epoch, health
@@ -86,7 +85,7 @@ from cockpit.onboarding import OnboardHandlers, WizardHandlers
 from cockpit.represent import GateRepresenter
 from cockpit.restart import RestartSupport
 from cockpit.voice_mode import VoiceModeHandlers
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from gtm_core.observability import configure_logging, init_sentry
 
 __all__ = ["Cockpit", "main", "build_application", "voice"]
 
@@ -154,9 +153,9 @@ class Cockpit:
         # F1 (always-on hardening): durable state. With no content root at all (a bare test config) the
         # cockpit keeps the pre-hardening plain-dict, in-memory behaviour.
         self._settings = CockpitSettings.from_env()
-        content_root = getattr(cfg, "content_root", None)
-        self._state: CockpitState | None = CockpitState(content_root) if content_root else None
-        self._boot = None
+        root = cast("Path", getattr(cfg, "content_root", None))  # bare test cfg may lack it
+        self._state: CockpitState | None = CockpitState(root) if root else None
+        self._boot: BootInfo | None = None
         self._lost: dict[str, list[int]] = {}
         self.drop_pending_updates = False
         self._hb_task: asyncio.Task | None = None
@@ -171,8 +170,8 @@ class Cockpit:
         self._restart = RestartSupport(self)
         self._queue = ChatQueue()  # F3: per-chat ordering, busy state, buffered text
         self._pending: PendingStore | None = None
-        if self._state is not None:
-            self._pending = PendingStore(content_root, chat_profile=self.store.active_profile)
+        if self._state is not None:  # _state exists only when root was truthy
+            self._pending = PendingStore(root, chat_profile=self.store.active_profile)
             self._pending.load_all()
         # Per-chat flag: the chat pressed "Edit" on a plan gate and the NEXT text
         # message is the edit notes (routed as a revise-and-re-present directive).
@@ -325,18 +324,19 @@ class Cockpit:
         # diagnose from Telegram. Truncate so a huge command can't blow the message size.
         detail = ""
         if isinstance(tool_input, dict):
-            raw = tool_input.get("command") or tool_input.get("file_path") or ""
-            raw = str(raw).strip()
+            raw = str(tool_input.get("command") or tool_input.get("file_path") or "").strip()
             if raw:
-                if len(raw) > 300:
-                    raw = raw[:300] + "…"
-                detail = f"\n<pre>{html.escape(raw)}</pre>"
+                detail = f"\n<pre>{html.escape(raw[:300] + '…' if len(raw) > 300 else raw)}</pre>"
         if final:
+            reason_line = (
+                f"\n{html.escape(str(m))}"
+                if (m := getattr(tool_input, "reason_message", ""))
+                else ""
+            )
             text = (
                 f"⛔ The brain repeatedly tried <code>{tool}</code> and was denied each time — "
                 "I've now instructed it to stop retrying (nothing ran). Run the step yourself or "
-                "point me at an approved tool/MCP."
-                f"{detail}"
+                f"point me at an approved tool/MCP.{reason_line}{detail}"
             )
         else:
             text = (
@@ -347,11 +347,7 @@ class Cockpit:
                 "mcp__deck__export_deck; otherwise run the step yourself or point me at an approved tool/MCP."
             )
         try:
-            await self._app.bot.send_message(
-                chat_id=chat_id,
-                text=text,
-                parse_mode=ParseMode.HTML,
-            )
+            await self._app.bot.send_message(chat_id=chat_id, text=text, parse_mode=ParseMode.HTML)
         except telegram.error.TelegramError:  # noqa: BLE001 — best-effort notice
             pass
 
@@ -497,10 +493,6 @@ class Cockpit:
         """``/wizard`` — delegate to :class:`cockpit.onboarding.WizardHandlers`."""
         await self._wizard.cmd_wizard(update, context)
 
-    async def cmd_wizard_cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """``/wizard_cancel`` — delegate to :class:`cockpit.onboarding.WizardHandlers`."""
-        await self._wizard.cmd_wizard_cancel(update, context)
-
     async def cmd_onboard(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """``/onboard`` — delegate to :class:`cockpit.onboarding.OnboardHandlers`."""
         await self._onboard.cmd_onboard(update, context)
@@ -578,8 +570,6 @@ class Cockpit:
             ("voice", self.cmd_voice),
             ("radar", self.cmd_radar),
             ("hooks", self.cmd_hooks),
-            ("wizard", self.cmd_wizard),
-            ("wizard_cancel", self.cmd_wizard_cancel),
             ("onboard", self.cmd_onboard),
             ("onboard_confirm", self.cmd_onboard_confirm),
             ("onboard_cancel", self.cmd_onboard_cancel),
@@ -599,6 +589,9 @@ class Cockpit:
             application.add_handler(TypeHandler(Update, self._guard_finish), group=100)
         for cmd, handler in self.registered_commands():
             application.add_handler(CommandHandler(cmd, handler))
+        # Answers a typed /wizard with where setup went (A1-R19, D9). Not in registered_commands(),
+        # so it is not advertised in /help; it exists so the old command is not met with silence.
+        application.add_handler(CommandHandler("wizard", self.cmd_wizard))
         application.add_handler(CallbackQueryHandler(self.on_callback))
         # Inbound images (photos + image documents) → download to disk, let the
         # brain Read them. Registered before the text catch-all so a captioned
@@ -658,6 +651,14 @@ def build_application(cfg: Config) -> Application:
         builder = builder.concurrent_updates(PerChatProcessor(cockpit._queue))
     application = builder.build()
     cockpit.register(application)
+
+    async def _on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if isinstance(context.error, (NetworkError, TimedOut, RetryAfter)):
+            logger.warning("Transient Telegram transport error in cockpit: %s", context.error)
+        else:
+            logger.error("Unhandled exception in Telegram cockpit handler", exc_info=context.error)
+
+    application.add_error_handler(_on_error)
     # run_polling is told whether to delete the backlog: only in safe mode (a crash loop), or when the
     # COCKPIT_KEEP_PENDING_UPDATES kill switch is off. Otherwise Telegram's own queue keeps messages
     # sent while we were down and the F2 guard decides what to do with each.
@@ -673,10 +674,8 @@ def main() -> None:
     blocks until SIGINT/SIGTERM, then shuts everything down cleanly. We do NOT
     wrap this in ``asyncio.run`` — that would nest event loops.
     """
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
-    )
+    configure_logging()
+    init_sentry(service="cockpit")
     # Quiet PTB's very chatty HTTP logs at INFO.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("telegram").setLevel(logging.INFO)
@@ -691,9 +690,8 @@ def main() -> None:
     )
     # allowed_updates left default. The backlog is KEPT (F2): old content is digested for a human tap and
     # old commands are refused by the guard; only safe mode (or the kill switch) discards it.
-    application.run_polling(
-        drop_pending_updates=bool(application.bot_data.get("drop_pending_updates", False))
-    )
+    drop = bool(application.bot_data.get("drop_pending_updates", False))
+    application.run_polling(drop_pending_updates=drop)
 
 
 if __name__ == "__main__":

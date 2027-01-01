@@ -16,8 +16,10 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from .video_preflight import Preflight
+if TYPE_CHECKING:
+    from .video_preflight import Preflight
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,13 @@ _URL_RE = re.compile(
     r"https?://(?:www\.)?(?:youtube\.com|youtu\.be|vimeo\.com|loom\.com)/[^\s]+", re.IGNORECASE
 )
 _VIDEO_EXTS = frozenset({".mp4", ".mov", ".mkv", ".webm"})
+_REMIX_PHRASES: tuple[str, ...] = (
+    "same style",
+    "remake",
+    "remix",
+    "a version of this",
+    "parody of",
+)
 
 
 def classify_input(
@@ -45,6 +54,19 @@ def classify_input(
 ) -> RouteDecision:
     """Classify user intent into Door 1 or Door 2 based on input and profile entitlements."""
     text = prompt_or_path.strip()
+    lower = text.lower()
+
+    if (
+        any(phrase in lower for phrase in _REMIX_PHRASES)
+        and "repurpose" not in lower
+        and "clip this" not in lower
+    ):
+        return RouteDecision(
+            door=2,
+            door_name="Create from an idea",
+            recommended_lane="remix-video",
+            reason="Input requests a style adaptation / remake of a reference -> remix-video",
+        )
 
     # Check for Door 1 (Footage / URL / File)
     has_url = bool(_URL_RE.search(text))

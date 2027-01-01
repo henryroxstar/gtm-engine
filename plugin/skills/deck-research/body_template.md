@@ -35,9 +35,9 @@ is the input to `build-deck` — it makes deck generation assembly, not improvis
 > PROFILE.md, or a product the operator named); omit it for profile-wide work — a profile that keeps one
 > shared knowledge pack always falls back to the profile level, so nothing changes for it.
 
-3. **Knowledge pack** — `profiles/<active>/knowledge/icp-personas.md` (segments, persona cards, scoring
-   rubric, why-now triggers), `profiles/<active>/knowledge/case-studies.md` (four shapes + selection
-   map), `profiles/<active>/knowledge/product.md` (suite, five themes, discovery questions),
+3. **Knowledge pack** — `icp-personas.md` (`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`; segments, persona cards, scoring
+   rubric, why-now triggers), `case-studies.md` (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`; four shapes + selection
+   map), `product.md` (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`; suite, five themes, discovery questions),
    `profiles/<active>/knowledge/company.md` (narrative, positioning).
 4. **Reuse prior research (do NOT re-research from zero).** Look in the account folder
    `content/<active>/accounts/<account-slug>/` for a fresh
@@ -191,7 +191,7 @@ Layer 1 — no re-research.
 
 - **Never fabricate** — empty fields/slots are `null` with a note. No invented signals, quotes, or stats.
 - **Product-accuracy discipline** — tag any product-capability claim SHIPPED/CONDITIONAL/ROADMAP for
-  build-deck, and verify cited facts before they enter a slot: `docs/product-accuracy.md`.
+  build-deck, and verify cited facts before they enter a slot: `docs/playbooks/product-accuracy.md`.
 - **Footnotes travel** — every external claim carries `[^n]` into Layer 1 and through to the slots.
 - **Free paths by default** — metered tools only on explicit `deep` opt-in, and budget is a hard stop
   (estimate first, trim or fall back, never auto-buy).

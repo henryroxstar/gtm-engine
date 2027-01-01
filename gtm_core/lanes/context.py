@@ -25,13 +25,13 @@ from ..account_integrity import CompetitorHit, load_competitors
 from ..account_relation import FLOOR_ENDINGS, Regulators, RelationIndex
 from ..account_relation_load import load_regulators
 from ..cells import load_cell_map
+from ..ledgers import jsonl_lines
 from ..paths import resolve_content_root, resolve_profiles_root
-from ..prospect_paths import suppression_ledger
 from ..prospects_consolidate.confidence import org_token
 from ..prospects_consolidate.paths import _sequences_dir
 from ..prospects_consolidate.suppression import _load_sent
 from ..prospects_state import _identity_keys, latest_path, load_latest
-from ..suppression import LedgerIndex, load_index
+from ..suppression import LedgerIndex, load_suppression_index
 from .model import PROTECTIVE_HOLD_TRIGGERS
 
 #: The tenant file that turns repeated decisions into policy (``lanes suggest-rules`` only
@@ -155,7 +155,8 @@ def _load_history(ctx: RouterContext, path: Path) -> None:
     if not path.is_file():
         ctx.notes.append("no history.jsonl: opt-out and negative-reply holds have nothing to read")
         return
-    for line in path.read_text(encoding="utf-8").splitlines():
+    # "\n" only, never splitlines: a U+2028 in a snippet split the row and crashed the read (C1)
+    for line in jsonl_lines(path.read_text(encoding="utf-8")):
         if not line.strip():
             continue
         row = json.loads(line)
@@ -407,8 +408,8 @@ def load_context(
         ctx.notes.append(
             "cells.toml registers no staged list: the already-enrolled exclusion is off"
         )
-    ledger = suppression_ledger(profile)
-    ctx.suppression = load_index(ledger) if ledger.is_file() else None
+    # Company ∪ workspace on C1 (PRD-075 A1-R13.6), from the root this context was loaded for.
+    ctx.suppression = load_suppression_index(profile, root) or None
     if ctx.suppression is None:
         ctx.notes.append("no suppression ledger: only the CSV's own suppression column is honoured")
     _load_history(ctx, root / profile / "history.jsonl")

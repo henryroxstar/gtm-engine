@@ -327,6 +327,11 @@ forbid_gradient_fill_buttons = true
 accent_as_fill               = true
 # allow_3d_canvas_in_video: may a video scene use a 3D/WebGL <canvas>? false = 2D compositions only.
 allow_3d_canvas_in_video     = true
+# vfx_tier: the loudest `production.vfx` effect a video may use. Omitted means "editorial".
+#   subtle    camera zoom and speed ramp only (executive / enterprise brands)
+#   editorial plus clone splits, snap-in props and text behind the subject
+#   full      plus portal and particle composites (creator / product brands)
+# vfx_tier                   = "editorial"
 denied_fonts                 = []
 denied_hexes                 = []
 

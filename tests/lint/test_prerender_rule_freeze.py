@@ -52,7 +52,30 @@ REPO = Path(__file__).resolve().parents[2]
 #: the formatter wrapping the widened signatures onto several lines.
 #: 2026-10-21 +9 (4918->4927): no new rule. Three lint paths imported the withheld video_finish
 #: package unguarded and crashed the public cut; each now degrades on ImportError.
-MAX_PRERENDER_LINES = 4927
+#: 2026-10-21 +18 (4927->4945): video remix lane (PRD 2026-10-21): departures warning
+#: and forbidden_names check against reference entities without approved identity
+#: bindings in shots_lint/api.py.
+#: 2026-11-02 +328 (4945->5273): PRD-077 R2. gtm_core/shots_lint/vfx.py (+308) validates the
+#: `production.vfx` shape the finish verb will run — recipe name, bounded numbers, bool-refusing,
+#: confined `*_file` paths, the five-keyframe order, and on a shoot the tripod and clean-plate
+#: it needs — plus its on-set shot-list line; capture.py +9, api.py +2, __init__.py +9 wire it in.
+#: Structural schema validation of a declared field that has a consumer (like the 2026-10-16
+#: screen_ui raise), not a text-prompt rule: no wording is judged and no prose is scanned. The
+#: five hook rules this PRD adds live in gtm_core/video_craft, which this freeze does not count.
+#: 2026-11-02 +8 (5273->5281): PRD-077 audit hardening of gtm_core/shots_lint/vfx.py. A `recipe`
+#: that is a list or dict no longer crashes the linter (a finding instead), and NaN / Infinity are
+#: refused at plan time so the linter and the finish verb agree. Input-type guards only; no rule
+#: is added and no wording is judged.
+#: 2026-11-24 +71 (5281->5352): PRD-101 PI-R0.1/PI-R4.3. gtm_core/shots_lint/api.py (+58) and
+#: gtm_core/content_quality/post.py (+13) were decomposed to meet the <=500-LOC monolith ceiling:
+#: the inline lint_shotlist loop body and _video_post_check were extracted into typed helpers
+#: (_lint_one_shot, _lint_scaffold, _lint_forbidden_names; _read_render_identity,
+#: _check_caption_safe_area, _check_video_lint) and Phase 7 added parameter/return annotations.
+#: NOT a new pre-render text rule — the errors/warnings/blocking message set is byte-identical to
+#: the 5281 baseline (verified by diff over both packages); no wording is judged and no finding is
+#: added. The growth is the structural cost of the decomposition + typing mandates, not more
+#: pre-render prose checks.
+MAX_PRERENDER_LINES = 5352
 
 PRE_RENDER_PACKAGES = (
     "gtm_core/shots_lint",

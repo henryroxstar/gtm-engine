@@ -208,3 +208,18 @@ def test_stage_intake_round_trip(tmp_path: Path) -> None:
         assert f.is_file()
         content = f.read_text(encoding="utf-8")
         assert len(content) > 0
+
+
+def test_stage_seats_refuses_on_corrupt_role_vocabulary(tmp_path: Path) -> None:
+    """ER-T4: _stage_seats raises TOMLDecodeError on corrupt live role-vocabulary.toml."""
+    import tomllib
+
+    import pytest
+
+    from gtm_core.messaging_intake import ROLE_VOCABULARY_FILE, SeatIntake, _stage_seats
+
+    prof_knowledge = tmp_path / "profiles" / "tidewater" / "knowledge"
+    prof_knowledge.mkdir(parents=True)
+    (prof_knowledge / ROLE_VOCABULARY_FILE).write_text("not = [valid toml", encoding="utf-8")
+    with pytest.raises(tomllib.TOMLDecodeError):
+        _stage_seats([SeatIntake(name="VP Sales")], prof_knowledge, tmp_path / "staging")

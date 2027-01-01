@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import fsio
+
 # Ordered funnel. Each stage consumes the prior stage's output.
 #
 # Stages 1-5 are DISCOVERY: how many rows the research half produces. Stages 6-11 are the
@@ -94,7 +96,7 @@ WHY_NOW_YIELDS: dict[str, float] = {
 # Tier A and Tier B are the same rubric at different thresholds (icp-personas.md §Gates:
 # startup publish >=6 / Tier-A >=7; enterprise publish >=5 / Tier-A >=6). They are NOT
 # different treatment classes — copy policy, CTA style and compliance are identical, and
-# no tier ever carries a meeting ask (docs/email-optimization.md: interest CTA only).
+# no tier ever carries a meeting ask (docs/playbooks/email-optimization.md: interest CTA only).
 # The only treatment difference is depth: Tier-A earns a hand-written 1:1 pack, Tier-B
 # goes in the merge sequence. So "a+b" is the normal cut for a volume send.
 #
@@ -451,7 +453,7 @@ def record_actuals(profile_root: Path, measured: dict[str, float]) -> Path:
     # Keep it: deleting tenant data to tidy a table is the failure this function just fixed.
     body += [f"{key} = {merged[key]:.4f}" for key in sorted(set(merged) - set(STAGES))]
 
-    path.write_text("\n".join([*preamble, *body, *trailing]).rstrip("\n") + "\n", encoding="utf-8")
+    fsio.atomic_write_text(path, "\n".join([*preamble, *body, *trailing]).rstrip("\n") + "\n")
     return path
 
 

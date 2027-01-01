@@ -18,7 +18,8 @@ _CONFLICT_MARKER = re.compile(r"^(<{7}|={7}|>{7})(\s|$)")
 
 def index_path(dir_path: Path) -> Path:
     idx = dir_path / "index.jsonl"
-    return idx if idx.is_file() else dir_path / "sources.jsonl"
+    sources = dir_path / "sources.jsonl"
+    return idx if (idx.is_file() and (idx.stat().st_size > 0 or not sources.is_file())) else sources
 
 
 def read_tolerant(dir_path: Path) -> tuple[list[dict], list[dict]]:
@@ -32,7 +33,7 @@ def read_tolerant(dir_path: Path) -> tuple[list[dict], list[dict]]:
         raise ValueError(f"Unreadable capture index {p}: {exc}") from exc
     entries: list[dict] = []
     problems: list[dict] = []
-    for lineno, raw in enumerate(content.splitlines(), start=1):
+    for lineno, raw in enumerate(content.split("\n"), start=1):
         line = raw.strip()
         if not line:
             continue
@@ -75,7 +76,7 @@ def filed_just_now(index: Path, norm: str, sha: str, ts: str, window_s: int = 12
             tail = fh.read().decode("utf-8", errors="replace")
     except (ValueError, OSError):
         return False
-    for line in reversed(tail.splitlines()):
+    for line in reversed(tail.split("\n")):
         try:
             row = json.loads(line)
             then = datetime.datetime.fromisoformat(str(row["fetched_at"]).replace("Z", "+00:00"))

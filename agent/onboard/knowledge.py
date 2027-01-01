@@ -16,7 +16,20 @@ from pathlib import Path
 #: Keep this set small and keep the reason on the entry. It is a list of things the skeleton
 #: knows about and deliberately withholds, not a junk filter — the suffix check in
 #: :func:`_supplement_from_template` is where shape-based exclusions belong.
-TEMPLATE_KNOWLEDGE_EXCLUDED: frozenset[str] = frozenset({"BRAND.toml"})
+#:
+#: ``competitors.toml``: the skeleton ships two fictional rivals on ``.example`` domains. render()
+#: now writes the tenant's own registry from the draft, so the template copy is never needed, and
+#: withholding it means no path can check a tenant's accounts against made-up competitors.
+#:
+#: ``role-vocabulary.toml``: the skeleton's copy is a schema example with fictional personas
+#: whose own first instruction is "Delete this file unless you need it". Inherited, it silently
+#: replaced ``role_vocabulary.DEFAULT_VOCABULARY`` for every new tenant, and its presence made
+#: ``tests/contracts/test_role_vocabulary.py`` count the tenant as customised and then refuse the
+#: inherited placeholder ``hook-matrix.md``. It is not a fact-registry table: ``registry.load``
+#: reads seats through ``role_vocabulary.load``, which answers the default when the file is absent.
+TEMPLATE_KNOWLEDGE_EXCLUDED: frozenset[str] = frozenset(
+    {"BRAND.toml", "competitors.toml", "role-vocabulary.toml"}
+)
 
 # ── render ────────────────────────────────────────────────────────────────────
 
@@ -82,13 +95,19 @@ def _ensure_knowledge_frontmatter(files: dict[str, str], draft: dict, today: dat
         )
 
 
-def _supplement_from_template(files: dict[str, str], template_knowledge_dir: Path) -> None:
+def _supplement_from_template(
+    files: dict[str, str], template_knowledge_dir: Path, *, hosted: bool = False
+) -> None:
     """Add the ``_template`` knowledge starters that render() doesn't derive from the draft, so a
     new profile isn't missing files the skills expect (draft-outreach, content-plan, prospect, …
     would otherwise silently run on defaults). Copies each starter verbatim (it carries its own
     frontmatter) and never overwrites a draft-derived file. No-op when the template dir is absent
-    (e.g. isolated test roots), so it only enriches a real profiles/ tree."""
+    (e.g. isolated test roots), so it only enriches a real profiles/ tree.
+
+    ``hosted``: a customer reads these files, so the operator's notes in the ``.toml`` and ``.txt``
+    starters are left out (``gtm_core.starter_copy``)."""
     from gtm_core.knowledge_meta import EXCLUDED_DIRS
+    from gtm_core.starter_copy import customer_starter
 
     if not template_knowledge_dir.is_dir():
         return
@@ -131,4 +150,7 @@ def _supplement_from_template(files: dict[str, str], template_knowledge_dir: Pat
         rel = path.relative_to(template_knowledge_dir)
         if any(part in EXCLUDED_DIRS for part in rel.parts[:-1]):
             continue
-        files.setdefault("knowledge/" + rel.as_posix(), path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+        if hosted:
+            text = customer_starter(rel.as_posix(), text)
+        files.setdefault("knowledge/" + rel.as_posix(), text)

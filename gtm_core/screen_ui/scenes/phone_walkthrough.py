@@ -20,6 +20,7 @@ import json
 import math
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Protocol
 
 from PIL import Image, ImageStat
 
@@ -119,13 +120,26 @@ def _edge_offset(edge: str, amount: float, geom: PhoneGeometry) -> tuple[float, 
     return dx, dy
 
 
+class _ScreenFitView(Protocol):
+    """What ``_zoom_pose`` reads from a screen — its fit. ``fit_layout`` measures zoom geometry
+    with a stand-in carrying only this field, so the pose math accepts either structurally."""
+
+    @property
+    def fit(self) -> ScreenFit: ...
+
+
 def _zoom_pose(
-    a: Action, t: float, geom: PhoneGeometry, screens: Sequence[_Screen], plan
+    a: Action,
+    t: float,
+    geom: PhoneGeometry,
+    screens: Sequence[_ScreenFitView],
+    plan: Sequence[Action],
 ) -> tuple[float, float, float]:
     """``(scale, x, y)`` of the phone's top-left while zoom ``a`` runs."""
     fit = screens[a.screen].fit
     f = (geom.phone_w - 2 * geom.bezel) / fit.width
     top = view_at(plan, a.start_s)[0][1] - fit.strip
+    assert a.rect is not None  # parse_actions requires a rect for every zoom action
     x0, y0, x1, y1 = a.rect
     auto = min(0.88 * geom.frame_w / ((x1 - x0) * f), 0.5 * geom.frame_h / ((y1 - y0) * f), 2.5)
     target = a.scale if a.scale is not None else max(1.15, auto)
@@ -184,7 +198,7 @@ def _paint_screen(img: Image.Image, scr: _Screen, scroll_y: float, x_off: int) -
     dy = round((y0 - top) * f)
     dh = max(1, min(ch - dy, round((y1 - y0) * f)))
     _fill(img, scr.bottom_rgb, x_off, dy + dh, x_off + cw, ch)
-    part = scr.img.resize((cw, dh), Image.LANCZOS, box=(0, y0, fit.width, y1))
+    part = scr.img.resize((cw, dh), Image.Resampling.LANCZOS, box=(0, y0, fit.width, y1))
     blit(img, part, x_off, dy)
     return top
 

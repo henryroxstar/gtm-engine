@@ -160,9 +160,9 @@ def angle_for(
     right-content-wrong-company error at its source.
     """
     # Imported inside the function on purpose, for the reason Task 1.1 recorded on
-    # ``_load_premises``: ``gtm_core.hook_coverage.config`` puts ``tests/linter`` on
-    # ``sys.path`` at import time, and this package must stay importable from a wheel that
-    # ships no ``tests/`` tree. The late binding has a second effect worth keeping — a test
+    # ``_load_premises``: ``gtm_core.hook_coverage.config`` pulls in the whole copy-gate
+    # package (``gtm_core.linters.outreach``) at import time, and this package's module load
+    # stays clear of that graph. The late binding has a second effect worth keeping — a test
     # patching the resolver on its OWN module is seen here, so "does this function still
     # call the one resolver" is provable rather than assumed.
     from ..hook_coverage.config import seat_of

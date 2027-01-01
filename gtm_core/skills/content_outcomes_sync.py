@@ -19,4 +19,5 @@ SKILL = GTMSkill(
     description=(
         'Sync published post performance from Buffer MCP and social channels into content outcome ledgers to calibrate predictor_band accuracy. Trigger when the user says "sync content outcomes", "how did our posts perform", "analyze content metrics", or "calibrate virality scores".'
     ),
+    local_visibility="pack_stage",
 )

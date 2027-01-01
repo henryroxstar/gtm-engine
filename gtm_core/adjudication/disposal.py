@@ -11,7 +11,7 @@ from .repair import REPAIR_ATTEMPT_CAP
 #: statement about which argument was aimed at this account — not about whether the account is
 #: contactable — so it can never be terminal on its own.
 #:
-#: `PENDING.md` §"Route fact_creates_problem / right_person findings to the prospect skill":
+#: The backlog item that asked for this routing (archived 2026-11-01) gave the reason:
 #: *"they are targeting properties, not copy defects. Fit moves persona scores ~3 points, copy
 #: ~1. Without this the loop polishes emails while the lever sits upstream."*
 #:
@@ -128,6 +128,13 @@ def disposal_audit(
             if len(stranded_examples) < 3:
                 stranded_examples.append(rec.email)
 
+    _append_disposal_findings(d, stranded_examples, misfiled_examples)
+    return d
+
+
+def _append_disposal_findings(
+    d: Disposal, stranded_examples: list[str], misfiled_examples: list[str]
+) -> None:
     if d.stranded:
         d.findings.append(
             f"{d.stranded}/{d.re_angle} re-angle row(s) are stranded — rejected by the judge "
@@ -153,4 +160,3 @@ def disposal_audit(
             f"(no sealed holdout existed). These rank; they do not decide. Do not retire an "
             f"account on one."
         )
-    return d

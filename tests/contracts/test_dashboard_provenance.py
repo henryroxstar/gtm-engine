@@ -142,7 +142,9 @@ def _everything_present(tmp_path, monkeypatch, *, days_old=1):
 
 
 def _opening_tag(page: str) -> str:
-    return re.search(r'<details[^>]*data-section="sources"[^>]*>', page).group(0)
+    m = re.search(r'<details[^>]*data-section="sources"[^>]*>', page)
+    assert m is not None, "no sources <details> on the page"
+    return m.group(0)
 
 
 def test_the_sources_group_is_always_open_even_when_every_source_is_current(tmp_path, monkeypatch):
@@ -444,12 +446,16 @@ def test_a_review_sheet_whose_dated_name_is_not_a_date_is_unknown(tmp_path):
     _write(tmp_path, "prospects/evals/hold-2026-13-45.csv", "email\n")
     from gtm_core.email_campaign_dashboard.health import review_sheet
 
-    m = {"review_sheet": review_sheet("acme", tmp_path)}
+    sheet = review_sheet("acme", tmp_path)
+    assert sheet is not None
+    m = {"review_sheet": sheet}
     assert m["review_sheet"]["stamp"] == "2026-13-45"
     assert _row(tmp_path, "review", m)["state"] == "unknown"
     (tmp_path / "acme" / "prospects" / "evals" / "hold-2026-13-45.csv").unlink()
     _write(tmp_path, "prospects/evals/hold-2026-09-22.csv", "email\n")
-    m = {"review_sheet": review_sheet("acme", tmp_path)}
+    sheet = review_sheet("acme", tmp_path)
+    assert sheet is not None
+    m = {"review_sheet": sheet}
     assert _row(tmp_path, "review", m)["as_of"] == "2026-09-22"
 
 

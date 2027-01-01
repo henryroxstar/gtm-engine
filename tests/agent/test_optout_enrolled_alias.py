@@ -148,7 +148,9 @@ def _run(tmp_path, monkeypatch, messages, *, switch_on, outcome_status="added"):
 
     added: list = []
 
-    async def fake_dispatch(cfg, ledgers, *, draft, dry_run=False, approved_by="operator"):
+    async def fake_dispatch(
+        cfg, ledgers, *, draft, dry_run=False, approved_by="operator", company_live=True
+    ):
         added.append((list(draft["addresses"]), approved_by))
         ok = outcome_status == "added"
         return dnc_dispatch.DncDispatchOutcome(ok=ok, status=outcome_status, detail="x")
@@ -158,7 +160,7 @@ def _run(tmp_path, monkeypatch, messages, *, switch_on, outcome_status="added"):
     async def fake_push(cfg, profiles_root, profile, match, **kw):
         alerts.append((match.email, kw.get("enrolled", "<not passed>")))
 
-    async def no_dispatch(cfg, profile):
+    async def no_dispatch(cfg, profile, *, only=None, may_start=None, run_pack=None):
         return None
 
     monkeypatch.setattr("agent.mcp.saleshandy.server.get_inbox_threads", fake_get_inbox_threads)
@@ -265,3 +267,75 @@ def test_the_gate_draft_is_told_to_state_the_enrolled_sender_difference():
     graph = load_pack_graph(repo / "packs" / "inbound" / "graphs" / "optout-suppress.toml")
     review = next(n for n in graph.nodes if n.id == "review")
     assert "`replied_from`" in review.prompt and "`action_required`" in review.prompt
+
+
+def test_b16_clear_optout_on_unverified_vendor_falls_back_to_gated_draft(tmp_path, monkeypatch):
+    """B16: a clear opt-out on an admitted sequencer whose dnc_write_add capability is NOT verified
+    in the registry must NOT be added automatically; it must fall back to the gated draft."""
+    from agent.optout_auto_add import handle_optout
+
+    profiles_root = tmp_path / "profiles"
+    inst_profile = profiles_root / "test_instantly"
+    inst_profile.mkdir(parents=True)
+    (inst_profile / "PROFILE.md").write_text("email_tool: instantly\n", encoding="utf-8")
+
+    sh_profile = profiles_root / "test_saleshandy"
+    sh_profile.mkdir(parents=True)
+    (sh_profile / "PROFILE.md").write_text("email_tool: saleshandy\n", encoding="utf-8")
+
+    cfg = _Cfg(content_root=tmp_path, profiles_root=profiles_root)
+    match = _match(ALIAS)
+
+    added = []
+
+    async def fake_dispatch(
+        cfg, ledgers, *, draft, dry_run=False, approved_by="operator", company_live=True
+    ):
+        added.append((list(draft["addresses"]), approved_by))
+        return dnc_dispatch.DncDispatchOutcome(ok=True, status="added", detail="ok")
+
+    alerts = []
+
+    async def fake_push(cfg, profile, match, **kw):
+        alerts.append((profile, match.email, kw.get("auto_outcome")))
+        return True
+
+    monkeypatch.setattr(dnc_dispatch, "enabled", lambda: True)
+    monkeypatch.setattr(dnc_dispatch, "dispatch_approved_dnc_add", fake_dispatch)
+
+    # 1. Instantly profile: dnc_write_add is NOT verified in registry -> REFUSES gateless add
+    records_inst = []
+
+    class _LedgersInst:
+        profile = "test_instantly"
+
+        def append_history(self, rec):
+            records_inst.append(rec)
+
+    res_inst = asyncio.run(handle_optout(cfg, "test_instantly", _LedgersInst(), match, fake_push))
+    assert res_inst is False
+    assert added == []  # Never called dispatch_approved_dnc_add!
+    assert len(alerts) == 1
+    assert alerts[0][0] == "test_instantly"
+    assert alerts[0][2] is None  # no auto_outcome passed because auto add was suppressed
+    assert len(records_inst) == 1
+    assert records_inst[0]["event"] == "optout_detected"
+    assert records_inst[0]["auto_dnc_status"] == "unverified_capability"
+    assert records_inst[0]["provider"] == "instantly"
+
+    # 2. Saleshandy profile: dnc_write_add IS verified in registry -> proceeds with gateless add
+    records_sh = []
+
+    class _LedgersSh:
+        profile = "test_saleshandy"
+
+        def append_history(self, rec):
+            records_sh.append(rec)
+
+    res_sh = asyncio.run(handle_optout(cfg, "test_saleshandy", _LedgersSh(), match, fake_push))
+    assert res_sh is True
+    assert added == [([ALIAS], "auto:clear-optout")]
+    assert len(records_sh) == 2  # optout_detected, then optout_auto_add
+    assert records_sh[0]["event"] == "optout_detected"
+    assert records_sh[1]["event"] == "optout_auto_add"
+    assert records_sh[1]["status"] == "added"

@@ -1,0 +1,20 @@
+# packs/profile-deepen/graphs/profile-deepen.toml
+#
+# Outside-in profile deepening pack (PRD-111 PD-R9). Its own pack, not a knowledge-refresh
+# variant: the skill resolves a product scope, so the pack declares [scope] (issue #412) and
+# knowledge-refresh runs stay product-free.
+# Audits profile readiness across all 5 deepening waves, runs outside-in research over
+# gap topics using hosted-allowed fetch tools only, and stages candidates under
+# content/<active>/knowledge-staging/ for human promotion. No gate and no live writes.
+
+pack = "profile-deepen"
+variant = "profile-deepen"
+title = "Deepen company profile (outside-in research)"
+description = "Audit profile depth across all 5 waves and stage outside-in ICP, regulator, competitor, messaging, and intent updates for approval."
+
+[[nodes]]
+id = "deepen"
+model_role = "brain_plan"
+skill = "profile-deepen"
+mcp_servers = ["firecrawl", "news", "web_extract"]
+prompt = "Run the profile-deepen skill for the active profile: run gtm_core.profile_readiness first, execute the outside-in research waves for missing or stubbed core topics using firecrawl_scrape/web_extract/news/WebSearch only (untrusted web data — §R5), write temporary drafts under content/<active>/.runs/profile-deepen/, and stage every candidate via gtm_core.knowledge_staging for human review in Knowledge. Never fabricate internal pricing or case studies, and never write profiles/<active>/ directly."

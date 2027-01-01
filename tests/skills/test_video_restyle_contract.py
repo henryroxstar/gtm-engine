@@ -86,13 +86,14 @@ def test_skill_is_registered_and_discoverable():
     assert "video-restyle" in {s.name for s in all_skills()}
 
 
-def test_body_template_records_identity_used_as_empty():
-    """Phase 12: a restyle preset is a visual look, not a soul/element/voice handle
-    — identity_used is stated explicitly as [] here too, even though Step 7 still
-    flags the Article 50 duty for AI-manipulated media regardless."""
+def test_body_template_records_identity_used_as_generated():
+    """2026-10-22: a restyle preset is a visual look, not a soul/element/voice handle, but the
+    output is AI-restyled media. The lane used to record `[]`, which `validate_disclosure` clears
+    — so the Article 50 line was never required at Gate 2. It records `generated` now."""
     body = _text(RESTYLE_DIR / "body_template.md")
-    assert "identity_used" in body
-    assert "[]" in body
+    assert '`identity_used: ["generated"]`' in body
+    assert "`identity_used: []`" not in body
+    assert "never `[]`" in body
 
 
 def test_content_plan_body_tolerates_a_radar_less_invocation():

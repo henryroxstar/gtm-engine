@@ -32,11 +32,14 @@ from __future__ import annotations
 import csv
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from gtm_core.copy_words import COPY_DIGEST_ALGO, copy_digests
 from gtm_core.paths import _safe_segment, resolve_content_root
 from gtm_core.refusal_copy import Refusal
+
+if TYPE_CHECKING:
+    from gtm_core.ledgers import Ledgers
 
 PREFLIGHT_EVENT = "capability_asserted"
 STAGED_EVENT = "sequence_staged"
@@ -93,6 +96,20 @@ def read_history(content_root: Path | str | None, profile: str) -> list[dict]:
             raise HistoryUnreadable(f"line {number} is not a JSON object")
         rows.append(row)
     return rows
+
+
+def ledger_rows(
+    ledgers: Ledgers | None, content_root: Path | str | None, profile: str
+) -> list[dict]:
+    """The profile's history from the store this deployment writes it to, oldest first.
+
+    A ledger that says ``history_in_store`` (the hosted single store) is read through itself: its
+    ``history.jsonl`` stopped growing at the switch, so the file would answer "no check on record" and
+    "nobody opted out" for everything since. Every other ledger is read from the file, strictly.
+    """
+    if ledgers is not None and getattr(ledgers, "history_in_store", False) is True:
+        return list(ledgers.iter_history())
+    return read_history(content_root, profile)
 
 
 def read_cells(content_root: Path | str | None, profile: str) -> list[dict]:
@@ -413,11 +430,14 @@ def pilot_refusal(
 # ── the single entry point ────────────────────────────────────────────────────
 
 
-def load_refusal(profile: Any, content_root: Path | str | None, draft: dict) -> Refusal | None:
+def load_refusal(
+    profile: Any, content_root: Path | str | None, draft: dict, *, ledgers: Ledgers | None = None
+) -> Refusal | None:
     """The first reason this approved load must not go ahead, or None.
 
     Order: the compliance check, the copy that was checked, the pilot ceiling. Cheap and local:
-    it reads the profile's own files and makes no network call.
+    it reads the profile's own records (``ledgers`` says where: :func:`ledger_rows`) and makes no
+    network call.
     """
     if not isinstance(profile, str) or not profile.strip():
         return Refusal(
@@ -433,7 +453,7 @@ def load_refusal(profile: Any, content_root: Path | str | None, draft: dict) -> 
             next_step="rebuild the approved list from the review, then approve again",
         )
     try:
-        rows = read_history(content_root, profile)
+        rows = ledger_rows(ledgers, content_root, profile)
     except HistoryUnreadable as exc:
         return Refusal(
             what=_NOTHING,

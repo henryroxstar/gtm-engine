@@ -22,17 +22,17 @@ pytest.importorskip("httpx", reason="httpx not installed")
 from agent.mcp.worker import server  # noqa: E402
 
 
-def test_worker_model_resolves_to_v4_flash_pin():
-    """No hardcoded id: the worker's model comes from the registry, pinned off the alias."""
-    assert server.DEEPSEEK_MODEL == "deepseek-v4-flash"
+def test_worker_model_resolves_to_flash_pin():
+    """No hardcoded id: the worker's model comes from the registry, pinned off retired names."""
+    assert server.DEEPSEEK_MODEL == "deepseek-flash"
     assert server._SPEC.role == "worker_draft"
     assert server._SPEC.provider == "deepseek"
 
 
-def test_worker_rates_are_v4_flash():
-    """Cost-ledger rates track V4 Flash from the registry (not the stale 0.00027/0.00110)."""
-    assert server._INPUT_USD_PER_1K == 0.00014
-    assert server._OUTPUT_USD_PER_1K == 0.00028
+def test_worker_rates_are_flash():
+    """Cost-ledger rates track deepseek-flash peak pricing from the registry."""
+    assert server._INPUT_USD_PER_1K == 0.0003
+    assert server._OUTPUT_USD_PER_1K == 0.0012
 
 
 def test_chat_no_key_returns_error(monkeypatch):
@@ -52,6 +52,6 @@ def test_meter_uses_resolved_model(monkeypatch, tmp_path):
     import json
 
     rec = json.loads(ledger.read_text().splitlines()[-1])
-    assert rec["model"] == "deepseek-v4-flash"
-    # 1000/1000 tokens at V4 Flash rates → input 0.00014 + output 0.00028.
-    assert rec["cost_usd"] == pytest.approx(0.00042, abs=1e-9)
+    assert rec["model"] == "deepseek-flash"
+    # 1000/1000 tokens at deepseek-flash rates → input 0.0003 + output 0.0012.
+    assert rec["cost_usd"] == pytest.approx(0.0015, abs=1e-9)

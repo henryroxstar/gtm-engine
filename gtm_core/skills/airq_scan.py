@@ -16,6 +16,7 @@ SKILL = GTMSkill(
     phase="3D",
     requires_capability=("gateway",),
     description=(
-        'Run an AIRQ-aligned agent-security assessment of a target company\'s AI agent product, producing two LinkedIn-ready infographics and give-first outreach copy. Trigger when the user says "run an AIRQ scan on [URL]", "assess [company] AI agent risk", "AIRQ audit [URL/screenshot]", or "score [company]\'s agent security".'
+        'Run an AIRQ agent-security assessment for a company with infographics and outreach copy. Trigger when the user says "run an AIRQ scan on [URL]", "assess [company] AI agent risk".'
     ),
+    latency_class="marathon",
 )

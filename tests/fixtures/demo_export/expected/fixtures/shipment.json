@@ -1,0 +1,7 @@
+{
+  "shipment_id": "SHP-0001",
+  "origin": "Example Port",
+  "destination": "Sample Depot",
+  "status": "awaiting carrier",
+  "_staged": true
+}

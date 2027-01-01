@@ -15,6 +15,7 @@ SKILL = GTMSkill(
     version="0.4.0",
     phase="3",
     description=(
-        'Build a strategic CRO-grade account plan with MEDDPICC scorecard, buying influence map, value hypothesis, and mutual action plan. Trigger when the user says "build an account plan for [company]", "strategic plan for [account]", "plan my approach to [company]", or "how do I land [company]".'
+        'Build a CRO account plan with MEDDPICC scorecard, buying map, and mutual action plan. Not for quick dossiers. Trigger when the user says "build an account plan for [company]".'
     ),
+    latency_class="marathon",
 )

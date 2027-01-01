@@ -13,6 +13,7 @@ variant = "long-form-blog"
 id = "radar"
 model_role = "brain_radar"
 skill = "content-radar"
+mcp_servers = ["news", "firecrawl", "worker", "web_extract"]
 prompt = "Run the content-radar skill for the active profile."
 
 [[nodes]]
@@ -21,6 +22,7 @@ depends_on = ["radar"]
 model_role = "brain_plan"
 skill = "content-plan"
 gate = true
+mcp_servers = []
 prompt = "Run the content-plan skill. Propose this week's long-form blog plan for the active profile and present it for approval."
 
 [[nodes]]
@@ -28,6 +30,7 @@ id = "research-evidence"
 depends_on = ["plan"]
 model_role = "brain_radar"
 skill = "content-research"
+mcp_servers = ["firecrawl", "news", "worker", "web_extract"]
 prompt = "Run the content-research skill to gather primary-source evidence for the approved long-form items."
 
 [[nodes]]
@@ -35,6 +38,7 @@ id = "research-competitive"
 depends_on = ["plan"]
 model_role = "brain_radar"
 skill = "content-research"
+mcp_servers = ["firecrawl", "news", "worker", "web_extract"]
 prompt = "Run the content-research skill to gather competitive/market context for the approved long-form items."
 
 [[nodes]]
@@ -42,6 +46,7 @@ id = "studio"
 depends_on = ["research-evidence", "research-competitive"]
 model_role = "brain_plan"
 skill = "content-studio"
+mcp_servers = ["worker", "judge"]
 prompt = "Run the content-studio skill to draft the long-form blog post from the combined evidence and competitive research."
 
 [[nodes]]

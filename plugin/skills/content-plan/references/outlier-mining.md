@@ -88,3 +88,17 @@ Write the structure as one sentence naming its beats in order, and record it as 
 Record alongside it **how many outliers it came from and over what window** — a structure derived
 from three pieces in a fortnight and one derived from five across a quarter are different
 strengths of claim, and the difference is invisible once only the sentence survives.
+
+## Step 5 — remaking an outlier: upgrade one pillar, never three
+
+When the aim is to beat an outlier rather than only borrow its shape, hold its hook to three
+pillars: the **Concept** (the idea), the **Messaging** (the words) and the **Visual** (the first
+frame). Keep two of them as the outlier has them in structural terms, and change one. This is the
+Single-Variable Upgrade: the usual change is the Visual, the same idea and the same kind of opening
+line with a stronger first picture. If concept, words and picture all change, a better or worse
+result cannot be traced to any of them, and the structure you named in Step 4 stops being a claim
+you can test. Record which pillar was upgraded beside the named structure. The playbook behind the
+rule is
+[`docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md`](../../../../docs/reference/vfx-content-strategies/viral-video-bootcamp-playbook.md).
+The Step 3 prohibition still binds: "keep" means the structural role of the pillar, never its
+wording or footage.

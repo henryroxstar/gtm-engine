@@ -1,0 +1,5 @@
+{"kind": "prospects", "profile": "oneprod", "items": [
+  {"account_id": "a-1", "company": "Northwind Example", "domain": "northwind.example", "verdict": "send", "email": "ada@northwind.example"},
+  {"account_id": "a-2", "company": "Contoso Example", "domain": "contoso.example", "verdict": "send", "email": "bo@contoso.example"},
+  {"account_id": "a-3", "company": "Fabrikam Example", "domain": "fabrikam.example", "verdict": "drop", "email": "cy@fabrikam.example"}
+]}

@@ -114,7 +114,7 @@ class _Builder:
         self.snap = strict.read_snapshot(p, root)
         self.contacted = strict.read_contacted(p, root)
         self.enrol, enrol_bad = strict.read_enrolments(p, root)
-        self.supp = SuppressionMap(strict.read_suppression(p, root))
+        self.supp = SuppressionMap(strict.read_suppression(p, root), content_root=root)
         from .prospects_consolidate.suppression import _load_sent
 
         self.sent_emails, _ = _load_sent(p, root)

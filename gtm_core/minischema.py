@@ -21,11 +21,15 @@ than growing this file.
 
 from __future__ import annotations
 
+import math
+
 _TYPE_CHECKS = {
     "object": lambda x: isinstance(x, dict),
     "array": lambda x: isinstance(x, list),
     "string": lambda x: isinstance(x, str),
-    "number": lambda x: isinstance(x, (int, float)) and not isinstance(x, bool),
+    "number": lambda x: (
+        isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+    ),
     "integer": lambda x: isinstance(x, int) and not isinstance(x, bool),
     "boolean": lambda x: isinstance(x, bool),
     "null": lambda x: x is None,
@@ -101,3 +105,33 @@ def validate(instance, schema, path: str = "$") -> list[str]:
 
 def is_valid(instance, schema) -> bool:
     return not validate(instance, schema)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """``python -m gtm_core.minischema <schema.json> <data.json>`` — exit 0 if valid, 1 with the
+    errors on stderr, 2 if either file is missing or is not JSON. For skills that get structured
+    output back from a model and must check it in code before using a row (CLAUDE.md, §R5)."""
+    import argparse
+    import json
+    import sys
+
+    parser = argparse.ArgumentParser(prog="gtm_core.minischema")
+    parser.add_argument("schema")
+    parser.add_argument("data")
+    args = parser.parse_args(argv)
+    try:
+        with open(args.schema, encoding="utf-8") as fh:
+            schema = json.load(fh)
+        with open(args.data, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError) as exc:
+        print(f"unreadable: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+    errs = validate(data, schema)
+    for e in errs:
+        print(e, file=sys.stderr)
+    return 1 if errs else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

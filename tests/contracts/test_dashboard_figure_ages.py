@@ -321,7 +321,9 @@ def test_per_id_sorts_ids_of_mixed_types_without_raising():
     }
     got = figure_ages.with_effective_age(snap, campaigns, datetime.now(UTC))
     assert got["age_cause"] == "missing"
-    assert got["age_ids"] == sorted(got["age_ids"]) == ["3.5", "7"]
+    ids = got["age_ids"]
+    assert isinstance(ids, list)
+    assert ids == sorted(ids) == ["3.5", "7"]
 
 
 def test_an_archived_numeric_id_still_meets_its_snapshot_row_and_does_not_set_the_age():
@@ -346,4 +348,6 @@ def test_an_archived_numeric_id_still_meets_its_snapshot_row_and_does_not_set_th
     }
     got = figure_ages.with_effective_age(snap, campaigns, datetime.now(UTC))
     assert got["fetched"] == fresh and got["age_cause"] is None
-    assert got["age_basis"]["count"] == 1
+    basis = got["age_basis"]
+    assert isinstance(basis, dict)
+    assert basis["count"] == 1

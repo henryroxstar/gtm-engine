@@ -12,8 +12,17 @@ Pure Python, zero Agent-SDK imports (gtm_core is the foundation, never a consume
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
+from ..errors import InvalidInput
 from ..tiers import Tier
+
+LocalVisibility = Literal["auto", "manual", "pack_stage"]
+VALID_LOCAL_VISIBILITIES: frozenset[str] = frozenset({"auto", "manual", "pack_stage"})
+RecommendedEffort = Literal["low", "medium", "high"]
+SkillLatencyClass = Literal["instant", "interactive", "marathon"]
+VALID_RECOMMENDED_EFFORTS: frozenset[str] = frozenset({"low", "medium", "high"})
+VALID_SKILL_LATENCY_CLASSES: frozenset[str] = frozenset({"instant", "interactive", "marathon"})
 
 
 @dataclass(frozen=True)
@@ -47,3 +56,40 @@ class GTMSkill:
     # connectors are absent (one spec, two emitters — see the program plan, fix #2).
     # A pure-Python fallback() hook for non-SDK callers arrives with the backend (Phase D).
     fallback_note: str | None = None
+
+    # Local IDE discovery surface (PRD-093 Phase B):
+    # - "auto": primary entry-point skill visible in ambient IDE discovery
+    # - "manual": operator utility (/budget, /status, /setup, /capabilities)
+    # - "pack_stage": internal DAG stage invoked via packs/*.toml or parent router
+    local_visibility: LocalVisibility = "auto"
+
+    # Cognitive tiering & latency UX metadata (PRD-102 ER-R2.2).
+    recommended_role: str = "brain_plan"
+    recommended_effort: RecommendedEffort | None = None
+    latency_class: SkillLatencyClass = "interactive"
+
+    def __post_init__(self) -> None:
+        if self.local_visibility not in VALID_LOCAL_VISIBILITIES:
+            raise InvalidInput(
+                message=(
+                    f"{self.name}: invalid local_visibility {self.local_visibility!r}; "
+                    f"expected one of {sorted(VALID_LOCAL_VISIBILITIES)}"
+                )
+            )
+        if (
+            self.recommended_effort is not None
+            and self.recommended_effort not in VALID_RECOMMENDED_EFFORTS
+        ):
+            raise InvalidInput(
+                message=(
+                    f"{self.name}: invalid recommended_effort {self.recommended_effort!r}; "
+                    f"expected one of {sorted(VALID_RECOMMENDED_EFFORTS)}"
+                )
+            )
+        if self.latency_class not in VALID_SKILL_LATENCY_CLASSES:
+            raise InvalidInput(
+                message=(
+                    f"{self.name}: invalid latency_class {self.latency_class!r}; "
+                    f"expected one of {sorted(VALID_SKILL_LATENCY_CLASSES)}"
+                )
+            )

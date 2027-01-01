@@ -4,9 +4,10 @@ Twelve templates covering every GTM situation for the active company. Each is a 
 headlines and proof to the named account and primary persona. Substitute `[brand_name]` and
 `[product name]` from `profiles/<active>/PROFILE.md`; take the one-line `wedge` and
 `content_pillars` from the same file; ground all product narrative — solution themes,
-differentiators, capabilities, deployment options, protocol/standard support — in
-`profiles/<active>/knowledge/product.md`. Persona pains and regulatory drivers come from
-`profiles/<active>/knowledge/icp-personas.md`.
+differentiators, capabilities, deployment options, protocol/standard support — in the resolved
+`product.md` (`python -m gtm_core.resolve_knowledge product.md --profile <active> [--product <slug>]`).
+Persona pains and regulatory drivers come from the resolved `icp-personas.md`
+(`python -m gtm_core.resolve_knowledge icp-personas.md --profile <active> [--product <slug>]`).
 
 Two placeholder styles appear below: `[square brackets]` are fill-in slots (a name, a case study,
 an incumbent); text in `『corner brackets』` is an **instruction to write that element from profile

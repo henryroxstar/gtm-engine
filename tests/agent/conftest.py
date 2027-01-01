@@ -73,3 +73,37 @@ def cfg_isolated(tmp_path):
         # An unset onboarding cap now REFUSES (MM11); tests that are not about the cap need one.
         onboarding_cap_usd=100.0,
     )
+
+
+@pytest.fixture(autouse=True)
+def _fresh_media_allowance(monkeypatch):
+    """Each test starts with no media spend counted in this process (PRD-080 BL-R18).
+
+    A media worker is one stdio process per run, so it keeps the calls it sent in module state
+    (``agent.mcp.media_allowance``). One pytest process runs many tests' calls through the same
+    module: without this, a test's allowance would be spent by the tests that ran before it.
+    """
+    try:
+        from agent.mcp import media_allowance
+    except ImportError:
+        return
+    monkeypatch.setattr(media_allowance, "_outside_ledger", {})
+
+
+@pytest.fixture(autouse=True)
+def _onboarding_extract_uses_the_mocked_seam(monkeypatch):
+    """No agent unit test reaches the live Messages API through an inherited model key.
+
+    ``agent.onboard.extract._run_brain_query`` PREFERS a direct ``api.anthropic.com`` call and
+    reaches ``agent.session.stream_brain_messages`` only when that path is switched off or no
+    ``ANTHROPIC_API_KEY`` is reachable (PRD-075 R3, commit ``4fa1f5601``). Every onboarding test
+    doubles the second seam, so on a machine that exports a key the double was skipped and each
+    test made a real, metered call instead: the model answered the near-empty prompt with its own
+    low-confidence draft, and the tests then failed on schema refusals (``source.type``,
+    ``pillars`` minItems, ``buyer_journey``) that were never the assertion under test. That is the
+    same trap ``tests/conftest.py::_no_vendor_calls`` exists to close for BYOK probes, so it is
+    closed here the same way — by the documented kill switch, never by deleting the key, which
+    other tests read. A test OF the direct path switches it back on and doubles ``httpx``
+    (``test_onboard.py::test_t3_direct_structured_extraction``).
+    """
+    monkeypatch.setenv("ONBOARD_DIRECT_ANTHROPIC_ENABLED", "false")

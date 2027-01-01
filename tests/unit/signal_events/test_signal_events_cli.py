@@ -576,3 +576,54 @@ def test_execute_sweep_uses_zero_cost_ats_sweep_when_hits_provided(tmp_path, mon
     )
     # ZeroCostATSSweep must process hits without making any HTTP calls to TheirStack API
     assert len(fake_opener.requests) == 0
+
+
+def test_one_event_from_two_sweeps_is_filed_once(tmp_path, monkeypatch):
+    """LW-T5e (PRD-091 LW-R5): two concurrent sweeps on the same hit file the event once."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    import gtm_core.signal_events.cli as cli_mod
+
+    content_dir = tmp_path / "content"
+    (content_dir / "test-tenant" / "accounts" / "riverbend-corp").mkdir(parents=True)
+    hits = [
+        {
+            "title": "Staff AI Engineer at Riverbend Corp | Greenhouse",
+            "url": "https://boards.greenhouse.io/riverbend/jobs/1",
+            "snippet": "Experience with LangGraph and autonomous agents.",
+        }
+    ]
+
+    orig_load = cli_mod._load_existing_hashes
+    first_entered = threading.Event()
+    second_entered = threading.Event()
+    call_lock = threading.Lock()
+    calls = 0
+
+    def _synced_load(path):
+        nonlocal calls
+        res = orig_load(path)
+        with call_lock:
+            calls += 1
+            n = calls
+        if n == 1:
+            first_entered.set()
+            second_entered.wait(timeout=0.5)
+        elif n == 2:
+            first_entered.wait(timeout=0.5)
+            second_entered.set()
+        return res
+
+    monkeypatch.setattr(cli_mod, "_load_existing_hashes", _synced_load)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(execute_sweep, profile="test-tenant", hits=hits, content_root=content_dir)
+        f2 = pool.submit(execute_sweep, profile="test-tenant", hits=hits, content_root=content_dir)
+        assert f1.result() == 0
+        assert f2.result() == 0
+
+    today_str = datetime.date.today().strftime("%Y-%m")
+    ledger = content_dir / "test-tenant" / "signals" / f"events-{today_str}.jsonl"
+    lines = [line for line in ledger.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(lines) == 1

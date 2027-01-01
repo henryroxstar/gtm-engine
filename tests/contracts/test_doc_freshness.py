@@ -241,8 +241,12 @@ def _github_slug(heading: str) -> str:
 
 
 def test_readme_internal_anchors_resolve() -> None:
+    is_public = not (REPO / "scripts/oss-export.sh").exists()
+    min_readmes = 1 if is_public else 6
     readme_files = sorted(REPO.glob("README*.md"))
-    assert len(readme_files) >= 6, f"Expected at least 6 README files, found: {readme_files}"
+    assert len(readme_files) >= min_readmes, (
+        f"Expected at least {min_readmes} README files, found: {readme_files}"
+    )
     for path in readme_files:
         text = path.read_text(encoding="utf-8")
         headings = {
@@ -257,6 +261,32 @@ def test_readme_internal_anchors_resolve() -> None:
             f"{path.name} links to headings that do not exist: {dead}. Known anchors: {sorted(headings)}"
         )
 
+    # Also verify rendered public README.md anchors
+    try:
+        import sys
+
+        if str(REPO) not in sys.path:
+            sys.path.insert(0, str(REPO))
+        import scripts.oss_readme as oss_readme
+
+        raw_readme = (REPO / "README.md").read_text(encoding="utf-8")
+        rendered_readme = oss_readme.render(raw_readme)
+        rendered_headings = {
+            _github_slug(line.lstrip("#").strip())
+            for line in rendered_readme.splitlines()
+            if re.match(r"#{1,6} \S", line)
+        }
+        rendered_md_anchors = re.findall(r"\]\(#([^)]+)\)", rendered_readme)
+        rendered_html_anchors = re.findall(r"<a\s+href=\"#([^\"]+)\"", rendered_readme)
+        dead_rendered = sorted(
+            {a for a in (rendered_md_anchors + rendered_html_anchors) if a not in rendered_headings}
+        )
+        assert not dead_rendered, (
+            f"Rendered public README.md links to headings that do not exist: {dead_rendered}"
+        )
+    except ImportError:
+        pass
+
 
 # ── 2. Documented schema range vs. backend/schema/ ──────────────────────────────
 # The build spec cited V001-V004 in three places and V001-V008 in two while the tree was
@@ -270,11 +300,11 @@ _UMBRELLA = "docs/content-os-build-spec.md"
 
 
 def _max_migration() -> int:
-    versions = [
-        int(re.match(r"V(\d+)__", path.name).group(1))
-        for path in (REPO / "backend/schema").glob("V*.sql")
-        if re.match(r"V(\d+)__", path.name)
-    ]
+    versions: list[int] = []
+    for path in (REPO / "backend/schema").glob("V*.sql"):
+        m = re.match(r"V(\d+)__", path.name)
+        if m:
+            versions.append(int(m.group(1)))
     assert versions, "no migrations found under backend/schema/"
     return max(versions)
 
@@ -303,6 +333,12 @@ def test_documented_schema_range_matches_disk() -> None:
             f"the head migration {head_token} (backend/schema/ is at {head_token}). "
             "Either update the range or state explicitly which phase the older range describes."
         )
+        schema_at_match = re.search(r"Schema is at \*\*V(\d{3})\*\*", text)
+        if schema_at_match:
+            claimed_head = f"V{schema_at_match.group(1)}"
+            assert claimed_head == head_token, (
+                f"{rel_path} states 'Schema is at **{claimed_head}**', but head migration is {head_token}."
+            )
 
 
 # ── 2b. Documented rule range vs. docs/RULES.md ────────────────────────────────
@@ -412,3 +448,29 @@ def test_recent_prds_are_referenced_by_the_umbrella() -> None:
         f"(§0 status row or document map): {unreferenced}. "
         "Add a row, or add the filename to docs/prds/.umbrella-exempt with a reason."
     )
+
+
+def test_backup_retention_disclosure_and_pending_hygiene() -> None:
+    """HC-T17 / PRD-100 HC-R6.1 & HC-R6.3 (#821): privacy/runtime docs state the 14-day
+    pre-migration dump & off-box backup retention schedule, and PENDING.md holds zero [x] items."""
+    runtime_doc = REPO / "docs" / "reference" / "runtime-contract.md"
+    sec_doc = REPO / "docs" / "SECURITY-SELF-ASSESSMENT.md"
+    pending_doc = REPO / "PENDING.md"
+    archive_doc = REPO.joinpath("docs", "archive", "pending-resolved-2026-11-22.md")
+
+    if not pending_doc.is_file() or not sec_doc.is_file():
+        pytest.skip("private docs not present in OSS carve")
+
+    for doc in (runtime_doc, sec_doc):
+        text = doc.read_text(encoding="utf-8")
+        assert "14 days" in text or "14-day" in text, (
+            f"{doc.relative_to(REPO)} must disclose the 14-day pre-migration dump retention window (#821)"
+        )
+        assert "gtm-prune-dumps.timer" in text, (
+            f"{doc.relative_to(REPO)} must cite gtm-prune-dumps.timer for backup retention (#821)"
+        )
+
+    pending_lines = pending_doc.read_text(encoding="utf-8").splitlines()
+    checked = [ln for ln in pending_lines if re.match(r"^\s*-\s*\[[xX]\]", ln)]
+    assert not checked, f"PENDING.md must contain only open [ ] items: {checked[:3]}"
+    assert archive_doc.is_file(), "expected archived pending resolved ledger"

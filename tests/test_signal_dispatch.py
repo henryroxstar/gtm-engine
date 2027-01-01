@@ -108,6 +108,22 @@ class TestUndispatched:
     def test_no_history_file_is_empty_not_an_error(self, tmp_path):
         assert sd.undispatched(tmp_path / "nope.jsonl") == []
 
+    def test_a_reopened_signal_is_pending_again_with_its_reopen_count(self, tmp_path):
+        """PRD-086 audit F3: a run admitted, then refused at the worker's first claim, reopens its
+        signal; the next sweep sees it pending, and knows how many times it was reopened (the retry
+        needs a fresh idempotency key). A later dispatch settles it again."""
+        h = _history(tmp_path)
+        done = {"event": sd.DISPATCHED_EVENT, "dispatched": True, "source_items": ["sig_a"]}
+        _write(h, [_signal_row("sig_a"), done])
+        sd.reopen(h, "sig_a", note="refused at claim: hosted_isolation_unavailable")
+        [again] = sd.undispatched(h)
+        assert (again["id"], again["reopened"]) == ("sig_a", 1)
+        with h.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(done) + "\n")
+        assert sd.undispatched(h) == []
+        sd.reopen(h, "sig_a", note="refused at claim: hosted_isolation_unavailable")
+        assert [s["reopened"] for s in sd.undispatched(h)] == [2]
+
     def test_a_malformed_line_is_skipped(self, tmp_path):
         h = _history(tmp_path)
         h.write_text("{not json\n" + json.dumps(_signal_row("sig_a")) + "\n", encoding="utf-8")
@@ -533,3 +549,116 @@ class TestNoDestinationIsRepresentable:
         for target in sd.ACTION_DISPATCH.values():
             if isinstance(target, sd.PackTarget):
                 assert target.pack and target.variant  # literals, fixed at import
+
+
+# --- PRD-084 WS-R20: a held workspace dispatches only the protective signal ---------
+
+
+def test_only_dispatches_listed_actions_and_leaves_the_rest_undispatched(wired):
+    """T22a: under ``only=PROTECTIVE_ACTIONS`` the opt-out suppress signal runs and the reply signal
+    is held back with no history row, so it stays undispatched and the first sweep after a resume
+    (``only=None``) runs it exactly once."""
+    cfg, h, ledgers, ran, _ = wired
+    _write(
+        h, [_signal_row("sig_reply", "draft_reply"), _signal_row("sig_dnc", "suppress_on_provider")]
+    )
+
+    assert _dispatch(cfg, only=sd.PROTECTIVE_ACTIONS) == 0
+    assert ran == [("inbound", "optout-suppress")]
+    assert [s["id"] for s in sd.undispatched(h)] == ["sig_reply"]
+    assert [r["source_items"] for r in ledgers.rows] == [
+        ["sig_dnc"]
+    ]  # nothing written for the reply
+
+    assert _dispatch(cfg, only=None) == 0
+    assert ran == [("inbound", "optout-suppress"), ("inbound", "inbound-reply")]
+    assert _dispatch(cfg) == 0
+    assert len(ran) == 2  # a third sweep finds nothing pending
+    assert sd.undispatched(h) == []
+
+
+def test_the_protective_actions_are_the_opt_out_mirror_alone():
+    assert sd.PROTECTIVE_ACTIONS == frozenset({"suppress_on_provider"})
+    assert sd.ACTION_DISPATCH["suppress_on_provider"] == sd.PackTarget("inbound", "optout-suppress")
+
+
+def test_may_start_is_asked_before_each_start_and_a_stop_holds_back_the_rest(wired):
+    """T22e (RT-2, decided after the 2026-11-17 audit): the poll's tail asks ``may_start`` right before
+    each non-protective start, so a Stop pressed during the first draft holds back every later one
+    (no history row: still undispatched). The opt-out mirror is never asked and still runs. A check
+    that raises holds back too. Positive control: with no ``may_start`` every signal runs."""
+    cfg, h, ledgers, ran, notified = wired
+    _write(
+        h,
+        [
+            _signal_row("r1", "draft_reply"),
+            _signal_row("r2", "draft_reply"),
+            _signal_row("alert", "escalate_to_operator"),
+            _signal_row("dnc", "suppress_on_provider"),
+            _signal_row("r3", "propose_booking_link"),
+        ],
+    )
+    asked: list[int] = []
+
+    async def stopped_after_the_first():
+        asked.append(1)
+        return len(asked) == 1  # Stop is pressed while r1 drafts
+
+    assert _dispatch(cfg, may_start=stopped_after_the_first) == 0
+    assert ran == [("inbound", "inbound-reply"), ("inbound", "optout-suppress")]
+    assert notified == []  # the buyer alert waits too, until resume
+    assert [s["id"] for s in sd.undispatched(h)] == ["r2", "alert", "r3"]
+    assert [r["source_items"] for r in ledgers.rows] == [["r1"], ["dnc"]]
+
+    async def broken():
+        raise ConnectionError("injected: the hold read fails")
+
+    assert _dispatch(cfg, may_start=broken) == 0
+    assert len(ran) == 2 and notified == []  # fail closed: nothing more started
+    assert [s["id"] for s in sd.undispatched(h)] == ["r2", "alert", "r3"]
+
+    assert _dispatch(cfg) == 0  # after resume: the next sweep runs them, once
+    assert len(ran) == 4 and len(notified) == 1
+    assert sd.undispatched(h) == []
+
+
+# --- PRD-086 HS-R9 item 2: a given run_pack replaces the in-process run --------------------
+
+
+def test_a_run_pack_replaces_the_in_process_run_and_its_answer_settles_or_keeps_the_signal(wired):
+    """HS-R9 item 2: with ``run_pack`` the in-process ``_run_pack_for`` is never called. ``None`` is
+    dispatched; a string is a final refusal that settles the signal with that note; a raise keeps it
+    pending (``dispatched: false``) for the next sweep."""
+    cfg, h, ledgers, ran, _ = wired
+    _write(
+        h,
+        [
+            _signal_row("ok", "draft_reply"),
+            _signal_row("final", "propose_booking_link"),
+            _signal_row("dnc", "suppress_on_provider"),
+        ],
+    )
+    asked: list[tuple[str, str, str]] = []
+
+    async def run_pack(cfg_, profile, target, signal):
+        asked.append((profile, f"{target.pack}/{target.variant}", signal["id"]))
+        if signal["id"] == "final":
+            return "refused: hosted_isolation_unavailable"
+        if signal["id"] == "dnc":
+            raise RuntimeError("a final refusal of the opt-out mirror raises (086-D8)")
+        return None
+
+    assert _dispatch(cfg, run_pack=run_pack) == 0
+    assert ran == []  # the in-process path never ran
+    assert asked == [
+        ("acme", "inbound/inbound-reply", "ok"),
+        ("acme", "inbound/inbound-reply", "final"),
+        ("acme", "inbound/optout-suppress", "dnc"),
+    ]
+    notes = {r["source_items"][0]: (r["dispatched"], r["note"]) for r in ledgers.rows}
+    assert notes == {
+        "ok": (True, "dispatched"),
+        "final": (True, "refused: hosted_isolation_unavailable"),
+        "dnc": (False, "dispatch raised"),
+    }
+    assert [s["id"] for s in sd.undispatched(h)] == ["dnc"]

@@ -50,8 +50,8 @@ CAP = 500
 # scripts under plugin/skills/*/scripts/ (reference snippets under references/ do not ship).
 SOURCE_DIRS = ("gtm_core", "agent", "backend", "cockpit", "mcp_server", "scripts")
 SKILL_SCRIPTS = "plugin/skills/*/scripts"
-# Two of the biggest de-facto production linters live under tests/ and gate real tenant
-# content. They are production code by function and must not escape a prod-only scope.
+# tests/lint holds production lint tooling; tests/linter kept the copy gates' suites after
+# PI-R4.2 moved the gates to gtm_core/linters/. Both stay in the prod-only scope.
 TEST_IMPL_DIRS = ("tests/linter", "tests/lint")
 # `profiles/` holds one-off tenant generators (already ruff-excluded); `content/` is state.
 EXCLUDE_PARTS = {
@@ -65,7 +65,8 @@ EXCLUDE_PARTS = {
 }
 
 ENTRY_RE = re.compile(r"^(?P<path>\S+)\s+(?P<ceiling>\d+)\s*(?:#\s*(?P<note>.*?))?\s*$")
-DATED_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\s+\S")
+DATED_RE = re.compile(r"^\d{4}-\d{2}-\d{2}:?\s+\S")
+MAX_NOTE_CHARS = 120
 # A mock call that takes a dotted-string target: patch("x.y"), mock.patch('x.y'),
 # patch.dict("x.y", …), monkeypatch.setattr("x.y", …). A word match flagged prose.
 PATCH_CALL_RE = re.compile(r"\b(?:patch(?:\.(?:dict|multiple))?|setattr)\s*\(")
@@ -151,8 +152,8 @@ def parse_allowlist(text: str) -> tuple[Entries, list[str]]:
         if not line or line.startswith("#"):
             continue
         m = ENTRY_RE.match(line)
-        if not m:
-            bad.append(f"line {lineno}: {raw!r}")
+        if not m or m["path"] in entries:  # merge=union can leave a path twice; a person picks one
+            bad.append(f"line {lineno}: {raw!r}" + (" (path already listed)" if m else ""))
             continue
         entries[m["path"]] = (int(m["ceiling"]), m["note"])
     return entries, bad
@@ -216,14 +217,42 @@ def check_raises(current: Entries, base: Entries) -> list[Finding]:
                         f" an urgent fix record why:  {path} {ceiling}  # YYYY-MM-DD <why>",
                     )
                 )
+            elif note is not None and len(note) > MAX_NOTE_CHARS:
+                findings.append(
+                    (
+                        path,
+                        f"new allowlist entry note is {len(note)} chars > {MAX_NOTE_CHARS}",
+                        f"keep inline reason <= {MAX_NOTE_CHARS} chars; use"
+                        f" `git log -S '{path}' -- {ALLOWLIST_REL}` instead of chaining Prior: notes",
+                    )
+                )
             continue
         base_ceiling, base_note = base[path]
         if ceiling <= base_ceiling:
+            if note != base_note and note is not None and len(note) > MAX_NOTE_CHARS:
+                findings.append(
+                    (
+                        path,
+                        f"updated allowlist note is {len(note)} chars > {MAX_NOTE_CHARS}",
+                        f"keep inline reason <= {MAX_NOTE_CHARS} chars; use"
+                        f" `git log -S '{path}' -- {ALLOWLIST_REL}` instead of chaining Prior: notes",
+                    )
+                )
             continue
         if not dated:
             what = f"ceiling raised {base_ceiling} -> {ceiling} without a dated reason"
         elif note == base_note:
             what = f"ceiling raised {base_ceiling} -> {ceiling} under the reason recorded for an earlier raise"
+        elif note is not None and len(note) > MAX_NOTE_CHARS:
+            findings.append(
+                (
+                    path,
+                    f"ceiling raise note is {len(note)} chars > {MAX_NOTE_CHARS}",
+                    f"replace the note with <= {MAX_NOTE_CHARS} chars; use"
+                    f" `git log -S '{path}' -- {ALLOWLIST_REL}` instead of chaining Prior: notes",
+                )
+            )
+            continue
         else:
             continue
         findings.append(
@@ -421,7 +450,7 @@ def check_stale_entries(entries: Entries) -> list[Finding]:
 
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(prog="complexity_check", description=__doc__.split("\n\n")[0])
+    ap = argparse.ArgumentParser("complexity_check", description=(__doc__ or "").split("\n\n")[0])
     ap.add_argument("paths", nargs="*", help="files/dirs to check (default: the whole scope)")
     ap.add_argument("--base", metavar="REF", help="compare the allowlist against REF (raise guard)")
     ap.add_argument("--freeze", action="store_true", help="print a fresh allowlist for this tree")

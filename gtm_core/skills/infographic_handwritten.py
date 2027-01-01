@@ -17,6 +17,6 @@ SKILL = GTMSkill(
     version="0.3.0",
     phase="3B",
     description=(
-        'Render handwritten-style notebook, formula, or whiteboard infographics on paper texture using Higgsfield. Trigger when the user says "make a handwritten infographic", "whiteboard-style graphic", "notebook sketch of [framework]", or "hand-drawn visual".'
+        'Render handwritten notebook, formula, or whiteboard infographics on paper texture using Higgsfield. Trigger when the user says "make a handwritten infographic", "whiteboard-style graphic".'
     ),
 )

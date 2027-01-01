@@ -19,6 +19,7 @@ import logging
 
 from gtm_core import minischema
 from gtm_core.reply_classify import CATEGORY_CONTRIBUTION
+from gtm_core.sequencer_vocab import is_error
 from gtm_core.sequencers import resolve_capability
 
 logger = logging.getLogger("agent.optout_categories")
@@ -27,11 +28,9 @@ logger = logging.getLogger("agent.optout_categories")
 _PAGE_SIZE = 100
 _MAX_PAGES = 20
 
-_ERROR_PREFIX = "[saleshandy-error]"
-
 
 def _parse_or_none(raw: str) -> dict | None:
-    if raw.startswith(_ERROR_PREFIX):
+    if is_error(raw):
         return None
     try:
         return json.loads(raw)
@@ -99,14 +98,16 @@ async def _page_to_exhaustion(fetch, schema: dict) -> list[dict] | None:
     return None
 
 
-async def _categories_by_thread(get_unibox_categories, get_outcomes, get_inbox_threads) -> dict:
+async def _categories_by_thread(
+    get_unibox_categories, get_outcomes, get_inbox_threads, provider: str = "saleshandy"
+) -> dict:
     """Map ``thread_id -> category key`` for the routing-relevant categories only.
 
     Returns ``{}`` whenever the witness cannot be established — an ungranted capability,
     an unreadable payload, or a failed call. An empty map means "no second witness this
     sweep", which leaves every route exactly where our own classifier put it.
     """
-    if not resolve_capability("saleshandy", "reply_categories").granted:
+    if not resolve_capability(provider, "reply_categories").granted:
         logger.info("optout_sweep: reply_categories not granted by the registry — no witness")
         return {}
 

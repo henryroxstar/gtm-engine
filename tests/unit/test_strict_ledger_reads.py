@@ -216,7 +216,7 @@ def test_a_complete_final_row_with_no_newline_is_kept_not_cut(tmp_path):
     path = tmp_path / "acme" / "costs.jsonl"
     with path.open("a", encoding="utf-8") as fh:
         fh.write(
-            '{"ts": "2026-10-01T00:00:00+00:00", "tool": "w", "cost_usd": 5.0}'
+            f'{{"ts": "{_MONTH}-01T00:00:00+00:00", "tool": "w", "cost_usd": 5.0}}'
         )  # whole, no newline
 
     ledgers.append_cost({"tool": "w", "cost_usd": 2.0})
@@ -294,3 +294,20 @@ def test_a_unit_count_that_is_not_a_number_refuses_when_strict_and_is_skipped_ot
     assert unit_total_in(p, "apollo", "credits") == 0.0
     with pytest.raises(LedgerUnreadableError):
         unit_total_in(p, "apollo", "credits", strict=True)
+
+
+@pytest.mark.parametrize("bad_cost", [-0.01, -5.0, float("inf"), float("-inf"), float("nan")])
+def test_prd080_t4d_cost_of_rejects_non_finite_or_negative_cost_usd(tmp_path, bad_cost):
+    """PRD-080 T4d (BL-R4 part 5): A cost row with a non-finite or negative cost_usd is rejected
+    by the strict read (and skipped by the lenient read, never summed as spend)."""
+    p = tmp_path / "costs.jsonl"
+    raw_bad = json.dumps(
+        {"ts": f"{_MONTH}-05T00:00:00Z", "cost_usd": bad_cost, "run_id": "r1"}, allow_nan=True
+    )
+    _write(p, _row(1.0, "r1"), raw_bad, _row(2.0, "r1"))
+    assert sum_month_costs(p, strict=False) == pytest.approx(3.0)
+    assert sum_run_costs(p, "r1", strict=False) == pytest.approx(3.0)
+    with pytest.raises(LedgerUnreadableError):
+        sum_month_costs(p, strict=True)
+    with pytest.raises(LedgerUnreadableError):
+        sum_run_costs(p, "r1", strict=True)

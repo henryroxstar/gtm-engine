@@ -34,6 +34,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 from .. import frame_sequence, page_inputs
 from ..captions import FontMissing, load_face
@@ -41,40 +42,28 @@ from ..captions import fit as _caption_fit
 from ..confine import ConfinementError, confined_source_file
 from ..paths import _safe_segment, resolve_content_root
 from ..render_manifest import ManifestError
-from ..video_finish.confine import _confined_dir
-from ..video_finish.errors import FfmpegUnavailable, PlanError, PolishError
-from ..video_finish.execute import execute
-from ..video_finish.mux import frames_to_video, mux
-from ..video_finish.plan import (
+from . import build_record, fit_layout
+from ._video_compat import (
     SIDECAR_KINDS,
     TRANSITIONS_KIND,
+    FfmpegUnavailable,
+    PlanError,
+    PolishError,
+    ProbeFailed,
+    ProbeUnavailable,
+    ShotSegment,
+    _confined_dir,
+    _plan_finish,
+    _probe_clip,
     _screens_for_caption_stage,
+    execute,
+    frames_to_video,
+    mux,
     sidecar_path,
+    stitch,
+    transitions_from_shots,
+    video_lint_cli,
 )
-from ..video_finish.plan import plan as _plan_finish
-from ..video_finish.shots import ShotSegment, transitions_from_shots
-from ..video_finish.stitch import stitch
-
-try:
-    from ..video_lint import SAFE_AREAS
-    from ..video_lint import cli as video_lint_cli
-    from ..video_lint.probe import ProbeFailed, ProbeUnavailable
-    from ..video_lint.probe import probe as _probe_clip
-except ImportError:
-    from . import SAFE_AREAS
-
-    video_lint_cli = None
-    ProbeFailed = ProbeUnavailable = Exception  # type: ignore[assignment,misc]
-    _probe_clip = None  # type: ignore[assignment]
-
-try:  # video craft pre-spend gate (PRD 2026-10-19 R13); absent in the public cut
-    from ..video_craft.require import gate as _craft_gate
-except ModuleNotFoundError as exc:
-    if exc.name != "gtm_core.video_craft":
-        raise
-    _craft_gate = None
-
-from . import build_record, fit_layout
 from .base import SceneError
 from .cli import render_scene
 from .registry import (
@@ -85,7 +74,15 @@ from .registry import (
     _SCENES,
     html_scene_is_external,
 )
+from .safe_areas import SAFE_AREAS
 from .scene_prepare import preflight_shots
+
+try:  # video craft pre-spend gate (PRD 2026-10-19 R13); absent in the public cut
+    from ..video_craft.require import gate as _craft_gate
+except ModuleNotFoundError as exc:
+    if exc.name != "gtm_core.video_craft":
+        raise
+    _craft_gate = None
 
 #: The only two scenes fit-layout (plan #4/#5) knows how to measure.
 _FIT_SCENES = frozenset({"hero-reveal", "phone-walkthrough"})
@@ -195,7 +192,7 @@ def _resolve_shot(  # noqa: C901, PLR0912  # PRD 2026-10-16-html-motion-scenes
 
         allowed = (
             _HTML_SCENE_EXTRAS.get(
-                scene,
+                scene or "",
                 frozenset(
                     {
                         "headline",
@@ -210,7 +207,7 @@ def _resolve_shot(  # noqa: C901, PLR0912  # PRD 2026-10-16-html-motion-scenes
                 ),
             )
             if backend == "html"
-            else _SCENE_EXTRAS.get(scene, frozenset())
+            else _SCENE_EXTRAS.get(scene or "", frozenset())
         )
         extras: dict[str, object] = {}
         for key in (
@@ -261,7 +258,7 @@ def _resolve_shot(  # noqa: C901, PLR0912  # PRD 2026-10-16-html-motion-scenes
                 raise BuildError(
                     f"shot {shot_id}: scene {scene!r} does not accept {stray!r}", code=2
                 )
-        for need in sorted(_HTML_SCENE_REQUIRED.get(scene, ())):
+        for need in sorted(_HTML_SCENE_REQUIRED.get(scene or "", ())):
             if need not in extras:
                 raise BuildError(
                     f"shot {shot_id}: scene {scene!r} requires a {need!r} input", code=2
@@ -337,11 +334,11 @@ def _run_fit_checks(
     for shot in checked:
         try:
             doc = fit_layout.report(
-                for_scene=shot.scene,
+                for_scene=shot.scene or "",
                 kit=kit,
                 ratio=ratio,
-                image=shot.extras.get("image"),
-                actions=shot.extras.get("actions"),
+                image=cast("Path | None", shot.extras.get("image")),
+                actions=cast("Path | None", shot.extras.get("actions")),
                 caption_lines=caption_lines,
                 repo_root=repo_root,
             )
@@ -398,8 +395,7 @@ def _render_or_reuse_shot(
     out_dir = work_dir / "frames" / shot.id
     clip_path = work_dir / "clips" / f"{shot.id}.mp4"
     if _will_reuse_shot(shot, fp=fp, work_dir=work_dir, force=force):
-        existing = build_record.read(out_dir)
-        frames_count = existing["frames"]
+        frames_count = (build_record.read(out_dir) or {})["frames"]
     else:
         try:
             if shot.backend == "html":
@@ -411,7 +407,7 @@ def _render_or_reuse_shot(
                 )  # fmt: skip
             else:
                 result = render_scene(
-                    shot.scene, kit=kit, ratio=ratio, fps=fps, duration_s=shot.duration_s,
+                    shot.scene or "", kit=kit, ratio=ratio, fps=fps, duration_s=shot.duration_s,
                     out_dir=out_dir, extras=shot.extras, font_role="caption", repo_root=None,
                 )  # fmt: skip
         except SceneError as exc:
@@ -424,6 +420,10 @@ def _render_or_reuse_shot(
             frames_to_video(str(out_dir / frame_pattern), fps=fps, out_path=clip_path)
         except frame_sequence.FrameSequenceError as exc:
             raise BuildError(f"shot {shot.id}: {exc}", code=2) from exc
+        finally:
+            if frame_pattern:
+                for png in out_dir.glob(f"{frame_pattern.split('%')[0]}*.png"):
+                    png.unlink(missing_ok=True)
         frames_count = result["frames"]
 
     if _probe_clip is not None:

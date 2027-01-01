@@ -398,6 +398,14 @@ def run(args: argparse.Namespace, *, now: datetime | None = None) -> tuple[int, 
         raise PayloadError(
             f"no content folder for profile {shown(profile)} under {shown(str(root))}"
         )
+    from gtm_core.email_tool_set import read_email_tool
+
+    email_tool = read_email_tool(profile, content_root=root)
+    if email_tool != "saleshandy":
+        raise PayloadError(
+            f"sequencer_reconcile currently supports saleshandy only (profile has email_tool={email_tool}; "
+            "multi-vendor reconcile is gated on Phase 5)"
+        )
     live = list_rows(read_json(args.sequences, "--sequences"), "--sequences")
     stats = load_stats_dir(args.stats_dir, need_emails=False)
     raw_ids, joinable = registered_ids(profile, root)

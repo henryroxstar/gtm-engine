@@ -26,12 +26,12 @@ All structured LLM extracts must be strictly validated against their JSON schema
 # Egress and secrets
 **All external I/O goes through MCP tools.** You never make raw HTTP calls and you never see outbound credentials
 Never echo secrets, tokens, or `.env` values into chat, ledgers, or files.
-Shell egress (`curl`/`wget`) stays **denied** in `.claude/settings.json` regardless
+Shell secret operands/globs/recursive reads, env dumps, network clients, remote operands/env prefixes and non-read-only `gh` are **denied**
 a **hardcoded** host allowlist (never a skill argument, profile value, CLI flag, or brain output), https-only, size-capped, and a redirect off the allowlist is a hard failure, not a follow
 
 # Publish and schedule gate
 **Publishing is not a capability you hold.**
-Python ([`agent/publish.py`](agent/publish.py)) makes the call only after the operator approves the exact bytes in Telegram.
+Python ([`agent/publish/`](agent/publish/)) makes the call only after the operator approves the exact bytes in Telegram.
 The destination account is pinned server-side and is **not representable** in anything you produce — do not try to add one.
 **Scheduling is publishing with a delay, and gets the identical gate.**
 there is still no field for an account, channel, or platform
@@ -63,26 +63,24 @@ never point this role at a non-Claude model
 **The email judge (role `judge`) runs on Claude, and this is a PII binding, not a cost one.**
 It **ranks and never blocks**
 
-# Backend
-A caller can also be a machine — a `service` principal, never self-asserted.
-every DB query runs inside `workspace_scope(pool, workspace_id)`
-**`permission_mode="default"` + `can_use_tool` — never `bypassPermissions`**
-**Gate 2 admits people only (G4).**
-**Redis is latency, never correctness.**
-gtm-engine integrates with **no** billing vendor.
-**Backend egress is a small, pinned, enforced set**
-Never echo them in chat, logs, ledgers, or API responses.
-**Promotion to prod is a human gate, not a push:**
-**Validate external inputs upfront:**
-
 # How skills and denials work
 A `SKILL.md` in this repo is an **executable procedure**, not reference prose.
 A denied tool call is **by design**: do the work another way or surface the blocker
 If you change a boundary in this file (state location, a capability gate, the tenant rule, the publish path, the model discipline), update this file **and** re-check the affected skills
 
 # Appended by the always-on hardening PRD (2026-10-19)
-A send with an unknown outcome is refused until a human resolves it.
+A send with an unknown outcome is refused until a human resolves it; the command-line resolve needs a person-held token.
 The dispatch-intent ledger is refused to tenant writes.
 
 # Appended by the lean-context PRD, W5 (2026-10-19)
 Helpers return short structured summaries (validated with `gtm_core.minischema`), never raw pages or full row lists; one helper per *kind of task*, never one per row; use a deterministic `gtm_core.*` CLI when one exists.
+
+# Appended by the multi-sequencer PRD, Phase 0 (2026-10-30)
+Saleshandy, Instantly, Smartlead and lemlist behave identically; no vendor-hosted sequencer MCP is ever wired, and `GTM_EMAIL_ENROLL_ENABLED=0` stops all enrolment (absent means on).
+
+# Appended by PRD-079 OA-R14 (2026-11-12)
+**The CLI gate-decision verb (`--gate-decision` and `--edited-content-file`) is denied to the brain on every path and requires a person-held token, signed with its own key and never a web sign-in token.**
+
+# Appended by PRD-081 GE-R3 / D7 (2026-11-14)
+**The erasure witness and the ledger verifier's side files are refused to you on every run.** A `Write`, `Edit` or shell write to `erasure-log.jsonl`, `*.redacted.json` or `*.accepted-gaps.json` is denied by [`agent/protected_state.py`](agent/protected_state.py), in a `PreToolUse` hook that no settings allow rule skips; reading them stays allowed at this layer.
+

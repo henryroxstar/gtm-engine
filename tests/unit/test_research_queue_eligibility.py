@@ -360,3 +360,17 @@ def test_cli_accounts_needing_dossier(tmp_path: Path, monkeypatch, capsys) -> No
     assert data["excluded"] == 1
     assert data["counts"]["dropped"] == 1
     assert len(data["accounts"]) == 2
+
+
+def test_load_dropped_accounts_refuses_on_bad_row(tmp_path: Path, monkeypatch) -> None:
+    """ER-T2: _load_dropped_accounts raises on malformed items instead of returning partial set."""
+    import pytest
+
+    from gtm_core.prospects_consolidate import accounts, dossier
+
+    monkeypatch.setattr(
+        accounts, "_ledger_items", lambda *_a, **_kw: [{"verdict": "drop", "company": object()}]
+    )
+    monkeypatch.setattr(dossier, "slug", lambda _val: (_ for _ in ()).throw(TypeError("bad row")))
+    with pytest.raises(TypeError, match="bad row"):
+        dossier._load_dropped_accounts("tidewater", tmp_path)

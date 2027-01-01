@@ -1,0 +1,67 @@
+# packs/headless-content/graphs/weekly_radar.toml
+#
+# PRD-104 (OP-R1): the operator's weekly content pipeline (radar -> plan -> research -> studio ->
+# publish) as a pack variant, so it runs on the backend run queue instead of the host's
+# `python -m agent --pipeline`. The node ids, order, skills, model roles and prompts are the CLI's own
+# (`agent/pipeline.py` STAGES, `agent/pipeline_executor.py` STAGE_PROMPTS / _STAGE_ROLES);
+# `tests/backend/test_weekly_radar_graph.py` imports those constants and fails on any drift.
+#
+# Two human gates, same as the CLI: Gate 1 (plan) and Gate 2 (publish). The publish node carries
+# `external_effect = "publish"` and never a destination (the account is pinned per workspace,
+# server-side). A real run SKIPS a node that declares an external effect before any gate logic
+# (`agent/pipeline_executor.py`), so the pause a reviewer sees opens on its PREDECESSOR: `studio`
+# is `gate = true`, and `gate_kinds.dispatch_target` reads "approve studio" as the publish
+# dispatch. Whether that approval may actually send is a SEPARATE, owner-set switch
+# (`workspaces.pack_publish_enabled`, off by default); off, the pause is a review gate and
+# activating this variant publishes nothing.
+#
+# This is the WEEKLY pipeline only. The Friday "journey" pipeline is a different set of skills and
+# stays on the host: there is deliberately no `journey` variant in this pack.
+
+pack = "headless-content"
+variant = "weekly_radar"
+title = "Weekly content radar"
+description = "Scan the news, plan the week's content for approval, research each planned item, draft the posts, and stage them for publish approval."
+
+[[nodes]]
+id = "radar"
+model_role = "brain_radar"
+skill = "content-radar"
+mcp_servers = ["news", "worker"]
+prompt = "Run the content-radar skill for the active profile."
+
+[[nodes]]
+id = "plan"
+depends_on = ["radar"]
+model_role = "brain_plan"
+skill = "content-plan"
+gate = true
+mcp_servers = []
+prompt = "Run the content-plan skill. Propose this week's content plan for the active profile and present it for approval."
+
+[[nodes]]
+id = "research"
+depends_on = ["plan"]
+model_role = "brain_radar"
+skill = "content-research"
+mcp_servers = ["firecrawl", "worker"]
+prompt = "Run the content-research skill for all planned items in the approved plan for the active profile."
+
+[[nodes]]
+id = "studio"
+depends_on = ["research"]
+model_role = "brain_plan"
+skill = "content-studio"
+gate = true
+mcp_servers = ["worker", "judge"]
+prompt = "Run the content-studio skill for all researched items in the approved plan for the active profile. For each item, produce and lint the asset for its platform (LinkedIn, X, or Instagram) and locale. Copy/brief only — do NOT generate any paid visuals in this automated stage. Report any item that fails to lint rather than skipping it."
+
+[[nodes]]
+id = "publish"
+depends_on = ["studio"]
+model_role = "brain_plan"
+skill = "content-publish"
+gate = true
+external_effect = "publish"
+mcp_servers = []
+prompt = "Phase 1 publish is manual — log this stage as skipped."

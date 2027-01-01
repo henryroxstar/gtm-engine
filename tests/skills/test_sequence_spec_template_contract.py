@@ -38,7 +38,6 @@ read.
 from __future__ import annotations
 
 import re
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,9 +46,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "plugin" / "skills"
 
-sys.path.insert(0, str(REPO / "tests" / "linter"))
-
-from outreach.rules_derivation import SLOT_IDS, lint_slot_attribution  # noqa: E402
+from gtm_core.linters.outreach.rules_derivation import SLOT_IDS, lint_slot_attribution  # noqa: E402
 
 #: The three templates this contract was written against, as a FLOOR on discovery and never as its
 #: source. Parameterising over an empty list is a green run, so a discovery that silently stopped

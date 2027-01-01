@@ -71,10 +71,10 @@
 *(Mark emails "unverified" on web-search-only runs. 🆕 = new-in-role ≤6 months. Tier-A accounts: extend to 4–6 rows — add the co-signer, technical evaluator, and influencer personas from `icp-personas.md`; contact-resolve the top 1–2, name the rest for threading.)*
 
 **Recommended opening hook**
-[Pull from the hook matrix — `profiles/<active>/knowledge/hook-matrix.md` — at the cell for the cited 🔥 signal and this persona. The grid comes in two shapes: **persona × signal** in a hand-authored matrix, **seat × (premise × opener kind)** in one generated from `angles.toml` (line 1 carries a `gtm_core.messaging:generated` banner). Read the file's own header row for its axes. A `—` cell means there is no argument there — leave it and pick another cell; don't free-write.]
+[Pull from the hook matrix — `hook-matrix.md` (`python -m gtm_core.resolve_knowledge hook-matrix.md --profile <active> [--product <slug>]`) — at the cell for the cited 🔥 signal and this persona. The grid comes in two shapes: **persona × signal** in a hand-authored matrix, **seat × (premise × opener kind)** in one generated from `angles.toml` (line 1 carries a `gtm_core.messaging:generated` banner). Read the file's own header row for its axes. A `—` cell means there is no argument there — leave it and pick another cell; don't free-write.]
 
 **Mapped case study**
-[From `profiles/<active>/knowledge/case-studies.md` selection map — closest by shape then industry.]
+[From `case-studies.md` (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`) selection map — closest by shape then industry.]
 
 **Notes / risks**
 [Anything a rep should know — hyperscaler commitments, founder departures, data-residency, send-timing sensitivities.]
@@ -87,14 +87,14 @@ Generate one for **every** Tier-A (🔥) account. **Read the voice file first** 
 ````markdown
 # Outreach Pack — [Company] — [Date]
 
-Rules-Version: [the current RULES_VERSION from tests/linter/outreach/model.py]
+Rules-Version: [the current RULES_VERSION from gtm_core/linters/outreach/model.py]
 
 **Tier:** A 🔥 | **Score:** X/Y (fit + heat) | **Segment:** Enterprise/Startup | **Market:** [geo]
 **Primary persona:** [Name] — [Title] [🆕 if new-in-role]
 **Contact:** [Name] — [verified address, e.g. `dana@acme.example`] [or `unresolved — <role inbox>` when no seat resolved]  ← the sendable address as a FIELD, not prose in the notes. It is the record's join key: without it the pack cannot be scored (`agent/mcp/judge` refuses rather than writing a record keyed on a folder name), and a row with no `{{First Name}}` merge value is held out of the loadable CSVs anyway.
 **Why-now (🔥):** [exact signal used as hook — date + source URL]
 **Heat / timing:** [heat +n — feed(s); 🆕 new-in-role persona + start month / — . Internal context only — no outreach line references it.]
-**Mapped case study:** [from `profiles/<active>/knowledge/case-studies.md`]
+**Mapped case study:** [from `case-studies.md` (resolved above)]
 **Angle:** [the id the `messaging resolve` run below returned for this row. The ONE declared field: the capability group, the hook cell, the premise and the stakes all **derive** from it, so do not also write them down — a second hand-typed copy of a derived fact is `angle-conflict` (ERROR), not a second opinion. At most **two packs per campaign** may argue the same claim group — enforced by `gtm_core.hook_coverage` as `argument-monotone`.]
 **slot_signal:** row.signal_evidence
 **slot_claim:** <claim-id the angle derives>
@@ -247,7 +247,7 @@ Also write `prospects-YYYYMMDD-hubspot.csv` — one row per **contact** (champio
 - [ ] Every Tier-A pack has all 4 touches drafted (2 channels, LinkedIn first) + a threading table with ≥4 personas and first lines
 - [ ] **Every Tier-A pack passes the deterministic linter with zero errors** — a pack that has not been linted is not sendable:
       ```bash
-      uv run python3 tests/linter/outreach_linter.py pack --batch "content/<active>/accounts/*/prospects-<YYYYMMDD>-outreach-*.md" \
+      uv run python -m gtm_core.outreach_lint pack --batch "content/<active>/accounts/*/prospects-<YYYYMMDD>-outreach-*.md" \
         --format prospect-pack --profile <active> --signoff "<the sending colleague's real first name>" \
         --ban-file profiles/<active>/knowledge/voice-bans.txt \
         --case-study-file profiles/<active>/knowledge/outreach-case-studies.txt \

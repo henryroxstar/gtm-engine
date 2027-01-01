@@ -81,7 +81,9 @@ def _readiness_blocks(m: dict) -> dict[str, str]:
     # "Written, checked and loaded" is the sentence a reader acts on. It must never appear
     # while the reviewed copy and the loaded copy are different things — the whole point of
     # the drift check is that those two can silently diverge after a revision.
-    blocks = dict.fromkeys(("sent", "re-push", "holding-up", "nothing-outstanding"), "")
+    blocks: dict[str, str] = dict.fromkeys(
+        ("sent", "re-push", "holding-up", "nothing-outstanding"), ""
+    )
     blocks["sent"] = _sent_card(m, _scope_figures(m), drifted)
 
     if drifted:

@@ -160,6 +160,18 @@ def gone_findings(
     return out
 
 
+def check_provider_is_saleshandy(profile: str, content_root: Path | None = None) -> None:
+    from gtm_core.email_tool_set import read_email_tool
+    from gtm_core.sequencer_stats_read import PayloadError
+
+    email_tool = read_email_tool(profile, content_root=content_root)
+    if email_tool != "saleshandy":
+        raise PayloadError(
+            f"sequencer_gone currently supports saleshandy only (profile has email_tool={email_tool}; "
+            "multi-vendor reconcile is gated on Phase 5)"
+        )
+
+
 def record_gone(
     findings: list[GoneFinding],
     *,
@@ -180,6 +192,7 @@ def record_gone(
     The ledger and the listing are checked again as they stand now; an id already recorded, or
     one the listing no longer proves gone, is skipped and said so. Nothing is ever written for
     an unverified finding."""
+    check_provider_is_saleshandy(profile, content_root)
     reported = {f.sequence_id for f in findings if f.code == CODE_GONE}
     confirmed = {c.strip() for c in (confirmed or set())}
     asked = sorted(reported & confirmed)

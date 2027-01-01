@@ -141,7 +141,7 @@ def fingerprint(
     if backend == "html":
         # A library scene's template and the shared motion/token files it inlines are inputs
         # too: without them an edited template leaves every cached frame looking current.
-        from .registry import html_scene_digest
+        from .html_scenes import html_scene_digest
 
         template_digest = html_scene_digest(scene)
         if template_digest:

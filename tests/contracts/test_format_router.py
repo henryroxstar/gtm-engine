@@ -100,7 +100,11 @@ def test_cross_modal_campaign_uses_video_script_for_video():
 # `restyle-shorts` reach neither `format-router` nor `video-script`, which is why
 # `content-plan` carrying fatigue is load-bearing rather than belt-and-braces.
 
-CREATOR_GRAPHS = sorted((REPO / "packs" / "video" / "graphs").glob("*.toml"))
+# `remix-video` is an operator-supplied reference-adaptation lane (Door 2), not an
+# outbound hook-driven creator campaign, so it does not select from hook banks.
+CREATOR_GRAPHS = sorted(
+    p for p in (REPO / "packs" / "video" / "graphs").glob("*.toml") if p.stem != "remix-video"
+)
 
 #: skill -> the guards its body actually runs. A skill absent here provides none.
 HOOK_GUARDS = {

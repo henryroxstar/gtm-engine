@@ -99,6 +99,18 @@ def firecrawl_credits_to_usd(credits: float) -> float:
     return round(float(credits) * FIRECRAWL_USD_PER_CREDIT, 6)
 
 
+DEFAULT_MCP_RESERVE_CREDITS = 10.0
+MCP_TOOL_RESERVE_CREDITS: dict[str, float] = {
+    "draft_post": 5.0,
+    "draft_outreach": 5.0,
+}
+
+
+def mcp_tool_reserve_credits(tool_name: str) -> float:
+    """Return the pre-call credit reservation estimate for an MCP tool (PRD-097 DU-D2 (a))."""
+    return MCP_TOOL_RESERVE_CREDITS.get(tool_name, DEFAULT_MCP_RESERVE_CREDITS)
+
+
 @dataclass(frozen=True)
 class Plan:
     """One row of the published consumer plan card.

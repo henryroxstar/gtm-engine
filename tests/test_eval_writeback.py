@@ -400,11 +400,11 @@ def test_apply_is_idempotent(tmp_path, monkeypatch):
 
 def test_the_ledger_never_downgrades_an_existing_optout(tmp_path):
     """A real opt-out outranks a fit judgment and must survive a writeback untouched."""
-    from gtm_core.suppression import Suppression, append, load
+    from gtm_core.suppression import Suppression, load, record
 
     ledger = tmp_path / "sup.csv"
-    append(ledger, [Suppression(email="x@acme.example", reason="dnc-optout", date="2026-08-01")])
-    added, skipped = append(
+    record(ledger, [Suppression(email="x@acme.example", reason="dnc-optout", date="2026-08-01")])
+    added, _, skipped = record(
         ledger, [Suppression(email="x@acme.example", reason=EVAL_DISQUALIFIED, date="2026-08-22")]
     )
     assert (added, skipped) == (0, 1)

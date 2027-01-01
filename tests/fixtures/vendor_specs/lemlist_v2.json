@@ -1,0 +1,374 @@
+{
+  "vendor": "lemlist",
+  "api_version": "v2",
+  "read_on": "2026-10-30",
+  "operations_count": 61,
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/campaigns",
+      "operation_id": "get_campaigns",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns/{id}",
+      "operation_id": "get_campaigns_id",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns/{id}/settings",
+      "operation_id": "get_campaigns_id_settings",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/campaigns/{id}/sequences",
+      "operation_id": "get_campaigns_id_sequences",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/senders",
+      "operation_id": "get_senders",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/users/{id}/signature",
+      "operation_id": "get_users_id_signature",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/v2/campaigns/{id}/stats",
+      "operation_id": "get_v2_campaigns_id_stats",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/v2/unsubscribes/variables",
+      "operation_id": "get_v2_unsubscribes_variables",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/activities",
+      "operation_id": "get_activities",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/inbox/{id}",
+      "operation_id": "get_inbox_id",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/sequences/{id}/steps/{id2}/ab-test",
+      "operation_id": "get_sequences_id_steps_id2_ab_test",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns",
+      "operation_id": "post_campaigns",
+      "classification": "allowed"
+    },
+    {
+      "method": "PATCH",
+      "path": "/campaigns/{id}",
+      "operation_id": "patch_campaigns_id",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/pause",
+      "operation_id": "post_campaigns_id_pause",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/sequences/{id}/steps",
+      "operation_id": "post_sequences_id_steps",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/sequences/{id}/steps/{id2}/ab-test",
+      "operation_id": "post_sequences_id_steps_id2_ab_test",
+      "classification": "allowed"
+    },
+    {
+      "method": "PATCH",
+      "path": "/sequences/{id}/steps/{id2}/ab-test",
+      "operation_id": "patch_sequences_id_steps_id2_ab_test",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/schedules",
+      "operation_id": "post_schedules",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/schedules/{id2}",
+      "operation_id": "post_campaigns_id_schedules_id2",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/senders",
+      "operation_id": "post_campaigns_id_senders",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/leads",
+      "operation_id": "post_campaigns_id_leads",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/v2/unsubscribes/variables",
+      "operation_id": "post_v2_unsubscribes_variables",
+      "classification": "allowed"
+    },
+    {
+      "method": "GET",
+      "path": "/hooks",
+      "operation_id": "get_hooks",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/hooks",
+      "operation_id": "post_hooks",
+      "classification": "allowed"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/start",
+      "operation_id": "post_campaigns_id_start",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/campaigns/{id}/settings",
+      "operation_id": "patch_campaigns_id_settings",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/review/{id}",
+      "operation_id": "post_leads_review_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/start/{id}",
+      "operation_id": "post_leads_start_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/pause/{id}",
+      "operation_id": "post_leads_pause_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/lemwarm/{id}/start",
+      "operation_id": "post_lemwarm_id_start",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/duplicate",
+      "operation_id": "post_campaigns_id_duplicate",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/abm-leads",
+      "operation_id": "post_campaigns_id_abm_leads",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/leads/import",
+      "operation_id": "post_campaigns_id_leads_import",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/triggers/watch-lists",
+      "operation_id": "post_campaigns_id_triggers_watch_lists",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/steps/{id2}/skip",
+      "operation_id": "post_campaigns_id_steps_id2_skip",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v2/unsubscribes/variables/{id}",
+      "operation_id": "delete_v2_unsubscribes_variables_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v2/unsubscribes/contacts/{id}",
+      "operation_id": "delete_v2_unsubscribes_contacts_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/unsubscribes/{id}",
+      "operation_id": "delete_unsubscribes_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/unsubscribes",
+      "operation_id": "get_unsubscribes",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/unsubscribes/{id}",
+      "operation_id": "get_unsubscribes_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/unsubscribes/{id}",
+      "operation_id": "post_unsubscribes_id",
+      "classification": "denied"
+    },
+    {
+      "method": "GET",
+      "path": "/unsubs/export",
+      "operation_id": "get_unsubs_export",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/campaigns/{id}",
+      "operation_id": "delete_campaigns_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/campaigns/{id}/leads",
+      "operation_id": "delete_campaigns_id_leads",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/campaigns/{id}/leads/{id2}",
+      "operation_id": "delete_campaigns_id_leads_id2",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/sequences/{id}/steps/{id2}",
+      "operation_id": "delete_sequences_id_steps_id2",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/contacts/{id}",
+      "operation_id": "delete_contacts_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/schedules/{id}",
+      "operation_id": "delete_schedules_id",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/hooks/{id}",
+      "operation_id": "delete_hooks_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/interested/{id}",
+      "operation_id": "post_leads_interested_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/leads/notinterested/{id}",
+      "operation_id": "post_leads_notinterested_id",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/leads/{id2}/interested",
+      "operation_id": "post_campaigns_id_leads_id2_interested",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/campaigns/{id}/leads/{id2}/notinterested",
+      "operation_id": "post_campaigns_id_leads_id2_notinterested",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/email",
+      "operation_id": "post_inbox_email",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/linkedin",
+      "operation_id": "post_inbox_linkedin",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/whatsapp",
+      "operation_id": "post_inbox_whatsapp",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/sms",
+      "operation_id": "post_inbox_sms",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/{id}/drafts",
+      "operation_id": "post_inbox_id_drafts",
+      "classification": "denied"
+    },
+    {
+      "method": "POST",
+      "path": "/user/email-accounts",
+      "operation_id": "post_user_email_accounts",
+      "classification": "denied"
+    },
+    {
+      "method": "DELETE",
+      "path": "/user/email-accounts/{id}",
+      "operation_id": "delete_user_email_accounts_id",
+      "classification": "denied"
+    },
+    {
+      "method": "PATCH",
+      "path": "/users/{id}/signature",
+      "operation_id": "patch_users_id_signature",
+      "classification": "denied"
+    }
+  ]
+}

@@ -127,6 +127,40 @@ def test_filter_static_audience_suppression_and_dedupe(tmp_path):
     assert res.counts_by_reason.get("duplicate-company") == 1
 
 
+def test_an_erased_person_is_filtered_by_the_static_pipeline(tmp_path, monkeypatch):
+    """D8 review, finding 4: the kept row of an erased person holds only keyed digests, so a plain
+    address set misses it; the filter must ask the one gate reader (``LedgerIndex.match``)."""
+    from gtm_core import keyed_hash
+    from gtm_core.prospect_paths import suppression_ledger
+    from gtm_core.static_pipeline import filter_static_audience
+    from gtm_core.suppression import COLUMNS, erase_from_ledger, erased_row
+
+    monkeypatch.setenv(keyed_hash.MASTER_ENV, "k" * 48)
+    content_root = tmp_path / "content"
+    kept = erased_row(
+        "dana.renner@forgeworks.example",
+        "Dana Renner",
+        "forgeworks.example",
+        scope=keyed_hash.SINGLE_TENANT_SCOPE,
+        date="2026-11-15",
+    )
+    erase_from_ledger(
+        suppression_ledger("test_profile", content_root),
+        emails=["dana.renner@forgeworks.example"],
+        name="Dana Renner",
+        domain="forgeworks.example",
+        kept=[kept],
+        columns=COLUMNS,
+    )
+    rows = [
+        {"email": "Dana.Renner@forgeworks.example", "company": "Forgeworks"},
+        {"email": "robin@halyards.example", "company": "Halyards"},
+    ]
+    res = filter_static_audience(rows, "test_profile", content_root=content_root)
+    assert [r["email"] for r in res.kept] == ["robin@halyards.example"]
+    assert res.counts_by_reason.get("suppressed") == 1
+
+
 # --- existing customers / case-study companies -----------------------------------------------
 # A paying pilot sat in a cold static sequence and only surfaced because the linter's
 # named-case-study rule happened to see the name rendered. The filter must catch it by identity.

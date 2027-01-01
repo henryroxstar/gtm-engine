@@ -468,9 +468,9 @@ def _load_premises(
 ) -> dict[str, Premise]:
     """The tenant's premises by id, via the one existing parser.
 
-    Imported inside the function on purpose: :mod:`gtm_core.hook_coverage.config` puts
-    ``tests/linter`` on ``sys.path`` at import time, and the registry's own import graph
-    stays clear of a dev-only tree. A tenant that ships no ``premise-vocab.toml`` simply
+    Imported inside the function on purpose: :mod:`gtm_core.hook_coverage.config` pulls in
+    the whole copy-gate package (:mod:`gtm_core.linters.outreach`) at import time, and the
+    registry's own import graph stays clear of it. A tenant that ships no ``premise-vocab.toml`` simply
     declares no premises — that loader's existing opt-in convention, not a second one.
     The whole entry is kept, not only the key: ``attests_boundary`` is read by the seventh
     cross-block rule.

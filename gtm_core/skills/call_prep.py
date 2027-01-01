@@ -15,6 +15,6 @@ SKILL = GTMSkill(
     version="0.3.1",
     phase="3",
     description=(
-        'Prepare a pre-meeting brief for a sales call with attendee mapping, matched case study, objections, discovery questions, and a clear ask. Trigger when the user says "prep me for my call with [company]", "call prep for [person]", "what should I know before talking to [company]", or "prepare for my meeting with [X]".'
+        'Prepare a sales call brief with attendee map, case study, objections, and discovery questions. Not for full account plans. Trigger when the user says "prep me for my call with [company]".'
     ),
 )

@@ -51,8 +51,10 @@ In the sending tool: 0. Nothing sends until you start a sequence there.
 2. **A data enrichment tool** — RocketReach or Apollo — for verified emails.
    Without one it still finds, scores and drafts, but no address is verified, so nothing is
    sendable.
-3. **An email sequencer** — Saleshandy, Apollo or GMass — where sequences are staged paused. This
-   page calls it your *sending tool*.
+3. **An email sequencer** — Saleshandy, Instantly, Smartlead, or lemlist (Apollo or GMass can stand in) —
+   where sequences are staged paused. Your profile's `email_tool` setting picks the active vendor.
+   Saleshandy is admitted today; other vendors are admitted per-vendor after live-contract verification.
+   This page calls it your *sending tool*.
 
 Setup also records a monthly budget cap. Every paid call is checked against it first.
 
@@ -116,8 +118,12 @@ Installing the engine is in the README's [Getting started](README.md#getting-sta
 which data tool does what is in [Tools & keys](README.md#tools--keys).
 
 **Fill in the files prospecting reads.** Onboarding scaffolds them as **templates**, and a run will
-happily produce finished-looking output from a template. Three ship **inert or fictional** and fail
-quietly: `premise-vocab.toml`, `competitors.toml` and a stub `icp-personas.md`. Check those by hand
+happily produce finished-looking output from a template. Say *"deepen my profile"* (`profile-deepen`)
+to audit every file for starter stubs (`uv run python -m gtm_core.profile_readiness --profile <you>`),
+configure hard negative exclusions (`[exclude]`) and scoped buying-intent topics (`[intent].topics`)
+in `icp-scoring.toml`, and stage verified updates for one-click approval. Three files fail quietly
+if left unchecked: `premise-vocab.toml` (ships inert), `competitors.toml` (drafted from your website,
+unreviewed) and a stub `icp-personas.md`. Check those by hand — or run Wave 1 of `profile-deepen` —
 before a first paid run.
 
 <details>
@@ -126,7 +132,7 @@ before a first paid run.
 | File in `profiles/<you>/knowledge/` | What prospecting uses it for | If it is still a template |
 |---|---|---|
 | `icp-personas.md` | **The gates and the scoring rubric.** The most important file — it decides who qualifies and what they score. | Nothing is really being scored. Every account looks equally good. |
-| `competitors.toml` | What an account *is to you* — prospect, competitor, partner, regulator. | Ships with fictional companies, so a real competitor can be pitched. |
+| `competitors.toml` | What an account *is to you* — prospect, competitor, partner, regulator. | Drafted from your website at onboarding and unreviewed, matched by name only; a rival it missed can be pitched. Profiles onboarded before 2026-11-08 still carry the template's fictional companies. |
 | `premise-vocab.toml` | The "can an argument rest on this fact?" check. | **Ships deliberately inert** — the check is off. |
 | `case-studies.md` | The proof story matched to each account. | Drafts cite nothing, or the placeholder. |
 | `claims.toml` | What an email may say your product does, each with a status — see §9. | Every example ships as roadmap, so nothing can be stated as fact. |

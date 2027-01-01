@@ -130,3 +130,20 @@ def test_a_reason_the_brain_put_in_an_mcp_call_never_reaches_the_ledger():
         == "capture-gate: cap-exceeded"
     )
     assert denial_detail("mcp__firecrawl__firecrawl_scrape", GateDenial(reason="free text")) == ""
+
+
+def test_denials_summary_isolates_would_deny_from_real_totals(tmp_path):
+    """OF-T18: would_deny rows are excluded from total/by_decision/by_outcome/recent."""
+    cfg = _Cfg(tmp_path / "content")
+    led = Ledgers(cfg, PROFILE)
+    led.append_denial({"tool": "Bash", "decision": "deny", "outcome": "denied", "detail": "rm"})
+    led.append_denial(
+        {"tool": "Bash", "decision": "would_deny", "outcome": "would_deny", "detail": "unlisted"}
+    )
+    summary = led.denials_summary(days=7)
+    assert summary["total"] == 1
+    assert summary["by_decision"] == {"deny": 1}
+    assert summary["by_outcome"] == {"denied": 1}
+    assert len(summary["recent"]) == 1
+    assert summary["would_deny_total"] == 1
+    assert summary["would_deny_by_tool"] == {"Bash": 1}

@@ -35,6 +35,7 @@ id = "plan"
 model_role = "brain_plan"
 skill = "content-plan"
 gate = true
+mcp_servers = []
 prompt = "Run the content-plan skill for the repurpose lane. At this gate, get from the operator: the source footage — EITHER a local file under the content root (preferred; video-clip uploads it through gtm_core.reap_upload) OR a public sourceUrl — the clip count per source (1-20), and how many of the resulting clips should ship (top N). Do not ask the operator to upload their own recording to a public host first; that detour is what the local path removes. Present for approval."
 
 [[nodes]]
@@ -42,6 +43,7 @@ id = "clip"
 depends_on = ["plan"]
 model_role = "brain_plan"
 skill = "video-clip"
+mcp_servers = []
 prompt = "Run the video-clip skill on the approved source URL(s) and clip count. This node holds the spend decision (unit-count cap precheck via month-units, the create_clips two-step confirm, and writing the cost row the instant the job is confirmed submitted since Reap has no balance/get_cost tool at all) — stay on brain_plan. Warn before spending if a URL does not look like the tenant's own channel."
 
 [[nodes]]
@@ -49,6 +51,7 @@ id = "score"
 depends_on = ["clip"]
 model_role = "brain_radar"
 skill = "video-score"
+mcp_servers = ["vision", "judge"]
 prompt = "Run the video-score skill in triage mode across the full clip set. The virality predictor will NOT resolve a Reap clip id (different provider id-space) — rank on retention-rubric Part A alone as the selection lens, per video-score's own documented handling of an unresolvable id, and say so in the report rather than re-rendering to manufacture a resolvable id. Recommend the top N named at the plan gate; archive the rest in render-clips.json with their scores, never delete them."
 
 [[nodes]]

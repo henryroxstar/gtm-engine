@@ -68,6 +68,7 @@ Yes. Every time messaging is updated, a timestamped markdown backup is saved in 
 **Can my whole team use it?**
 Yes. Each person installs the desktop app and runs "set me up." If your team shares one company copy of the engine, you share the same profile and knowledge.
 
+
 **When I ask for a video, why does it decide things before writing anything?**
 Because the expensive part is rendering, and the cheapest moment to be wrong is before it starts. Video and visual rendering are part of the hosted GTM Engine; this copy produces the scripts, shot lists, and storyboards. It settles questions first — what the cover promises, the structure it is committing to, what stays constant across every shot, whether a carousel would land the same point for less. Most of those it answers from your profile and labels as defaults, so a routine piece costs you one question at most. Ask *"show me the brief"* to read all nine back, each with where the answer came from.
 
@@ -133,7 +134,7 @@ No — prospecting works on free web search. But web-search contacts are **unver
 In the desktop app: open **Settings → Connectors**, search the tool's name, click **Connect**, and sign in. No files, no commands. If a particular tool asks you to edit a settings file or run a command, see the technical path in README, and the engine falls back to web search without it.
 
 **Where do the email addresses come from — is this compliant to email?**
-Contact data comes from third-party providers (RocketReach, Vibe, Apollo). They operate on a "legitimate interest" basis for B2B data — importantly, **they do not collect opt-in consent, and they do not check your do-not-contact list for you.** That responsibility is yours. The engine manages suppression (do-not-contact) on your side and steers sends toward markets with clear B2B rules (like the US and Singapore). **Before your first send, read the built-in email compliance checklist** (`docs/email-compliance.md`) — it covers opt-out, your postal address, and market rules. Bottom line: you are responsible for the legality of what you send.
+Contact data comes from third-party providers (RocketReach, Vibe, Apollo). They operate on a "legitimate interest" basis for B2B data — importantly, **they do not collect opt-in consent, and they do not check your do-not-contact list for you.** That responsibility is yours. The engine manages suppression (do-not-contact) on your side and steers sends toward markets with clear B2B rules (like the US and Singapore). **Before your first send, read the built-in email compliance checklist** (`docs/playbooks/email-compliance.md`) — it covers opt-out, your postal address, and market rules. Bottom line: you are responsible for the legality of what you send.
 
 **Will it blast a cold-email list automatically?**
 No. It can *build* an email sequence, but it leaves it **paused**. A human reviews it and flips it live in the sending tool. There is no way for the engine to send on its own.
@@ -194,11 +195,14 @@ Nothing is lost and nothing stale runs by itself. It picks the conversation back
 **A guide or step told me to open a "terminal" and type commands.**
 That's the technical path; in the app you always ask the assistant instead.
 
+**My local IDE says some skills were skipped or truncated due to context limits.**
+By default, Antigravity scopes `.agents/skills.json` to core entry-point skills so it stays under context limits. If you use Claude Code locally, ask the assistant to sync only what you need with `bash scripts/sync-claude-skills.sh --profile <your-profile>` (or `--bundle core --bundle <pack>`), or `--all` if you want every skill linked.
+
 ---
 
 ## Getting help
 
 - **Setup walkthrough:** [End-User Onboarding](../../END-USER-ONBOARDING.md)
-- **Read before your first email send:** `docs/email-compliance.md`
+- **Read before your first email send:** `docs/playbooks/email-compliance.md`
 - **Ask the engine itself:** it knows its own abilities — try *"what can you help me with?"* or *"how do I prep for a call?"*
 - **Anything mentioning MCP, API, VPS, or a server:** developer plumbing you never touch.

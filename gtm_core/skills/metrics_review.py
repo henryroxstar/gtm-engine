@@ -15,6 +15,6 @@ SKILL = GTMSkill(
     version="0.1.0",
     phase="3D",
     description=(
-        'Analyze product analytics telemetry (WAU, feature adoption, onboarding funnels) to generate an executive product health report and identify growth bottlenecks. Trigger when the user says "review product metrics", "analyze WAU", "feature adoption review", or "product health report".'
+        'Analyze product telemetry (WAU, adoption, funnels) into an executive health report. Trigger when the user says "review product metrics", "analyze WAU", "product health report".'
     ),
 )

@@ -49,7 +49,7 @@ def _build_kwargs(spec: ModelSpec, monkeypatch) -> dict:
         def __init__(self, **kw):
             captured.update(kw)
 
-    monkeypatch.setattr("agent.session.resolve_model", lambda *a, **k: spec)
+    monkeypatch.setattr("agent.session.options.resolve_model", lambda *a, **k: spec)
     monkeypatch.setattr("agent.mcp_config.build_mcp_servers", lambda *a, **k: [])
     monkeypatch.setattr("agent.profiles.system_prompt_for", lambda *a, **k: "")
     monkeypatch.setattr("agent.permissions.make_headless_can_use_tool", lambda *a, **kw: None)
@@ -106,12 +106,12 @@ def test_brain_plan_spec_includes_both(monkeypatch):
     assert "thinking" in kw
 
 
-def test_brain_cheap_spec_omits_both(monkeypatch):
-    """brain_cheap (Haiku fallback) → neither param (400-guard in effect)."""
+def test_brain_cheap_spec_includes_both(monkeypatch):
+    """brain_cheap (Haiku 5.5 fallback) takes both params, at its registry effort."""
     spec = resolve_model("brain_cheap", registry_path=_REGISTRY)
     kw = _build_kwargs(spec, monkeypatch)
-    assert "effort" not in kw
-    assert "thinking" not in kw
+    assert kw["effort"] == "medium"
+    assert kw["thinking"] == {"type": "adaptive"}
 
 
 def test_model_from_registry_not_hardcoded(monkeypatch):

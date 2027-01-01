@@ -14,6 +14,7 @@ from gtm_core import knowledge_usage as ku
 def test_normalize_strips_ext_and_rejects_placeholders():
     assert ku._normalize("icp-personas.md") == "icp-personas"
     assert ku._normalize("voice-bans") == "voice-bans"
+    assert ku._normalize("ai-search-prompts.toml") == "ai-search-prompts"
     assert ku._normalize("guidance/01-nist.md") == "guidance/01-nist"
     assert ku._normalize("<file>") is None
     assert ku._normalize("--profile") is None

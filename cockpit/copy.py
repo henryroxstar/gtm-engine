@@ -19,6 +19,14 @@ STALE_BUTTON = "that button is from before a restart — I've re-sent it below"
 STALE_PERMISSION = "that approval request is from before a restart — it was denied; ask me again"
 STALE_COMMAND = "that command is from before a restart — send it again"
 
+# -- Spike D-7: Gate 1 cron buttons (all chosen) ---------------------------------------------------
+GATE1_CRON_NOT_WAITING = "That plan isn't waiting for a decision any more — nothing changed."
+GATE1_CRON_WRONG_PROFILE = "That plan is for {profile}. Send /profile {profile}, then tap again."
+GATE1_CRON_SWITCHED = "Switched this chat to {profile} for this decision."
+GATE1_CRON_UNREADABLE = "I can't read that button — nothing changed."
+# chosen: PRD-104 OP-R3 -- a weekly gate of a moved profile is decided in the app, never bound to a chat.
+GATE1_CRON_MOVED = "{profile}'s weekly plan is reviewed in the app now, not here — nothing changed."
+
 # -- F2: messages that arrived while the bot was down ---------------------------------------------
 OFFLINE_PREFIX = "(sent at {hhmm} while I was offline)"
 DIGEST_RUN_LABEL = "Run these now"

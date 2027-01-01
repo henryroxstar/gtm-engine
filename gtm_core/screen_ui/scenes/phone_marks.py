@@ -89,7 +89,12 @@ def _stroke_patch(
     cap = stroke * _SS / 2
     for cx, cy in (scaled[0], scaled[-1]):
         d.ellipse((cx - cap, cy - cap, cx + cap, cy + cap), fill=255)
-    mask = big.resize((x1 - x0, y1 - y0), Image.LANCZOS).point(lambda v: round(v * min(1.0, alpha)))
+    resized = big.resize((x1 - x0, y1 - y0), Image.Resampling.LANCZOS)
+
+    def scale(v: int) -> float:
+        return round(v * min(1.0, alpha))
+
+    mask = resized.point(scale)
     blit(img, Image.new("RGB", mask.size, rgb), x0, y0, mask)
 
 
@@ -160,7 +165,7 @@ def draw_tap(
         ImageDraw.Draw(disc).ellipse(
             (0, 0, 2 * r * _SS, 2 * r * _SS), fill=round(255 * 0.34 * press)
         )
-        small = disc.resize((disc.width // _SS, disc.height // _SS), Image.LANCZOS)
+        small = disc.resize((disc.width // _SS, disc.height // _SS), Image.Resampling.LANCZOS)
         blit(img, Image.new("RGB", small.size, rgb), round(cx - r), round(cy - r), small)
     spread = _window(w, 0.15, 1.0)
     if 0 < spread < 1:

@@ -31,8 +31,9 @@ import tomllib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TypeVar
+from typing import Literal, cast
 
+from gtm_core.errors import ValidationError
 from gtm_core.paths import _safe_segment  # single source of truth for segment safety
 
 # A value that looks like a real key (e.g. ``sk-ant-...``). The registry is
@@ -40,6 +41,12 @@ from gtm_core.paths import _safe_segment  # single source of truth for segment s
 _SECRET_SHAPE = re.compile(r"sk-[A-Za-z0-9_\-]{8,}")
 # An env-var NAME (what ``api_key_env`` must be), not a key: UPPER_SNAKE_CASE.
 _ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+
+
+EffortLevel = Literal["low", "medium", "high"]
+ModelModality = Literal["text", "vision", "image_gen", "video_gen", "tts"]
+_VALID_EFFORTS: frozenset[str] = frozenset({"low", "medium", "high"})
+_VALID_MODALITIES: frozenset[str] = frozenset({"text", "vision", "image_gen", "video_gen", "tts"})
 
 
 @dataclass(frozen=True)
@@ -63,6 +70,11 @@ class ModelSpec:
     input_usd_per_1k: float | None = None
     output_usd_per_1k: float | None = None
     fallbacks: tuple[ModelSpec, ...] = ()
+    pii_safe: bool = False
+    default_effort: EffortLevel | None = None
+    tier_rank: int = 2
+    modality: ModelModality = "text"
+    api_secret_env: str | None = None
 
     def api_key(self) -> str | None:
         """Resolve the key from the named env var at call time — never stored here.
@@ -71,6 +83,10 @@ class ModelSpec:
         spec, so a ``ModelSpec`` is safe to log, cache, or serialise.
         """
         return os.getenv(self.api_key_env)
+
+    def api_secret(self) -> str | None:
+        """Resolve an optional secondary secret env var (e.g. Higgsfield) at call time."""
+        return os.getenv(self.api_secret_env) if self.api_secret_env else None
 
 
 def _resolve_registry_path(registry_path: Path | None = None) -> Path:
@@ -90,10 +106,10 @@ def _validate_provider(name: str, table: dict) -> None:
     string value that looks like a real secret. Also assert ``api_key_env`` is a
     plausible env-var NAME, so a key pasted into that field is caught too.
     """
-    if "api_key" in table:
+    if "api_key" in table or "api_secret" in table:
         raise ValueError(
-            f"provider {name!r}: the registry stores 'api_key_env' (an env var NAME), "
-            "never 'api_key' (a secret). Put the key in Doppler and name the env var here."
+            f"provider {name!r}: the registry stores 'api_key_env'/'api_secret_env' (env var NAMEs), "
+            "never 'api_key'/'api_secret' (secrets). Put credentials in Doppler and name the env vars here."
         )
     for key, value in table.items():
         if isinstance(value, str) and _SECRET_SHAPE.search(value):
@@ -108,6 +124,14 @@ def _validate_provider(name: str, table: dict) -> None:
         raise ValueError(
             f"provider {name!r}: api_key_env {env_name!r} is not a plausible env var name "
             "(expected UPPER_SNAKE_CASE — it must be a NAME, not a key)."
+        )
+    secret_env_name = table.get("api_secret_env")
+    if secret_env_name is not None and (
+        not isinstance(secret_env_name, str) or not _ENV_NAME.fullmatch(secret_env_name)
+    ):
+        raise ValidationError(
+            f"provider {name!r}: api_secret_env {secret_env_name!r} is not a plausible env var name "
+            "(expected UPPER_SNAKE_CASE — it must be a NAME, not a secret)."
         )
 
 
@@ -150,18 +174,91 @@ def _build_spec(role: str, registry: dict, seen: frozenset[str]) -> ModelSpec:
         _build_spec(fb, registry, seen) for fb in rc.get("fallbacks", []) if fb not in seen
     )
 
+    raw_pii_safe = rc.get("pii_safe", False)
+    if not isinstance(raw_pii_safe, bool):
+        raise ValidationError(f"role {role!r}: pii_safe must be a boolean (got {raw_pii_safe!r})")
+    pii_safe = raw_pii_safe
+    if pii_safe and provider_name != "anthropic":
+        raise ValidationError(
+            f"role {role!r}: pii_safe=true requires provider='anthropic' (got {provider_name!r})"
+        )
+    if pii_safe:
+        for fb in fallbacks:
+            if not fb.pii_safe:
+                raise ValidationError(
+                    f"role {role!r}: pii_safe=true role cannot fall back to non-pii_safe role {fb.role!r}"
+                )
+
+    supports_effort = bool(rc.get("supports_effort", False))
+    raw_effort = rc.get("default_effort")
+    default_effort: EffortLevel | None = None
+    if raw_effort is not None:
+        if not isinstance(raw_effort, str) or raw_effort not in _VALID_EFFORTS:
+            raise ValidationError(f"role {role!r}: invalid default_effort {raw_effort!r}")
+        if not supports_effort:
+            raise ValidationError(
+                f"role {role!r}: default_effort={raw_effort!r} requires supports_effort=true"
+            )
+        default_effort = cast(EffortLevel, raw_effort)
+
+    raw_modality = rc.get("modality", "text")
+    if not isinstance(raw_modality, str) or raw_modality not in _VALID_MODALITIES:
+        raise ValidationError(f"role {role!r}: invalid modality {raw_modality!r}")
+    modality = cast(ModelModality, raw_modality)
+    raw_tier = rc.get("tier_rank", 2)
+    if not isinstance(raw_tier, int) or isinstance(raw_tier, bool) or raw_tier not in (1, 2, 3):
+        raise ValidationError(f"role {role!r}: tier_rank must be 1, 2, or 3 (got {raw_tier!r})")
+    tier_rank = raw_tier
+
     return ModelSpec(
         role=role,
         provider=provider_name,
         model=model,
         base_url=prov.get("base_url", ""),
         api_key_env=prov.get("api_key_env", ""),
-        supports_effort=bool(rc.get("supports_effort", False)),
+        supports_effort=supports_effort,
         supports_adaptive_thinking=bool(rc.get("supports_adaptive_thinking", False)),
         input_usd_per_1k=rc.get("input_usd_per_1k"),
         output_usd_per_1k=rc.get("output_usd_per_1k"),
         fallbacks=fallbacks,
+        pii_safe=pii_safe,
+        default_effort=default_effort,
+        tier_rank=tier_rank,
+        modality=modality,
+        api_secret_env=prov.get("api_secret_env"),
     )
+
+
+def pricing_spec(model: str) -> ModelSpec | None:
+    """The registry entry whose list rates price a call to ``model``, the id actually sent.
+
+    Matched on the file's own ids, not the resolved ones, so ``HERMES_MODEL`` cannot lend one
+    model's rates to another. A dated snapshot prices as its base id. An id the file does not
+    list takes the dearest Anthropic rates it does list, so it is under-counted only if it costs
+    more than every one of them.
+    """
+    registry = _load_registry()
+    priced = {
+        role: rc
+        for role, rc in registry.get("roles", {}).items()
+        if rc.get("input_usd_per_1k") is not None and rc.get("output_usd_per_1k") is not None
+    }
+    base = re.sub(r"-\d{8}$", "", model)
+    role = next((r for r, rc in priced.items() if rc.get("model") == base), None) or max(
+        (r for r, rc in priced.items() if rc.get("provider") == "anthropic"),
+        key=lambda r: priced[r]["output_usd_per_1k"],
+        default=None,
+    )
+    return _build_spec(role, registry, frozenset()) if role else None
+
+
+def anthropic_base_url(spec: ModelSpec) -> str:
+    """The Anthropic API origin for ``spec``: ``ANTHROPIC_BASE_URL`` if it says anything, else the registry's.
+
+    The compose files always pass the variable, empty when unset, so "present" is not "set": an
+    ``os.getenv`` default leaves ``""`` and the request goes to a URL with no host (issue #1032).
+    """
+    return ((os.getenv("ANTHROPIC_BASE_URL") or "").strip() or spec.base_url).rstrip("/")
 
 
 def resolve_model(
@@ -197,8 +294,6 @@ def resolve_model(
 # down: after `threshold` consecutive failures it OPENS for `cooldown_s`, during
 # which callers skip the primary and go straight to the fallback. Pure-Python and
 # time-injectable so the open/cooldown behaviour is unit-testable without sleeping.
-
-T = TypeVar("T")
 
 #: HTTP statuses worth retrying on a fallback. 404 is included because a retired
 #: model id 404s post-deprecation — exactly the case the fallback chain exists for.
@@ -270,7 +365,7 @@ def breaker_for(role: str) -> CircuitBreaker:
     return bp
 
 
-async def call_with_fallback(
+async def call_with_fallback[T](
     spec: ModelSpec,
     attempt: Callable[[ModelSpec], Awaitable[T]],
     *,

@@ -277,19 +277,6 @@ def resolve_brand_palette(profile: str) -> dict[str, str]:
     return {}
 
 
-def _source_states(partial: dict, profile: str, content_root: Path | None) -> dict:
-    """:func:`provenance.source_states`, imported late — ``provenance`` reads ``config`` and this
-    module is what the model calls, so a module-level import would close the loop.
-
-    ``partial`` is deliberately not the whole model: the model does not exist yet when
-    ``page_extras`` runs, and the as-of readers need only the three keys already resolved there —
-    ``figures``, ``review_sheet`` and the pre-flight ``readiness`` that ``build_model`` passes in.
-    """
-    from .provenance import source_states
-
-    return source_states(partial, profile, content_root)
-
-
 def page_extras(
     profile: str,
     content_root: Path | None,
@@ -298,6 +285,7 @@ def page_extras(
     sum_ok: bool,
     now: datetime,
     readiness=None,
+    sources: dict | None = None,
 ) -> dict:
     """The model keys ``build_model`` merges in with ONE call (``model.py`` sits at its §R10
     ceiling): ``warnings`` (:func:`page_warnings`), and the two operator worksheets the page
@@ -317,15 +305,7 @@ def page_extras(
         "brand_palette": resolve_brand_palette(profile),
         # F3 — resolved HERE because `render_html` opens nothing (PS20 P1.6) and a source's
         # state is a question about the filesystem. Reads presence only: never an mtime.
-        "sources": _source_states(
-            {
-                "figures": figures,
-                "readiness": readiness,
-                "review_sheet": review_sheet(profile, content_root),
-            },
-            profile,
-            content_root,
-        ),
+        "sources": sources or {},
     }
 
 

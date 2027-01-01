@@ -15,6 +15,7 @@ SKILL = GTMSkill(
     version="0.4.0",
     phase="4",
     description=(
-        'Generate an on-brand executive or seller account dossier and meeting-prep brief as a Word docx or markdown research pack. Trigger when the user says "make a dossier for [account]", "prep me on [account/person]", "account dossier", "one-pager on [company]", or "prospecting brief for [account]".'
+        'Generate an account research dossier and meeting-prep pack in docx or markdown. Not for MEDDPICC plans. Trigger when the user says "make a dossier for [account]", "account dossier".'
     ),
+    latency_class="marathon",
 )

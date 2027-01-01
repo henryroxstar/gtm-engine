@@ -1,0 +1,39 @@
+# packs/prospecting/graphs/prospect-research.toml
+#
+# Progressive readiness variant for prospecting: runs prospect -> dossier -> outreach -> quality
+# without sequencer enrollment. Enables zero-BYOK instant research and copy generation.
+
+pack = "prospecting"
+variant = "prospect-research"
+
+[[nodes]]
+id = "prospect"
+model_role = "brain_plan"
+skill = "prospect"
+prompt = "Run the prospect skill for the active profile: build a target account list from the configured markets and ICP."
+mcp_servers = ["rocketreach", "apollo", "firecrawl", "web_extract"]
+outputs = ["prospects/latest.json", "prospects/run_summary.json"]
+
+[[nodes]]
+id = "dossier"
+depends_on = ["prospect"]
+model_role = "brain_plan"
+skill = "account-dossier"
+prompt = "Run the account-dossier skill for each prospected account."
+mcp_servers = ["firecrawl", "web_extract"]
+
+[[nodes]]
+id = "outreach"
+depends_on = ["dossier"]
+model_role = "brain_plan"
+skill = "draft-outreach"
+prompt = "Run the draft-outreach skill to draft outreach for each dossiered account. Nothing is sent from this step; results are scored and saved locally."
+mcp_servers = ["firecrawl", "web_extract"]
+
+[[nodes]]
+id = "quality"
+depends_on = ["outreach"]
+model_role = "brain_plan"
+skill = "email-quality"
+prompt = "Run the email-quality skill in judge mode: score EVERY drafted row against the rubric, assert record count equals row count, and write a verdict per row."
+mcp_servers = ["judge"]

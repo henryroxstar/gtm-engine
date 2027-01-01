@@ -135,13 +135,13 @@ Park anything > 30 days old without action.]
 ### 1A — News & developer sources
 
 The news & developer source list (publications, communities, developer feeds) and its query
-templates are **company config** — read them from `profiles/<active>/knowledge/market-scan-config.md`
+templates are **company config** — read them from `market-scan-config.md` (`python -m gtm_core.resolve_knowledge market-scan-config.md --profile <active> [--product <slug>]`)
 (§1A), scaled per PROFILE `target_markets`.
 
 ### 1B — Competitor core list
 
 The competitor watchlist (core list + market-scaled additions) is **company config** — read it from
-`profiles/<active>/knowledge/market-scan-config.md`, scaled per PROFILE `target_markets`.
+`market-scan-config.md` (resolved above), scaled per PROFILE `target_markets`.
 
 Search pattern per company:
 ```
@@ -152,7 +152,7 @@ Also check the company's official blog / newsroom directly.
 ### 1C — Regulatory bodies
 
 The regulatory & standards bodies list (always-scan + market-scaled regulators) is **company config** —
-read it from `profiles/<active>/knowledge/market-scan-config.md`, scaled per PROFILE `target_markets`.
+read it from `market-scan-config.md` (resolved above), scaled per PROFILE `target_markets`.
 Add the relevant regulator for any market in the colleague's PROFILE that the config does not yet list.
 
 ---

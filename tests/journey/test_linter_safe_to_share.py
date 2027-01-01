@@ -11,13 +11,24 @@ import importlib
 
 import pytest
 
-import tests.linter.content_linter as cl
+from gtm_core.linters import content_linter as cl
 
 _SYNTHETIC_DENYLIST = """\
 token: acmecorp
 token: widgetco
 host: internal\\.example\\.test
 """
+
+
+def _reload_linter():
+    """Reload the split package in dependency order (PI-R4.2): the denylist loads at import
+    time in ``common``, and every module that binds ``Violation`` or a pass must rebind before
+    the barrel re-exports them — the single-module reload this replaces did all of that at once.
+    """
+    from gtm_core.linters.content_linter import cli, common, platforms, prose, safe_share
+
+    for mod in (common, platforms, prose, safe_share, cli, cl):
+        importlib.reload(mod)
 
 
 @pytest.fixture(autouse=True)
@@ -27,10 +38,10 @@ def synthetic_denylist(tmp_path, monkeypatch):
     f = tmp_path / "denylist.txt"
     f.write_text(_SYNTHETIC_DENYLIST, encoding="utf-8")
     monkeypatch.setenv("GTM_SAFE_SHARE_DENYLIST_FILE", str(f))
-    importlib.reload(cl)
+    _reload_linter()
     yield
     monkeypatch.delenv("GTM_SAFE_SHARE_DENYLIST_FILE", raising=False)
-    importlib.reload(cl)
+    _reload_linter()
 
 
 # ── tenant token blocking (synthetic) ─────────────────────────────────────────

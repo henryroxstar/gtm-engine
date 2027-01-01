@@ -243,7 +243,7 @@ def test_a_run_for_another_product_is_not_attested_by_this_products_list():
 
 
 def test_the_render_gate_takes_the_list_route():
-    from linter.outreach.rules_render import lint_premise
+    from gtm_core.linters.outreach.rules_render import lint_premise
 
     vocab = {"agents-in-operation": _premise()}
     spec = "premise: agents-in-operation\n"

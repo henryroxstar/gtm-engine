@@ -1,6 +1,6 @@
 """Merge-field hygiene for mail-merge outreach — the gate the copy linter can't see.
 
-The outreach copy linter (``tests/linter/outreach_pack_linter.py``) reads a *rendered*
+The outreach copy linter (``gtm_core/linters/outreach/``) reads a *rendered*
 email and judges the prose. It is blind to the thing that actually breaks a merge send:
 the **field values** substituted into ``{{First Name}}`` / ``{{Company}}``. A template
 that lints perfectly still ships "Hi 🍦," or "agents at Canopy GBS | SAP Consulting |

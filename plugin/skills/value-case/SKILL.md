@@ -1,10 +1,8 @@
 ---
 name: value-case
 description: >-
-  Build the quantified business case for a deal: the cost of the status quo, the modelled
-  delta, and the assumption each number rests on. Trigger when the user says "build the value
-  case for [company]", "ROI model for [account]", "quantify the business case", or "cost of
-  inaction for [company]".
+  Build a quantified business case with cost of inaction, modelled delta, and assumptions.
+  Trigger when the user says "build the value case for [company]", "ROI model for [account]".
 metadata:
   version: "0.1.0"
   phase: "5"
@@ -25,14 +23,14 @@ customer has given you their own numbers is a brochure with decimal places.
 ## Step 1 — Load context
 
 1. **PROFILE** — `profiles/<active>/PROFILE.md`: `name`, `brand_name`, `email_signature`, `language`.
-2. **`profiles/<active>/knowledge/case-studies.md`** — the outcomes we can evidence, and what shape
+2. **`case-studies.md`** (`python -m gtm_core.resolve_knowledge case-studies.md --profile <active> [--product <slug>]`) — the outcomes we can evidence, and what shape
    of account produced them.
 3. **Upstream artifacts in the account folder** `content/<active>/accounts/<account-slug>/`:
    `account-plan-*` §9 (the hypothesis), `solution-discovery-*` (what they told us the workflow
    costs today), `deck-research-*` Layer 1 (`L1-9` why-now, `L1-6` use-case scenarios), and
    `solution-design-*` if one exists — its A9 quality requirements are frequently the value case in
    a different vocabulary.
-4. **`docs/sales-questions-by-deal-phase.md` Phase 4** — implication and need-payoff questions.
+4. **`docs/playbooks/sales-questions-by-deal-phase.md` Phase 4** — implication and need-payoff questions.
    The strongest evidence in the file lives here: in major sales, the questions that separate
    winners are the ones that get the **buyer** to state the value. A number the customer said is
    worth more than a better number we computed.
@@ -113,7 +111,7 @@ Offer the hand-offs: `commercial-proposal` (this priced), `build-deck` (the valu
   as this account's forecast. A different company's result is evidence, not a projection.
 - **Product-accuracy discipline** — tag any capability the case depends on
   SHIPPED/CONDITIONAL/ROADMAP; a value line resting on a roadmap capability is a roadmap line and
-  must say so. See `docs/product-accuracy.md`.
+  must say so. See `docs/playbooks/product-accuracy.md`.
 - **Read-only.** Drafts a document; sends nothing, prices nothing, commits to nothing.
 
 ## How to close this run (every surface)

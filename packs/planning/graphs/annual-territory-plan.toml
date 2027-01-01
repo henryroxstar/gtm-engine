@@ -1,0 +1,18 @@
+# packs/planning/graphs/annual-territory-plan.toml
+#
+# Annual Territory, Capacity & Quota Plan pack variant (PRD-111 PD-R9).
+# Single document-only node running gtm-planning in Mode B backed by gtm_core.gtm_capacity.
+# Requires `annual_planning_brief` in packs/planning/inputs.toml so unbriefed runs stop at
+# admission ($0) instead of failing mid-turn.
+
+pack = "planning"
+variant = "annual-territory-plan"
+title = "Annual territory, capacity & quota plan"
+description = "Model annual ARR targets, TAM-to-SOM cascade, 12-minus-sales-cycle build cutoffs, pod bottlenecks, P&L efficiency, and 3x3 territory tiers."
+
+[[nodes]]
+id = "territory-plan"
+model_role = "brain_plan"
+skill = "gtm-planning"
+mcp_servers = ["firecrawl", "news", "web_extract"]
+prompt = "Run the gtm-planning skill in Mode B (Annual Territory, Capacity & Quota Plan) for the active profile using annual_planning_brief, PROFILE.md, funnel-yields.toml, outcomes.jsonl, outbound-program-defaults.md, and commercial/pricing.toml. Write the JSON spec under content/<active>/plans/.work/<slug>-spec.json, run python -m gtm_core.gtm_capacity --spec ... --out content/<active>/plans/.work/<slug>-capacity.json --markdown, and save the final executive plan to content/<active>/plans/gtm-plan-annual-<YYYY>-<slug>.md quoting every figure verbatim from the capacity JSON (§R14). If target_arr or acv is missing from annual_planning_brief and profile files, refuse cleanly via gtm_core.refusal_copy."

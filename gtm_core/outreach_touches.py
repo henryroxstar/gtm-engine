@@ -1,7 +1,7 @@
 """The email text for a person: a sequence's spec filled in with their own list row, or a pack as written.
 
 This is the same filling the status page's "actual emails" section does, with the SAME renderer
-(``outreach.render``) — not a second one. What it adds is a detector, because the renderer has no
+(``gtm_core.linters.outreach.render``) — not a second one. What it adds is a detector, because the renderer has no
 failure signal: it returns ``""`` for a mapped tag whose column is empty ("Hi ,") and leaves an
 unmapped ``{{Tag}}`` in the text, and neither raises. A cell the operator might copy must not
 carry either, so a touch that would is written as ``UNAVAILABLE: <reason>`` instead.
@@ -14,7 +14,6 @@ Each spec is parsed once and cached; the cache lives for one build.
 
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,24 +32,10 @@ COLUMNS = tuple(
 )
 
 
-def _linter_on_path() -> None:
-    """Put ``tests/linter`` (the ``outreach`` package) on ``sys.path``.
-
-    The renderer and the spec parser live there on purpose (``cells.py`` and
-    ``hook_coverage/config.py`` take the same import for the same reason: two definitions of
-    one rule would drift). It is done explicitly here rather than by importing one of those
-    modules first, because an import-sorting formatter is free to reorder that trick away.
-    """
-    linter = Path(__file__).resolve().parents[1] / "tests" / "linter"
-    if str(linter) not in sys.path:
-        sys.path.insert(0, str(linter))
-
-
 def _renderer():
     """``(parse_spec, render, TAG_TO_COLUMN, merge-tag regex)`` — function-local so neither
     this module nor its importers pay for the import up front."""
-    _linter_on_path()
-    from outreach import _MERGE_TAG_RE, TAG_TO_COLUMN, parse_spec, render
+    from gtm_core.linters.outreach import _MERGE_TAG_RE, TAG_TO_COLUMN, parse_spec, render
 
     return parse_spec, render, TAG_TO_COLUMN, _MERGE_TAG_RE
 
@@ -138,8 +123,7 @@ def pack_cells(path: Path) -> dict[str, str]:
     except OSError:
         cells["touch_1_body"] = UNAVAILABLE + "the pack file cannot be read"
         return cells
-    _linter_on_path()
-    from outreach import parse_prospect_pack
+    from gtm_core.linters.outreach import parse_prospect_pack
 
     try:
         _version, blocks, _meta = parse_prospect_pack(text)

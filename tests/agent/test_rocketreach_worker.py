@@ -300,6 +300,55 @@ def test_company_search_tolerates_bare_list_body(monkeypatch):
     assert out["total"] is None
 
 
+def _documented_company(n: int = 42) -> dict:
+    """One classic ``searchCompany`` hit, in the field names RocketReach documents (#1005)."""
+    return {
+        "id": n,
+        "name": "Acme",
+        "email_domain": "acme.example",
+        "ticker_symbol": None,
+        "industry_str": "Software",
+        "city": "Austin",
+        "region": "Texas",
+        "country_code": "US",
+    }
+
+
+def test_company_search_reads_the_documented_field_names(monkeypatch):
+    """#1005: hits came back with no website or industry because only guessed names were read."""
+    _set_key(monkeypatch)
+    _patch_client(monkeypatch, {}, [_documented_company()])
+    out = json.loads(_company_search({"employees": "1-50"}))
+    assert out["companies"] == [
+        {
+            "id": 42,
+            "name": "Acme",
+            "domain": "acme.example",
+            "industry": "Software",
+            "employees": None,  # search does not return a headcount; the filter holds the size
+            "location": "Austin, Texas, US",
+            "linkedin_url": None,
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("hits", "start", "expected"),
+    [
+        (25, 1, 26),  # a full page: there may be more
+        (24, 1, None),  # a short page is the last one
+        (0, 26, None),
+        (25, 9976, None),  # RocketReach serves no result past 10,000
+    ],
+)
+def test_bare_list_page_reports_where_the_next_page_starts(monkeypatch, hits, start, expected):
+    """The documented body is a bare list with no pagination block, so paging stopped at page 1."""
+    _set_key(monkeypatch)
+    _patch_client(monkeypatch, {}, [_documented_company(n) for n in range(hits)])
+    out = json.loads(_company_search({"employees": "1-50"}, start=start, page_size=25))
+    assert out["next_start"] == expected
+
+
 # ── credit-free invariant ─────────────────────────────────────────────────────
 
 
@@ -489,3 +538,42 @@ def test_credit_free_search_needs_no_price(monkeypatch, unpriced_registry, tool)
     run = _person_search if tool == "person" else _company_search
     out = json.loads(run({"current_title": "CTO"} if tool == "person" else {"name": "Example Co"}))
     assert out["count"] == 0
+
+
+def test_rocketreach_account_returns_limits_and_strips_owner_pii(monkeypatch, unpriced_registry):
+    """``rocketreach_account`` is credit-free, calls GET /account, strips owner PII keys, and
+    returns a payload ``gtm_core.preflight.exhausted_actions('rocketreach', ...)`` can parse."""
+    from pathlib import Path
+
+    from gtm_core.preflight import exhausted_actions
+
+    _set_key(monkeypatch)
+    monkeypatch.delenv("ROCKETREACH_KEY_SOURCE", raising=False)
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "rocketreach_account.recorded.json"
+    raw_payload = json.loads(fixture.read_text(encoding="utf-8"))
+    raw_payload.update(
+        {
+            "first_name": "Redacted",
+            "last_name": "Owner",
+            "email": "owner@example.test",
+            "state": "active",
+        }
+    )
+    captured: dict = {}
+    _patch_client(monkeypatch, captured, raw_payload)
+    metered: list = []
+    monkeypatch.setattr(server, "_meter", lambda n: metered.append(n))
+
+    fn = getattr(server.rocketreach_account, "fn", server.rocketreach_account)
+    out_str = asyncio.run(fn())
+    out = json.loads(out_str)
+
+    assert captured["method"] == "GET"
+    assert captured["url"] == "https://api.rocketreach.co/api/v2/account"
+    assert captured["headers"]["Api-Key"] == "kk"
+    assert metered == []
+    for pii_key in ("first_name", "last_name", "email", "state", "current_subscription"):
+        assert pii_key not in out
+    assert set(out.keys()) <= set(server._ACCOUNT_SAFE_KEYS)
+    assert "rate_limits" in out
+    assert exhausted_actions({"rocketreach": out}) == {("rocketreach", "company_search"): "one_day"}
